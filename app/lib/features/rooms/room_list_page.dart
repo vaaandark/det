@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
@@ -163,89 +164,133 @@ class _RoomListPageState extends State<RoomListPage> {
     final settings = widget.settings;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          final brightness = Theme.of(context).brightness;
-          final textTheme = Theme.of(context).textTheme;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(context.l10n.brightness, style: textTheme.titleMedium),
-                  const SizedBox(height: 10),
-                  SegmentedButton<ThemeMode>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: ThemeMode.system,
-                        label: Text(context.l10n.systemBrightness),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        label: Text(context.l10n.lightTheme),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        label: Text(context.l10n.darkTheme),
-                      ),
-                    ],
-                    selected: {settings.themeMode},
-                    onSelectionChanged: (value) {
-                      settings.setThemeMode(value.first);
-                      setSheetState(() {});
-                    },
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: settings,
+        builder: (context, _) {
+          final brightness = switch (settings.themeMode) {
+            ThemeMode.light => Brightness.light,
+            ThemeMode.dark => Brightness.dark,
+            ThemeMode.system => MediaQuery.platformBrightnessOf(sheetContext),
+          };
+          final theme = DetTheme.build(
+            settings.themeId,
+            brightness,
+            platform: defaultTargetPlatform,
+          );
+          // The route captures the theme that was active when it opened, so
+          // rebuild the sheet with the live theme as the user picks one.
+          return Theme(
+            data: theme,
+            child: Builder(
+              builder: (inner) {
+                final palette = inner.det;
+                final textTheme = Theme.of(inner).textTheme;
+                return Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(28),
+                    ),
+                    border: Border(top: BorderSide(color: palette.line)),
                   ),
-                  const SizedBox(height: 24),
-                  Text(context.l10n.appearance, style: textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 12,
-                    children: [
-                      for (final id in DetThemeId.values)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () {
-                            settings.setTheme(id);
-                            setSheetState(() {});
-                          },
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  color: DetTheme.palette(
-                                    id,
-                                    brightness,
-                                  ).accent,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: settings.themeId == id
-                                        ? context.det.text
-                                        : context.det.line,
-                                    width: settings.themeId == id ? 2.5 : 1,
-                                  ),
-                                ),
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: palette.line,
+                                borderRadius: BorderRadius.circular(2),
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _themeName(context, id),
-                                style: textTheme.labelSmall,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            inner.l10n.brightness,
+                            style: textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 10),
+                          SegmentedButton<ThemeMode>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(
+                                value: ThemeMode.system,
+                                label: Text(inner.l10n.systemBrightness),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.light,
+                                label: Text(inner.l10n.lightTheme),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.dark,
+                                label: Text(inner.l10n.darkTheme),
                               ),
                             ],
+                            selected: {settings.themeMode},
+                            onSelectionChanged: (value) {
+                              settings.setThemeMode(value.first);
+                            },
                           ),
-                        ),
-                    ],
+                          const SizedBox(height: 24),
+                          Text(
+                            inner.l10n.appearance,
+                            style: textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 12,
+                            children: [
+                              for (final id in DetThemeId.values)
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => settings.setTheme(id),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 46,
+                                        height: 46,
+                                        decoration: BoxDecoration(
+                                          color: DetTheme.palette(
+                                            id,
+                                            brightness,
+                                          ).accent,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: settings.themeId == id
+                                                ? palette.text
+                                                : palette.line,
+                                            width: settings.themeId == id
+                                                ? 2.5
+                                                : 1,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _themeName(inner, id),
+                                        style: textTheme.labelSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
           );
         },

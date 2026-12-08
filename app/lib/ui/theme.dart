@@ -249,29 +249,34 @@ abstract final class DetTheme {
           displayColor: palette.text,
         )
         .copyWith(
-          headlineMedium: const TextStyle(
+          headlineMedium: TextStyle(
+            color: palette.text,
             fontSize: 30,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.8,
             height: 1.15,
           ),
-          titleLarge: const TextStyle(
+          titleLarge: TextStyle(
+            color: palette.text,
             fontSize: 19,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.2,
             height: 1.3,
           ),
-          titleMedium: const TextStyle(
+          titleMedium: TextStyle(
+            color: palette.text,
             fontSize: 15.5,
             fontWeight: FontWeight.w600,
             height: 1.35,
           ),
           bodyLarge: TextStyle(
+            color: palette.text,
             fontSize: 15,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.5,
           ),
           bodyMedium: TextStyle(
+            color: palette.text,
             fontSize: 14,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.5,
@@ -282,7 +287,8 @@ abstract final class DetTheme {
             height: 1.45,
             color: palette.textDim,
           ),
-          labelLarge: const TextStyle(
+          labelLarge: TextStyle(
+            color: palette.text,
             fontSize: 14,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
