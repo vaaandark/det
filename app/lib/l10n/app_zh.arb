@@ -276,5 +276,20 @@
   "bannedMembers": "已封禁用户",
   "unban": "解除封禁",
   "unbanFailed": "解除封禁失败：{error}",
-  "banFailed": "封禁失败：{error}"
+  "banFailed": "封禁失败：{error}",
+  "emojiSearchHint": "搜索表情",
+  "emojiNameLabel": "名称",
+  "emojiNameHint": "字母、数字、_ 或 -",
+  "importEmoji": "导入表情",
+  "importSticker": "导入贴纸",
+  "importAction": "导入",
+  "emojiCategorySmileys": "表情",
+  "emojiCategoryPeople": "人物",
+  "emojiCategoryNature": "自然",
+  "emojiCategoryFood": "食物",
+  "emojiCategoryTravel": "旅行",
+  "emojiCategoryActivities": "活动",
+  "emojiCategoryObjects": "物品",
+  "emojiCategorySymbols": "符号",
+  "emojiCategoryFlags": "旗帜"
 }

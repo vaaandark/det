@@ -398,5 +398,20 @@
   "bannedMembers": "Banned users",
   "unban": "Unban",
   "unbanFailed": "Could not unban: {error}",
-  "banFailed": "Could not ban: {error}"
+  "banFailed": "Could not ban: {error}",
+  "emojiSearchHint": "Search emoji",
+  "emojiNameLabel": "Name",
+  "emojiNameHint": "letters, numbers, _ or -",
+  "importEmoji": "Import emoji",
+  "importSticker": "Import sticker",
+  "importAction": "Import",
+  "emojiCategorySmileys": "Smileys",
+  "emojiCategoryPeople": "People",
+  "emojiCategoryNature": "Nature",
+  "emojiCategoryFood": "Food",
+  "emojiCategoryTravel": "Travel",
+  "emojiCategoryActivities": "Activities",
+  "emojiCategoryObjects": "Objects",
+  "emojiCategorySymbols": "Symbols",
+  "emojiCategoryFlags": "Flags"
 }

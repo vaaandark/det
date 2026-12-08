@@ -102,10 +102,11 @@ class ImagePacks {
     required Uint8List bytes,
     required String filename,
     required String mimeType,
+    String? shortcode,
     int? width,
     int? height,
   }) async {
-    final shortcode = _sanitizeShortcode(filename);
+    final code = sanitizeShortcode(shortcode ?? filename);
     final mxc = await client.uploadContent(
       bytes,
       filename: filename,
@@ -123,9 +124,9 @@ class ImagePacks {
     final images = Map<String, Object?>.from(
       (content['images'] as Map?) ?? const {},
     );
-    images[shortcode] = {
+    images[code] = {
       'url': mxc.toString(),
-      'body': shortcode,
+      'body': code,
       'info': info,
       'usage': ['emoticon', 'sticker'],
     };
@@ -136,10 +137,10 @@ class ImagePacks {
     };
     await client.setAccountData(client.userID!, kUserEmotesType, content);
     return EmoteImage(
-      shortcode: shortcode,
+      shortcode: code,
       url: mxc,
       client: client,
-      body: shortcode,
+      body: code,
       info: info,
       sticker: true,
     );
@@ -160,7 +161,7 @@ class ImagePacks {
     return usage.isEmpty ? fallback : usage;
   }
 
-  static String _sanitizeShortcode(String filename) {
+  static String sanitizeShortcode(String filename) {
     final dot = filename.lastIndexOf('.');
     final base = dot > 0 ? filename.substring(0, dot) : filename;
     final cleaned = base

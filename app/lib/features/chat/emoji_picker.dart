@@ -1,113 +1,15 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
+import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import 'emoji_data.dart';
 import 'image_packs.dart';
-
-const _commonEmojis = <String>[
-  '😀',
-  '😁',
-  '😂',
-  '🤣',
-  '😊',
-  '😍',
-  '😘',
-  '😎',
-  '🤔',
-  '😅',
-  '😭',
-  '😢',
-  '😡',
-  '🥳',
-  '😴',
-  '🤯',
-  '🥺',
-  '😱',
-  '🙃',
-  '😇',
-  '👍',
-  '👎',
-  '👏',
-  '🙏',
-  '💪',
-  '🤝',
-  '👀',
-  '🫡',
-  '🤙',
-  '✌️',
-  '❤️',
-  '🧡',
-  '💛',
-  '💚',
-  '💙',
-  '💜',
-  '🖤',
-  '💔',
-  '💯',
-  '🔥',
-  '🎉',
-  '🎊',
-  '✨',
-  '⭐',
-  '🌈',
-  '☀️',
-  '🌙',
-  '⚡',
-  '💫',
-  '🎁',
-  '✅',
-  '❌',
-  '⚠️',
-  '❓',
-  '❗',
-  '💡',
-  '📌',
-  '📎',
-  '🔗',
-  '🔒',
-  '🍕',
-  '🍔',
-  '🍟',
-  '🍺',
-  '☕',
-  '🍰',
-  '🍎',
-  '🍉',
-  '🌮',
-  '🍜',
-  '🐱',
-  '🐶',
-  '🦊',
-  '🐼',
-  '🐸',
-  '🐧',
-  '🦄',
-  '🐝',
-  '🌻',
-  '🌲',
-  '🚀',
-  '🎮',
-  '🎧',
-  '🎵',
-  '⚽',
-  '🏀',
-  '🎯',
-  '🏆',
-  '💻',
-  '📱',
-  '🙈',
-  '🙉',
-  '🙊',
-  '💀',
-  '👻',
-  '🤖',
-  '👽',
-  '🤡',
-  '💩',
-  '🫠',
-];
 
 enum _Tab { emoji, sticker, custom }
 
@@ -162,17 +64,42 @@ class EmojiBoard extends StatefulWidget {
 }
 
 class _EmojiBoardState extends State<EmojiBoard> {
+  static const _categoryIcons = {
+    'smileys': Icons.emoji_emotions_outlined,
+    'people': Icons.person_outline,
+    'nature': Icons.park_outlined,
+    'food': Icons.restaurant_outlined,
+    'travel': Icons.flight_outlined,
+    'activities': Icons.sports_soccer,
+    'objects': Icons.lightbulb_outline,
+    'symbols': Icons.tag_outlined,
+    'flags': Icons.flag_outlined,
+  };
+
+  final _search = TextEditingController();
   _Tab _tab = _Tab.emoji;
   ImagePacks _packs = const ImagePacks();
+  EmojiCatalog? _catalog;
+  String _category = 'smileys';
+  String _query = '';
   bool _adding = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadPacks();
+    EmojiCatalog.load().then((catalog) {
+      if (mounted) setState(() => _catalog = catalog);
+    });
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPacks() async {
     final packs = await ImagePacks.load(widget.room.client, widget.room);
     if (!mounted) return;
     setState(() => _packs = packs);
@@ -192,20 +119,38 @@ class _EmojiBoardState extends State<EmojiBoard> {
     }
     if (picked == null || !mounted) return;
 
-    setState(() => _adding = true);
     final imagesOnlyMessage = context.l10n.imagesOnly;
+    final importTitle = _tab == _Tab.sticker
+        ? context.l10n.importSticker
+        : context.l10n.importEmoji;
+    Uint8List? bytes;
     try {
-      final bytes = await picked.readAsBytes();
+      bytes = await picked.readAsBytes();
       final mime = picked.mimeType ?? 'image/png';
-      if (!mime.startsWith('image/')) {
-        throw Exception(imagesOnlyMessage);
+      if (!mime.startsWith('image/')) throw Exception(imagesOnlyMessage);
+      if (!mounted) return;
+      final shortcode = await _askShortcode(bytes, picked.name, importTitle);
+      if (shortcode == null || !mounted) return;
+
+      setState(() => _adding = true);
+      ui.Image? decoded;
+      try {
+        final codec = await ui.instantiateImageCodec(bytes);
+        decoded = (await codec.getNextFrame()).image;
+        codec.dispose();
+      } catch (_) {
+        // Dimensions are only metadata; the upload can proceed without them.
       }
       await ImagePacks.addImage(
         client: widget.room.client,
         bytes: bytes,
         filename: picked.name,
         mimeType: mime,
+        shortcode: shortcode,
+        width: decoded?.width,
+        height: decoded?.height,
       );
+      decoded?.dispose();
       final packs = await ImagePacks.load(widget.room.client, widget.room);
       if (!mounted) return;
       setState(() => _packs = packs);
@@ -220,6 +165,56 @@ class _EmojiBoardState extends State<EmojiBoard> {
     } finally {
       if (mounted) setState(() => _adding = false);
     }
+  }
+
+  Future<String?> _askShortcode(
+    Uint8List bytes,
+    String filename,
+    String title,
+  ) async {
+    final suggested = ImagePacks.sanitizeShortcode(filename);
+    final controller = TextEditingController(text: suggested);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(bytes, height: 120, fit: BoxFit.contain),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: dialogContext.l10n.emojiNameLabel,
+                hintText: dialogContext.l10n.emojiNameHint,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(dialogContext.l10n.importAction),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (value == null || value.trim().isEmpty) return null;
+    return value.trim();
   }
 
   @override
@@ -238,7 +233,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
         children: [
           Expanded(
             child: items == null
-                ? _emojiGrid(context)
+                ? _emojiTab(context)
                 : items.isEmpty
                 ? _empty(context)
                 : _imageGrid(context, items),
@@ -267,7 +262,9 @@ class _EmojiBoardState extends State<EmojiBoard> {
                 if (canAdd)
                   IconButton(
                     onPressed: _adding ? null : _addImage,
-                    tooltip: context.l10n.addPackImage,
+                    tooltip: _tab == _Tab.sticker
+                        ? context.l10n.importSticker
+                        : context.l10n.importEmoji,
                     visualDensity: VisualDensity.compact,
                     icon: _adding
                         ? const SizedBox(
@@ -313,29 +310,153 @@ class _EmojiBoardState extends State<EmojiBoard> {
     );
   }
 
-  Widget _emojiGrid(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 50,
-        mainAxisExtent: 44,
-      ),
-      itemCount: _commonEmojis.length,
-      itemBuilder: (context, index) {
-        final emoji = _commonEmojis[index];
-        return InkWell(
-          onTap: () {
-            widget.onText(emoji);
-            widget.onDismiss();
-          },
-          borderRadius: BorderRadius.circular(10),
-          child: Center(
-            child: Text(emoji, style: const TextStyle(fontSize: 24)),
+  Widget _emojiTab(BuildContext context) {
+    final catalog = _catalog;
+    if (catalog == null) {
+      return const Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    final group = catalog.groups.firstWhere(
+      (group) => group.id == _category,
+      orElse: () => catalog.groups.first,
+    );
+    final searching = _query.trim().isNotEmpty;
+    final visible = searching
+        ? catalog.groups
+              .expand((group) => group.emojis)
+              .where((emoji) => emoji.matches(_query))
+              .toList()
+        : group.emojis;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+          child: SizedBox(
+            height: 36,
+            child: TextField(
+              controller: _search,
+              onChanged: (value) => setState(() => _query = value),
+              style: Theme.of(context).textTheme.bodySmall,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: context.det.surfaceHigh,
+                hintText: context.l10n.emojiSearchHint,
+                prefixIcon: Icon(
+                  Icons.search,
+                  size: 18,
+                  color: context.det.textDim,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 34,
+                  minHeight: 34,
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
           ),
-        );
-      },
+        ),
+        if (!searching)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                for (final entry in _categoryIcons.entries)
+                  _categoryButton(entry.key, entry.value),
+                const Spacer(),
+              ],
+            ),
+          ),
+        Expanded(
+          child: visible.isEmpty
+              ? Center(
+                  child: Text(
+                    context.l10n.noSearchResults,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 48,
+                    mainAxisExtent: 42,
+                  ),
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) {
+                    final emoji = visible[index];
+                    return Tooltip(
+                      message: emoji.zhLabel.isEmpty
+                          ? emoji.label
+                          : emoji.zhLabel,
+                      child: InkWell(
+                        onTap: () {
+                          widget.onText(emoji.emoji);
+                          widget.onDismiss();
+                        },
+                        borderRadius: BorderRadius.circular(10),
+                        child: Center(
+                          child: Text(
+                            emoji.emoji,
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
+
+  Widget _categoryButton(String id, IconData icon) {
+    final selected = _category == id;
+    return Tooltip(
+      message: _categoryLabel(context, id),
+      child: InkWell(
+        onTap: () => setState(() => _category = id),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: 30,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? context.det.accent.withValues(alpha: 0.15)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            icon,
+            size: 17,
+            color: selected ? context.det.accent : context.det.textDim,
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _categoryLabel(BuildContext context, String id) => switch (id) {
+    'smileys' => context.l10n.emojiCategorySmileys,
+    'people' => context.l10n.emojiCategoryPeople,
+    'nature' => context.l10n.emojiCategoryNature,
+    'food' => context.l10n.emojiCategoryFood,
+    'travel' => context.l10n.emojiCategoryTravel,
+    'activities' => context.l10n.emojiCategoryActivities,
+    'objects' => context.l10n.emojiCategoryObjects,
+    'symbols' => context.l10n.emojiCategorySymbols,
+    _ => context.l10n.emojiCategoryFlags,
+  };
 
   Widget _imageGrid(BuildContext context, List<EmoteImage> items) {
     return GridView.builder(
@@ -378,18 +499,22 @@ class _EmojiBoardState extends State<EmojiBoard> {
   }
 
   Widget _empty(BuildContext context) {
+    final isSticker = _tab == _Tab.sticker;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.emoji_emotions_outlined, color: context.det.textDim),
+            Icon(
+              isSticker
+                  ? Icons.sticky_note_2_outlined
+                  : Icons.interests_outlined,
+              color: context.det.textDim,
+            ),
             const SizedBox(height: 8),
             Text(
-              _tab == _Tab.sticker
-                  ? context.l10n.noStickers
-                  : context.l10n.noCustomEmoji,
+              isSticker ? context.l10n.noStickers : context.l10n.noCustomEmoji,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -397,7 +522,11 @@ class _EmojiBoardState extends State<EmojiBoard> {
             TextButton.icon(
               onPressed: _adding ? null : _addImage,
               icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-              label: Text(context.l10n.addPackImage),
+              label: Text(
+                isSticker
+                    ? context.l10n.importSticker
+                    : context.l10n.importEmoji,
+              ),
             ),
           ],
         ),

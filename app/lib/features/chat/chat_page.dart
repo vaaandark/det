@@ -761,9 +761,14 @@ class _EventRow extends StatelessWidget {
                   ),
                 ),
               ?quote,
-              GestureDetector(
-                onLongPress: () => _showActions(context),
-                child: _content(context, textTheme, body),
+              _SwipeReply(
+                enabled: MediaQuery.sizeOf(context).width < 700,
+                onReply: () => onReply(event),
+                child: GestureDetector(
+                  onLongPress: () => _showActions(context),
+                  onDoubleTap: _isMedia ? null : () => _react('❤️'),
+                  child: _content(context, textTheme, body),
+                ),
               ),
               if (_threadCount() > 0)
                 Padding(
@@ -1173,6 +1178,101 @@ class _EventRow extends StatelessWidget {
   }
 }
 
+/// Swipe a message to the right to reply, like Telegram/WhatsApp.
+class _SwipeReply extends StatefulWidget {
+  const _SwipeReply({
+    required this.enabled,
+    required this.onReply,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback onReply;
+  final Widget child;
+
+  @override
+  State<_SwipeReply> createState() => _SwipeReplyState();
+}
+
+class _SwipeReplyState extends State<_SwipeReply> {
+  static const double _threshold = 52;
+  static const double _max = 84;
+
+  double _dx = 0;
+  bool _dragging = false;
+
+  void _start(DragStartDetails details) {
+    if (!widget.enabled) return;
+    setState(() => _dragging = true);
+  }
+
+  void _update(DragUpdateDetails details) {
+    if (!widget.enabled) return;
+    final next = (_dx + details.delta.dx).clamp(0.0, _max);
+    if (next != _dx) setState(() => _dx = next);
+  }
+
+  void _end(DragEndDetails details) {
+    if (!widget.enabled) return;
+    final trigger = _dx >= _threshold;
+    setState(() {
+      _dx = 0;
+      _dragging = false;
+    });
+    if (trigger) {
+      HapticFeedback.lightImpact();
+      widget.onReply();
+    }
+  }
+
+  void _cancel() {
+    if (!widget.enabled) return;
+    setState(() {
+      _dx = 0;
+      _dragging = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dx / _threshold).clamp(0.0, 1.0);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: 4,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: Opacity(
+              opacity: progress,
+              child: Transform.scale(
+                scale: 0.7 + progress * 0.3,
+                child: Icon(Icons.reply, size: 20, color: context.det.accent),
+              ),
+            ),
+          ),
+        ),
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: _start,
+          onHorizontalDragUpdate: _update,
+          onHorizontalDragEnd: _end,
+          onHorizontalDragCancel: _cancel,
+          child: AnimatedContainer(
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            transform: Matrix4.translationValues(_dx, 0, 0),
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ReactionSummary {
   const _ReactionSummary(this.key, this.count, this.mine, this.mineEventId);
 
@@ -1292,11 +1392,8 @@ class _ComposerState extends State<_Composer> {
         return CompositedTransformTarget(
           link: _emojiLink,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(8, 10, 14, 14),
-            decoration: BoxDecoration(
-              color: context.det.ink,
-              border: Border(top: BorderSide(color: context.det.line)),
-            ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+            color: context.det.ink,
             child: SafeArea(
               top: false,
               child: Column(
@@ -1319,62 +1416,87 @@ class _ComposerState extends State<_Composer> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Builder(
-                        builder: (context) => IconButton(
-                          onPressed: !widget.enabled
-                              ? null
-                              : compact
-                              ? widget.onEmoji
-                              : () => _emojiPortal.isShowing
-                                    ? _closeEmoji()
-                                    : _emojiPortal.show(),
-                          tooltip: context.l10n.emojiPicker,
-                          icon: const Icon(Icons.emoji_emotions_outlined),
-                          color: context.det.textDim,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: widget.enabled ? widget.onAttach : null,
-                        tooltip: context.l10n.attach,
-                        icon: const Icon(Icons.attach_file),
-                        color: context.det.textDim,
-                      ),
                       Expanded(
-                        // Enter sends, Shift+Enter inserts a newline (Cinny
-                        // behaviour). CallbackShortcuts handles plain Enter
-                        // before the multiline TextField consumes it.
-                        child: CallbackShortcuts(
-                          bindings: {
-                            const SingleActivator(
-                              LogicalKeyboardKey.enter,
-                            ): () {
-                              if (widget.enabled) widget.onSend();
-                            },
-                            const SingleActivator(
-                              LogicalKeyboardKey.numpadEnter,
-                            ): () {
-                              if (widget.enabled) widget.onSend();
-                            },
-                          },
-                          child: TextField(
-                            controller: widget.controller,
-                            focusNode: widget.focusNode,
-                            enabled: widget.enabled,
-                            minLines: 1,
-                            maxLines: 6,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: context.l10n.messageHint,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 13,
+                        // Telegram-style pill: emoji and attach live inside
+                        // the input, the send button sits outside it.
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: context.det.surfaceHigh,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Builder(
+                                builder: (context) => IconButton(
+                                  onPressed: !widget.enabled
+                                      ? null
+                                      : compact
+                                      ? widget.onEmoji
+                                      : () => _emojiPortal.isShowing
+                                            ? _closeEmoji()
+                                            : _emojiPortal.show(),
+                                  tooltip: context.l10n.emojiPicker,
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.emoji_emotions_outlined,
+                                  ),
+                                  color: context.det.textDim,
+                                ),
                               ),
-                            ),
+                              Expanded(
+                                child: CallbackShortcuts(
+                                  bindings: {
+                                    const SingleActivator(
+                                      LogicalKeyboardKey.enter,
+                                    ): () {
+                                      if (widget.enabled) widget.onSend();
+                                    },
+                                    const SingleActivator(
+                                      LogicalKeyboardKey.numpadEnter,
+                                    ): () {
+                                      if (widget.enabled) widget.onSend();
+                                    },
+                                  },
+                                  child: TextField(
+                                    controller: widget.controller,
+                                    focusNode: widget.focusNode,
+                                    enabled: widget.enabled,
+                                    minLines: 1,
+                                    maxLines: 6,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      filled: false,
+                                      hintText: context.l10n.messageHint,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 2,
+                                            vertical: 12,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: widget.enabled
+                                    ? widget.onAttach
+                                    : null,
+                                tooltip: context.l10n.attach,
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.attach_file),
+                                color: context.det.textDim,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       IconButton.filled(
                         onPressed: widget.enabled ? widget.onSend : null,
                         tooltip: context.l10n.send,
@@ -1383,7 +1505,9 @@ class _ComposerState extends State<_Composer> {
                           backgroundColor: context.det.accent,
                           foregroundColor: context.det.accentInk,
                           disabledBackgroundColor: context.det.line,
-                          minimumSize: const Size(48, 48),
+                          minimumSize: const Size(46, 46),
+                          maximumSize: const Size(46, 46),
+                          shape: const CircleBorder(),
                         ),
                       ),
                     ],
