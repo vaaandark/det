@@ -1,0 +1,49 @@
+name: det
+description: "Det — a small, multi-platform Matrix client."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  matrix: ^19.0.0
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  sqflite: ^2.4.6
+  sqflite_common: ^2.5.0
+  sqflite_common_ffi: ^2.4.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: DetCJK
+      fonts:
+        - asset: assets/fonts/NotoSansSC-400.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansSC-600.ttf
+          weight: 600
+
+  assets:
+    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/NotoSansSC-OFL.txt

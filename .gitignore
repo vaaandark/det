@@ -1,0 +1,8 @@
+# local secrets
+.env
+.env.*
+!.env.example
+.secrets-patterns
+
+.DS_Store
+*.log

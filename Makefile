@@ -1,0 +1,67 @@
+SHELL := /bin/bash
+APP := app
+
+.PHONY: help setup run run-web analyze format test smoke \
+	build-linux build-windows build-web apk fonts check-secrets hooks clean
+
+help:
+	@echo "det — Matrix 客户端"
+	@echo "  make setup         安装依赖"
+	@echo "  make run           Linux 桌面调试"
+	@echo "  make run-web       Web 调试（Chrome）"
+	@echo "  make analyze       静态检查"
+	@echo "  make test          单元测试"
+	@echo "  make smoke         用 .env.local 做一次无界面登录冒烟测试"
+	@echo "  make build-linux   构建 Linux release"
+	@echo "  make build-windows 构建 Windows release（仅 Windows）"
+	@echo "  make build-web     构建 Web release"
+	@echo "  make apk           构建 Android release"
+	@echo "  make fonts         重新下载并子集化字体"
+	@echo "  make check-secrets 扫描本地敏感字符串"
+	@echo "  make hooks         安装 git pre-commit 钩子"
+
+setup:
+	cd $(APP) && flutter pub get
+
+run:
+	cd $(APP) && flutter run -d linux
+
+run-web:
+	cd $(APP) && flutter run -d chrome
+
+analyze:
+	cd $(APP) && flutter analyze
+
+format:
+	cd $(APP) && dart format lib test
+
+test:
+	cd $(APP) && flutter test
+
+smoke:
+	@set -a && source .env.local && set +a && cd $(APP) && dart run tool/smoke_login.dart
+
+build-linux:
+	cd $(APP) && flutter build linux --release
+
+build-windows:
+	cd $(APP) && flutter build windows --release
+
+build-web:
+	cd $(APP) && flutter build web --release
+
+apk:
+	cd $(APP) && flutter build apk --release
+
+fonts:
+	./tool/fetch_fonts.sh
+
+check-secrets:
+	./scripts/check-secrets.sh
+
+hooks:
+	git config core.hooksPath .githooks
+	@echo "pre-commit 已启用"
+
+clean:
+	cd $(APP) && flutter clean
