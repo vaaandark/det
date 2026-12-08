@@ -7,6 +7,7 @@ import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import 'permissions_page.dart';
 
 class RoomInfoPage extends StatefulWidget {
   const RoomInfoPage({super.key, required this.room});
@@ -248,6 +249,85 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     }
   }
 
+  Future<void> _ban(User member) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.banMemberTitle(member.calcDisplayname())),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.l10n.banMemberBody),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(hintText: context.l10n.banReasonHint),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.det.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.banConfirm),
+          ),
+        ],
+      ),
+    );
+    final reason = controller.text.trim();
+    disposeControllerLater(controller);
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      await _client.ban(
+        room.id,
+        member.id,
+        reason: reason.isEmpty ? null : reason,
+      );
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      await _refreshMembers();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.banFailed('$error'))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _unban(User member) async {
+    setState(() => _busy = true);
+    try {
+      await room.unban(member.id);
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      await _refreshMembers();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.unbanFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _refreshMembers() async {
     setState(() => _busy = true);
     try {
@@ -270,6 +350,15 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
           b.calcDisplayname().toLowerCase(),
         ),
       );
+    final banned = room.getParticipants([Membership.ban])
+      ..sort(
+        (a, b) => a.calcDisplayname().toLowerCase().compareTo(
+          b.calcDisplayname().toLowerCase(),
+        ),
+      );
+    final canEditPermissions = room.canChangeStateEvent(
+      EventTypes.RoomPowerLevels,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -369,6 +458,21 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                   icon: const Icon(Icons.notes_outlined, size: 16),
                   label: Text(context.l10n.editRoomTopic),
                 ),
+              if (canEditPermissions)
+                OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PermissionsPage(room: room),
+                          ),
+                        ),
+                  icon: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    size: 16,
+                  ),
+                  label: Text(context.l10n.permissions),
+                ),
             ],
           ),
           const SizedBox(height: 24),
@@ -381,7 +485,19 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
               busy: _busy,
               onSetRole: (level) => _setRole(member, level),
               onKick: () => _kick(member),
+              onBan: () => _ban(member),
             ),
+          if (banned.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text(context.l10n.bannedMembers, style: textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final member in banned)
+              _BannedMemberTile(
+                member: member,
+                busy: _busy,
+                onUnban: () => _unban(member),
+              ),
+          ],
           const SizedBox(height: 26),
           OutlinedButton.icon(
             onPressed: _busy ? null : _leave,
@@ -407,6 +523,7 @@ class _MemberTile extends StatelessWidget {
     required this.busy,
     required this.onSetRole,
     required this.onKick,
+    required this.onBan,
   });
 
   final Room room;
@@ -414,6 +531,7 @@ class _MemberTile extends StatelessWidget {
   final bool busy;
   final void Function(int level) onSetRole;
   final VoidCallback onKick;
+  final VoidCallback onBan;
 
   @override
   Widget build(BuildContext context) {
@@ -448,6 +566,8 @@ class _MemberTile extends StatelessWidget {
               onSelected: (level) {
                 if (level == -1) {
                   onKick();
+                } else if (level == -2) {
+                  onBan();
                 } else {
                   onSetRole(level);
                 }
@@ -475,9 +595,53 @@ class _MemberTile extends StatelessWidget {
                       style: TextStyle(color: context.det.danger),
                     ),
                   ),
+                if (room.canBan)
+                  PopupMenuItem(
+                    value: -2,
+                    child: Text(
+                      context.l10n.ban,
+                      style: TextStyle(color: context.det.danger),
+                    ),
+                  ),
               ],
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _BannedMemberTile extends StatelessWidget {
+  const _BannedMemberTile({
+    required this.member,
+    required this.busy,
+    required this.onUnban,
+  });
+
+  final User member;
+  final bool busy;
+  final VoidCallback onUnban;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: InitialAvatar(
+        id: member.id,
+        label: member.calcDisplayname(),
+        size: 38,
+        radius: 12,
+      ),
+      title: Text(
+        member.calcDisplayname(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: context.det.textDim),
+      ),
+      subtitle: Text(member.id, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: TextButton(
+        onPressed: busy ? null : onUnban,
+        child: Text(context.l10n.unban),
       ),
     );
   }
