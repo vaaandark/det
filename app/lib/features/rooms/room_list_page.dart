@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../app.dart';
@@ -8,8 +9,10 @@ import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
+import '../settings/security_page.dart';
+import '../settings/verification_page.dart';
 
-enum _MenuAction { about, logout }
+enum _MenuAction { security, about, logout }
 
 class RoomListPage extends StatefulWidget {
   const RoomListPage({super.key, required this.client});
@@ -22,6 +25,7 @@ class RoomListPage extends StatefulWidget {
 
 class _RoomListPageState extends State<RoomListPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
+  StreamSubscription<KeyVerification>? _verificationSub;
   String _query = '';
 
   @override
@@ -30,11 +34,22 @@ class _RoomListPageState extends State<RoomListPage> {
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (mounted) setState(() {});
     });
+    _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
+      request,
+    ) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VerificationPage(request: request),
+        ),
+      );
+    });
   }
 
   @override
   void dispose() {
     _syncSub?.cancel();
+    _verificationSub?.cancel();
     super.dispose();
   }
 
@@ -177,6 +192,13 @@ class _RoomListPageState extends State<RoomListPage> {
                     ),
                     onSelected: (action) {
                       switch (action) {
+                        case _MenuAction.security:
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  SecurityPage(client: widget.client),
+                            ),
+                          );
                         case _MenuAction.about:
                           _showAbout();
                         case _MenuAction.logout:
@@ -184,6 +206,10 @@ class _RoomListPageState extends State<RoomListPage> {
                       }
                     },
                     itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: _MenuAction.security,
+                        child: Text('安全与加密'),
+                      ),
                       PopupMenuItem(
                         value: _MenuAction.about,
                         child: Text('关于 det'),

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
+import 'crypto.dart';
 import 'database/database.dart';
 
 /// Builds the one [Client] the app talks to.
@@ -12,6 +14,7 @@ abstract final class DetClient {
   static const String databaseName = 'det';
 
   static Future<Client> create() async {
+    await initCrypto();
     final database = await MatrixSdkDatabase.init(
       databaseName,
       database: await openDetDatabase(),
@@ -19,6 +22,10 @@ abstract final class DetClient {
     return Client(
       clientName,
       database: database,
+      verificationMethods: {
+        KeyVerificationMethod.emoji,
+        KeyVerificationMethod.numbers,
+      },
       // Release builds keep the SDK quiet: its logs include server addresses
       // and room ids.
       logLevel: kDebugMode ? Level.info : Level.warning,

@@ -12,6 +12,7 @@ help:
 	@echo "  make analyze       静态检查"
 	@echo "  make test          单元测试"
 	@echo "  make smoke         用 .env.local 做一次无界面登录冒烟测试"
+	@echo "  make smoke-crypto  验证 E2EE 身份（先 make build-linux 前的 debug 构建）"
 	@echo "  make build-linux   构建 Linux release"
 	@echo "  make build-windows 构建 Windows release（仅 Windows）"
 	@echo "  make build-web     构建 Web release"
@@ -40,6 +41,11 @@ test:
 
 smoke:
 	@set -a && source .env.local && set +a && cd $(APP) && dart run tool/smoke_login.dart
+
+smoke-crypto:
+	@set -a && source .env.local && set +a && cd $(APP) && \
+		DET_VODOZEMAC_LIB=build/linux/x64/debug/bundle/lib/ \
+		dart run tool/smoke_crypto.dart
 
 build-linux:
 	cd $(APP) && flutter build linux --release

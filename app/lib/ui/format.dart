@@ -101,6 +101,19 @@ String previewFor(Room room) {
   final event = room.lastEvent;
   if (event == null) return '还没有消息';
   if (event.type != EventTypes.Message) return systemEventLabel(event);
+
+  final media = switch (event.messageType) {
+    MessageTypes.Image => '图片',
+    MessageTypes.Sticker => '贴纸',
+    MessageTypes.Video => '视频',
+    MessageTypes.Audio => '语音',
+    MessageTypes.File => '文件',
+    _ => null,
+  };
+  if (media != null) {
+    return room.isDirectChat ? media : '${eventSenderName(event)}: $media';
+  }
+
   final body = event.body.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (body.isEmpty) return systemEventLabel(event);
   if (room.isDirectChat) return body;

@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
+import 'attachments.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.room});
@@ -96,6 +98,31 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _pickAttachment() async {
+    if (_sending) return;
+    final picked = await openFile();
+    if (picked == null || !mounted) return;
+
+    final name = picked.name;
+    setState(() => _sending = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final file = MatrixFile.fromMimeType(
+        bytes: bytes,
+        name: name,
+        mimeType: picked.mimeType,
+      );
+      await widget.room.sendFileEvent(file);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('上传失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
@@ -144,6 +171,7 @@ class _ChatPageState extends State<ChatPage> {
             focusNode: _focus,
             enabled: !_sending,
             onSend: _send,
+            onAttach: _pickAttachment,
           ),
         ],
       ),
@@ -196,6 +224,7 @@ class _ChatPageState extends State<ChatPage> {
         return _EventRow(
           event: event,
           room: widget.room,
+          timeline: timeline,
           own: event.senderId == _client.userID,
           showSender: showSender,
           maxWidth: maxWidth,
@@ -227,6 +256,7 @@ class _EventRow extends StatelessWidget {
   const _EventRow({
     required this.event,
     required this.room,
+    required this.timeline,
     required this.own,
     required this.showSender,
     required this.maxWidth,
@@ -234,9 +264,41 @@ class _EventRow extends StatelessWidget {
 
   final Event event;
   final Room room;
+  final Timeline timeline;
   final bool own;
   final bool showSender;
   final double maxWidth;
+
+  bool get _isMedia =>
+      event.type == EventTypes.Message &&
+      const {
+        MessageTypes.Image,
+        MessageTypes.Sticker,
+        MessageTypes.File,
+        MessageTypes.Audio,
+        MessageTypes.Video,
+      }.contains(event.messageType);
+
+  Future<void> _react(String key) async {
+    try {
+      await room.sendReaction(event.eventId, key);
+    } catch (_) {
+      // A failed reaction is not worth interrupting the conversation.
+    }
+  }
+
+  Future<void> _toggleReaction(_ReactionSummary summary) async {
+    try {
+      final mine = summary.mine;
+      if (mine != null) {
+        await room.redactEvent(mine.eventId);
+      } else {
+        await room.sendReaction(event.eventId, summary.key);
+      }
+    } catch (_) {
+      // Ignore: the sync stream will correct the UI either way.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -257,9 +319,7 @@ class _EventRow extends StatelessWidget {
     }
 
     final textTheme = Theme.of(context).textTheme;
-    final body = event.body;
-    final emote = event.messageType == MessageTypes.Emote;
-    final stamp = formatStamp(event.originServerTs);
+    final reactions = _reactions();
 
     return Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
@@ -282,39 +342,191 @@ class _EventRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                decoration: BoxDecoration(
-                  color: own ? DetColors.accent : DetColors.surfaceHigh,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(16),
-                    topRight: const Radius.circular(16),
-                    bottomLeft: Radius.circular(own ? 16 : 5),
-                    bottomRight: Radius.circular(own ? 5 : 16),
-                  ),
-                ),
-                child: Text(
-                  emote ? '${eventSenderName(event)} $body' : body,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: own ? DetColors.accentInk : DetColors.text,
-                    fontStyle: emote ? FontStyle.italic : FontStyle.normal,
-                  ),
-                ),
+              GestureDetector(
+                onLongPress: () => _showPicker(context),
+                child: _content(textTheme),
               ),
+              if (reactions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final summary in reactions)
+                        _ReactionChip(
+                          summary: summary,
+                          onTap: () => _toggleReaction(summary),
+                        ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.only(top: 3, left: 6, right: 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(stamp, style: textTheme.labelSmall),
+                    Text(
+                      formatStamp(event.originServerTs),
+                      style: textTheme.labelSmall,
+                    ),
                     if (own) ...[
                       const SizedBox(width: 6),
                       _StatusIcon(event: event),
                     ],
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: () => _showPicker(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.add_reaction_outlined,
+                          size: 13,
+                          color: DetColors.textDim,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(TextTheme textTheme) {
+    if (event.messageType == MessageTypes.Image ||
+        event.messageType == MessageTypes.Sticker) {
+      return AttachmentImage(event: event);
+    }
+    if (_isMedia) {
+      return AttachmentFileCard(event: event);
+    }
+
+    final emote = event.messageType == MessageTypes.Emote;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: own ? DetColors.accent : DetColors.surfaceHigh,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: const Radius.circular(16),
+          bottomLeft: Radius.circular(own ? 16 : 5),
+          bottomRight: Radius.circular(own ? 5 : 16),
+        ),
+      ),
+      child: Text(
+        emote ? '${eventSenderName(event)} ${event.body}' : event.body,
+        style: textTheme.bodyMedium?.copyWith(
+          color: own ? DetColors.accentInk : DetColors.text,
+          fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+        ),
+      ),
+    );
+  }
+
+  List<_ReactionSummary> _reactions() {
+    final grouped = <String, _ReactionSummary>{};
+    for (final reaction in event.aggregatedEvents(
+      timeline,
+      RelationshipTypes.reaction,
+    )) {
+      final key = reaction.content['key'];
+      if (key is! String || key.isEmpty) continue;
+      final previous = grouped[key];
+      final mine = reaction.senderId == room.client.userID;
+      grouped[key] = _ReactionSummary(
+        key,
+        (previous?.count ?? 0) + 1,
+        mine ? reaction : previous?.mine,
+      );
+    }
+    final list = grouped.values.toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+    return list;
+  }
+
+  void _showPicker(BuildContext context) {
+    const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🤔', '😢', '🙏', '✅'];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: DetColors.surface,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final emoji in emojis)
+                InkWell(
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _react(emoji);
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: DetColors.surfaceHigh,
+                    ),
+                    child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReactionSummary {
+  const _ReactionSummary(this.key, this.count, this.mine);
+
+  final String key;
+  final int count;
+  final Event? mine;
+}
+
+class _ReactionChip extends StatelessWidget {
+  const _ReactionChip({required this.summary, required this.onTap});
+
+  final _ReactionSummary summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = summary.mine != null;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: mine
+              ? DetColors.accent.withValues(alpha: 0.16)
+              : DetColors.surfaceHigh,
+          border: Border.all(
+            color: mine
+                ? DetColors.accent.withValues(alpha: 0.5)
+                : DetColors.line,
+          ),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          '${summary.key} ${summary.count}',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.3,
+            color: mine ? DetColors.accent : DetColors.text,
           ),
         ),
       ),
@@ -357,17 +569,19 @@ class _Composer extends StatelessWidget {
     required this.focusNode,
     required this.enabled,
     required this.onSend,
+    required this.onAttach,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool enabled;
   final VoidCallback onSend;
+  final VoidCallback onAttach;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+      padding: const EdgeInsets.fromLTRB(8, 10, 14, 14),
       decoration: const BoxDecoration(
         color: DetColors.ink,
         border: Border(top: BorderSide(color: DetColors.line)),
@@ -377,6 +591,12 @@ class _Composer extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            IconButton(
+              onPressed: enabled ? onAttach : null,
+              tooltip: '发送附件',
+              icon: const Icon(Icons.attach_file),
+              color: DetColors.textDim,
+            ),
             Expanded(
               child: TextField(
                 controller: controller,
