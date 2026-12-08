@@ -55,6 +55,7 @@
   "searchRooms": "Search rooms",
   "noMatchingRooms": "No matching rooms",
   "noRooms": "No rooms yet",
+  "selectRoom": "Select a room",
   "tryDifferentKeyword": "Try a different keyword.",
   "emptyRoomsHint": "Accept an invite, or ask someone to invite you.",
   "syncInProgress": "Syncing",

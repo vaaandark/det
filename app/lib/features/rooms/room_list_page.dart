@@ -123,12 +123,7 @@ class _RoomListPageState extends State<RoomListPage> {
     if (!mounted) return;
     final room = widget.client.getRoomById(RoomId(roomId));
     if (room == null) return;
-    if (room.membership == Membership.invite) {
-      _openInvite(room);
-      return;
-    }
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+    _openRoom(room);
   }
 
   Future<void> _toggleNotifications() async {
@@ -517,143 +512,179 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Room? _selectedRoom;
+
+  bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
+
+  void _openRoom(Room room) {
+    if (room.membership == Membership.invite) {
+      _openInvite(room);
+      return;
+    }
+    if (_isWide(context)) {
+      setState(() => _selectedRoom = room);
+      return;
+    }
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+  }
+
+  Widget _listPane(BuildContext context) {
     final rooms = _visibleRooms();
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
-              child: Row(
-                children: [
-                  const DetMark(size: 30),
-                  const SizedBox(width: 10),
-                  const DetWordmark(size: 24),
-                  const Spacer(),
-                  const _SyncDot(),
-                  PopupMenuButton<_MenuAction>(
-                    color: context.det.surfaceHigh,
-                    icon: Icon(Icons.more_horiz, color: context.det.textDim),
-                    onSelected: (action) {
-                      switch (action) {
-                        case _MenuAction.accounts:
-                          _showAccounts();
-                        case _MenuAction.appearance:
-                          _showAppearance();
-                        case _MenuAction.language:
-                          _showLanguage();
-                        case _MenuAction.notifications:
-                          _toggleNotifications();
-                        case _MenuAction.security:
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  SecurityPage(client: widget.client),
-                            ),
-                          );
-                        case _MenuAction.about:
-                          _showAbout();
-                        case _MenuAction.logout:
-                          _logout();
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: _MenuAction.accounts,
-                        child: Text(context.l10n.switchAccount),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.appearance,
-                        child: Text(context.l10n.appearance),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.language,
-                        child: Text(context.l10n.language),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.notifications,
-                        child: Text(
-                          DetNotifications.isEnabled
-                              ? context.l10n.turnOffNotifications
-                              : context.l10n.turnOnNotifications,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+          child: Row(
+            children: [
+              const DetMark(size: 30),
+              const SizedBox(width: 10),
+              const DetWordmark(size: 24),
+              const Spacer(),
+              const _SyncDot(),
+              PopupMenuButton<_MenuAction>(
+                color: context.det.surfaceHigh,
+                icon: Icon(Icons.more_horiz, color: context.det.textDim),
+                onSelected: (action) {
+                  switch (action) {
+                    case _MenuAction.accounts:
+                      _showAccounts();
+                    case _MenuAction.appearance:
+                      _showAppearance();
+                    case _MenuAction.language:
+                      _showLanguage();
+                    case _MenuAction.notifications:
+                      _toggleNotifications();
+                    case _MenuAction.security:
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SecurityPage(client: widget.client),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.security,
-                        child: Text(context.l10n.securityTitle),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.about,
-                        child: Text(context.l10n.aboutDet),
-                      ),
-                      PopupMenuItem(
-                        value: _MenuAction.logout,
-                        child: Text(context.l10n.logout),
-                      ),
-                    ],
+                      );
+                    case _MenuAction.about:
+                      _showAbout();
+                    case _MenuAction.logout:
+                      _logout();
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: _MenuAction.accounts,
+                    child: Text(context.l10n.switchAccount),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.appearance,
+                    child: Text(context.l10n.appearance),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.language,
+                    child: Text(context.l10n.language),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.notifications,
+                    child: Text(
+                      DetNotifications.isEnabled
+                          ? context.l10n.turnOffNotifications
+                          : context.l10n.turnOnNotifications,
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.security,
+                    child: Text(context.l10n.securityTitle),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.about,
+                    child: Text(context.l10n.aboutDet),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.logout,
+                    child: Text(context.l10n.logout),
                   ),
                 ],
               ),
-            ),
-            if (widget.client.rooms.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                child: TextField(
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: context.l10n.searchRooms,
-                    prefixIcon: Icon(Icons.search, size: 20),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                  ),
+            ],
+          ),
+        ),
+        if (widget.client.rooms.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: TextField(
+              onChanged: (value) => setState(() => _query = value),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: context.l10n.searchRooms,
+                prefixIcon: Icon(Icons.search, size: 20),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
                 ),
               ),
-            Expanded(
-              child: rooms.isEmpty
-                  ? _EmptyState(hasQuery: _query.trim().isNotEmpty)
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                      itemCount: rooms.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 2),
-                      itemBuilder: (context, index) {
-                        final room = rooms[index];
-                        return _RoomTile(
-                          room: room,
-                          onTap: () {
-                            if (room.membership == Membership.invite) {
-                              _openInvite(room);
-                              return;
-                            }
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ChatPage(room: room),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
-              child: Text(
-                widget.client.userID == null
-                    ? ''
-                    : context.l10n.roomsCount(
-                        widget.client.userID ?? '',
-                        rooms.length,
-                      ),
-                style: textTheme.labelSmall,
-              ),
+          ),
+        Expanded(
+          child: rooms.isEmpty
+              ? _EmptyState(hasQuery: _query.trim().isNotEmpty)
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                  itemCount: rooms.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 2),
+                  itemBuilder: (context, index) {
+                    final room = rooms[index];
+                    return _RoomTile(room: room, onTap: () => _openRoom(room));
+                  },
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+          child: Text(
+            widget.client.userID == null
+                ? ''
+                : context.l10n.roomsCount(
+                    widget.client.userID ?? '',
+                    rooms.length,
+                  ),
+            style: textTheme.labelSmall,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailPane(BuildContext context) {
+    final room = _selectedRoom;
+    if (room == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DetMark(size: 48, color: context.det.line),
+            const SizedBox(height: 16),
+            Text(
+              context.l10n.selectRoom,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+          ],
+        ),
+      );
+    }
+    return ChatPage(key: ValueKey(room.id), room: room, embedded: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isWide(context)) {
+      return Scaffold(body: SafeArea(child: _listPane(context)));
+    }
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          children: [
+            SizedBox(width: 340, child: _listPane(context)),
+            VerticalDivider(width: 1, color: context.det.line),
+            Expanded(child: _detailPane(context)),
           ],
         ),
       ),

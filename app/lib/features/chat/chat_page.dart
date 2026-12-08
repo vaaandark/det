@@ -11,9 +11,13 @@ import '../../ui/theme.dart';
 import 'attachments.dart';
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.room});
+  const ChatPage({super.key, required this.room, this.embedded = false});
 
   final Room room;
+
+  /// When true the page is rendered inside a split view and gets no back
+  /// button; navigation is owned by the surrounding layout.
+  final bool embedded;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -163,7 +167,8 @@ class _ChatPageState extends State<ChatPage> {
       appBar: AppBar(
         backgroundColor: context.det.ink,
         surfaceTintColor: Colors.transparent,
-        titleSpacing: 4,
+        automaticallyImplyLeading: !widget.embedded,
+        titleSpacing: widget.embedded ? 16 : 4,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

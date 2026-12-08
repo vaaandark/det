@@ -38,6 +38,7 @@
   "searchRooms": "搜索房间",
   "noMatchingRooms": "没有匹配的房间",
   "noRooms": "还没有房间",
+  "selectRoom": "选择一个房间",
   "tryDifferentKeyword": "换个关键词试试。",
   "emptyRoomsHint": "接受一个邀请，或者让别人拉你进来。",
   "syncInProgress": "同步中",

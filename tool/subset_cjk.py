@@ -31,7 +31,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     text = charset()
 
-    for weight in (400, 600):
+    for weight in (400, 500, 600):
         font = TTFont(source)
         instance = instantiateVariableFont(font, {"wght": weight})
         options = subset.Options()
@@ -42,6 +42,7 @@ def main() -> None:
         subsetter.populate(text=text)
         subsetter.subset(instance)
         target = out_dir / f"NotoSansSC-{weight}.ttf"
+        instance.recalcTimestamp = False
         instance.save(target)
         print(f"{target} ({target.stat().st_size / 1024 / 1024:.1f} MiB)")
 
