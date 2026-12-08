@@ -144,4 +144,6 @@ Flutter 版本由 `.flutter-version` 固定，Dependabot 每周检查 pub 与 Ac
 
 **AGPL-3.0-or-later**。Matrix Dart SDK（`matrix`）是 AGPL-3.0，链接它的客户端必须整体使用同一许可。字体遵循各自的 OFL。
 
+emoji 使用 [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr)（CC-BY 4.0）。
+
 `det(A) ≠ 0` —— 不可逆即不可聊。

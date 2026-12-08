@@ -37,5 +37,11 @@ curl -fsSL -o "$dest/NotoSansSC-OFL.txt" \
 uv run --quiet --with fonttools python "$root/tool/subset_cjk.py" \
   "$tmp/NotoSansSC.ttf" "$dest"
 
+echo "→ Twemoji Mozilla (color emoji, COLRv0)"
+curl -fsSL -o "$dest/Twemoji.Mozilla.ttf" \
+  "https://github.com/mozilla/twemoji-colr/releases/download/v0.7.0/Twemoji.Mozilla.ttf"
+curl -fsSL -o "$dest/Twemoji-LICENSE.txt" \
+  "https://raw.githubusercontent.com/mozilla/twemoji-colr/master/LICENSE.md"
+
 echo "→ done"
 ls -lh "$dest"

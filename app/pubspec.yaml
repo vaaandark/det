@@ -13,7 +13,6 @@ dependencies:
     sdk: flutter
   intl: any
   material_ui: ^1.1.0
-  cupertino_icons: ^1.0.8
   matrix: ^19.0.0
   path: ^1.9.1
   path_provider: ^2.1.6
@@ -54,7 +53,11 @@ flutter:
           weight: 400
         - asset: assets/fonts/NotoSansSC-600.ttf
           weight: 600
+    - family: DetEmoji
+      fonts:
+        - asset: assets/fonts/Twemoji.Mozilla.ttf
 
   assets:
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/NotoSansSC-OFL.txt
+    - assets/fonts/Twemoji-LICENSE.txt

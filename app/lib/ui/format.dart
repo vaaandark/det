@@ -104,7 +104,14 @@ String formatStamp(DateTime time, String locale) {
 String previewFor(Room room, AppLocalizations l10n) {
   final event = room.lastEvent;
   if (event == null) return l10n.noMessages;
-  if (event.type != EventTypes.Message) return systemEventLabel(event, l10n);
+  if (event.type == EventTypes.Reaction) {
+    return room.isDirectChat
+        ? l10n.sentReaction
+        : '${eventSenderName(event)}: ${l10n.sentReaction}';
+  }
+  if (event.type != EventTypes.Message) {
+    return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
+  }
 
   final media = switch (event.messageType) {
     MessageTypes.Image => l10n.image,
@@ -119,12 +126,14 @@ String previewFor(Room room, AppLocalizations l10n) {
   }
 
   final body = event.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (body.isEmpty) return systemEventLabel(event, l10n);
+  if (body.isEmpty) {
+    return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
+  }
   if (room.isDirectChat) return body;
   return '${eventSenderName(event)}: $body';
 }
 
-String systemEventLabel(Event event, AppLocalizations l10n) {
+String? systemEventLabel(Event event, AppLocalizations l10n) {
   return switch (event.type) {
     EventTypes.RoomMember => l10n.memberChanged,
     EventTypes.RoomCreate => l10n.roomCreated,
@@ -134,7 +143,13 @@ String systemEventLabel(Event event, AppLocalizations l10n) {
     EventTypes.Encryption => l10n.eventEncryptionEnabled,
     EventTypes.RoomTombstone => l10n.roomUpgraded,
     EventTypes.CallInvite => l10n.callInvite,
+    EventTypes.RoomPowerLevels ||
+    EventTypes.RoomJoinRules ||
+    EventTypes.HistoryVisibility ||
+    EventTypes.GuestAccess ||
+    EventTypes.RoomCanonicalAlias ||
+    EventTypes.RoomPinnedEvents => l10n.roomSettingsChanged,
     'm.room.encrypted' => l10n.encryptedMessage,
-    _ => l10n.unsupportedMessage,
+    _ => null,
   };
 }

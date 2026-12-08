@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := app
 
-.PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto \
+.PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto seed-demo \
 	build-linux build-windows build-web apk fonts check-secrets hooks clean
 
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make test          单元测试"
 	@echo "  make smoke         用 .env.local 做一次无界面登录冒烟测试"
 	@echo "  make smoke-crypto  验证 E2EE 身份（先 make build-linux 前的 debug 构建）"
+	@echo "  make seed-demo     在测试服务器上造一个带图片/表情回应的房间"
 	@echo "  make build-linux   构建 Linux release"
 	@echo "  make build-windows 构建 Windows release（仅 Windows）"
 	@echo "  make build-web     构建 Web release"
@@ -54,6 +55,11 @@ test:
 
 smoke:
 	@set -a && source .env.local && set +a && cd $(APP) && dart run tool/smoke_login.dart
+
+seed-demo:
+	@set -a && source .env.local && set +a && cd $(APP) && \
+		DET_VODOZEMAC_LIB=build/linux/x64/debug/bundle/lib/ \
+		dart run tool/seed_demo.dart
 
 smoke-crypto:
 	@set -a && source .env.local && set +a && cd $(APP) && \

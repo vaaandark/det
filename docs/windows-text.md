@@ -12,12 +12,13 @@ det 的处理方式是**不让平台决定字体**。
 | --- | --- | --- |
 | Inter | 拉丁字母、数字、符号 | 400 / 500 / 600 / 700 |
 | DetCJK（Noto Sans SC 子集） | 中文 | 400 / 600 |
+| DetEmoji（Twemoji Mozilla，COLRv0） | emoji | 1.5 MB 全量 |
 
 运行时不从系统取字体，`pubspec.yaml` 里显式声明，`ThemeData.fontFamily` 固定为
 `Inter`，`fontFamilyFallback` 固定为：
 
 ```
-DetCJK → Noto Sans SC → Microsoft YaHei UI → PingFang SC → Segoe UI Emoji
+DetCJK → DetEmoji → Noto Sans SC → Microsoft YaHei UI → PingFang SC → Segoe UI Emoji
 ```
 
 这样 Linux / Windows / Android / Web 的拉丁字形一致；中文优先用打包字体，GB2312
@@ -37,8 +38,9 @@ Windows 下把 `bodyLarge` / `bodyMedium` / `bodySmall` 提到 `w500`，标题�
 
 ## 4. Emoji
 
-打包字体不含彩色 emoji，fallback 末尾挂 `Segoe UI Emoji` / `Noto Color Emoji`。
-纯 emoji 消息不会被当成缺字方块。
+彩色 emoji 用 Twemoji Mozilla（COLRv0，1.5 MB），fallback 末尾再挂
+`Segoe UI Emoji` / `Noto Color Emoji` 兜底。纯 emoji 消息不会被当成缺字方块，
+也不会依赖 Windows 自带字体的版本差异。Twemoji 图形遵循 CC-BY 4.0。
 
 ## 5. 验证清单
 

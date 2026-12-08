@@ -287,6 +287,18 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
+String? _reactionKeyOf(dynamic content) {
+  if (content is! Map) return null;
+  final direct = content['key'];
+  if (direct is String && direct.isNotEmpty) return direct;
+  final relates = content['m.relates_to'];
+  if (relates is Map) {
+    final key = relates['key'];
+    if (key is String && key.isNotEmpty) return key;
+  }
+  return null;
+}
+
 class _EventRow extends StatelessWidget {
   const _EventRow({
     required this.event,
@@ -324,9 +336,9 @@ class _EventRow extends StatelessWidget {
 
   Future<void> _toggleReaction(_ReactionSummary summary) async {
     try {
-      final mine = summary.mine;
+      final mine = summary.mineEventId;
       if (mine != null) {
-        await room.redactEvent(mine.eventId);
+        await room.redactEvent(mine);
       } else {
         await room.sendReaction(event.eventId, summary.key);
       }
@@ -337,12 +349,17 @@ class _EventRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (event.type == EventTypes.Reaction) {
+      return const SizedBox.shrink();
+    }
     if (event.type != EventTypes.Message) {
+      final label = systemEventLabel(event, context.l10n);
+      if (label == null) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Center(
           child: Text(
-            systemEventLabel(event, context.l10n),
+            label,
             style: TextStyle(
               fontSize: 12,
               color: context.det.textDim,
@@ -468,20 +485,53 @@ class _EventRow extends StatelessWidget {
 
   List<_ReactionSummary> _reactions() {
     final grouped = <String, _ReactionSummary>{};
+    final seen = <String>{};
+
+    // The server aggregates relations on recent events; use them so reactions
+    // from before this timeline was opened still show up.
+    final relations = event.unsigned?['m.relations'];
+    if (relations is Map) {
+      final annotation = relations['m.annotation'];
+      if (annotation is Map) {
+        final chunk = annotation['chunk'];
+        if (chunk is List) {
+          for (final item in chunk) {
+            if (item is! Map) continue;
+            final key = _reactionKeyOf(item);
+            final sender = item['sender'];
+            final id = item['event_id'];
+            if (key == null) continue;
+            if (id is String) seen.add(id);
+            final mine = sender == room.client.userID;
+            final previous = grouped[key];
+            grouped[key] = _ReactionSummary(
+              key,
+              (previous?.count ?? 0) + 1,
+              (previous?.mine ?? false) || mine,
+              mine && id is String ? EventId(id) : previous?.mineEventId,
+            );
+          }
+        }
+      }
+    }
+
     for (final reaction in event.aggregatedEvents(
       timeline,
       RelationshipTypes.reaction,
     )) {
-      final key = reaction.content['key'];
-      if (key is! String || key.isEmpty) continue;
-      final previous = grouped[key];
+      final key = _reactionKeyOf(reaction.content);
+      if (key == null) continue;
+      if (seen.contains(reaction.eventId)) continue;
       final mine = reaction.senderId == room.client.userID;
+      final previous = grouped[key];
       grouped[key] = _ReactionSummary(
         key,
         (previous?.count ?? 0) + 1,
-        mine ? reaction : previous?.mine,
+        (previous?.mine ?? false) || mine,
+        mine ? reaction.eventId : previous?.mineEventId,
       );
     }
+
     final list = grouped.values.toList()
       ..sort((a, b) => b.count.compareTo(a.count));
     return list;
@@ -527,11 +577,12 @@ class _EventRow extends StatelessWidget {
 }
 
 class _ReactionSummary {
-  const _ReactionSummary(this.key, this.count, this.mine);
+  const _ReactionSummary(this.key, this.count, this.mine, this.mineEventId);
 
   final String key;
   final int count;
-  final Event? mine;
+  final bool mine;
+  final EventId? mineEventId;
 }
 
 class _ReactionChip extends StatelessWidget {
@@ -542,7 +593,7 @@ class _ReactionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mine = summary.mine != null;
+    final mine = summary.mineEventId != null;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),

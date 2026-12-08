@@ -86,6 +86,7 @@ extension DetThemeContext on BuildContext {
 abstract final class DetTheme {
   static const List<String> fontFallback = <String>[
     'DetCJK',
+    'DetEmoji',
     'Noto Sans SC',
     'Microsoft YaHei UI',
     'PingFang SC',
