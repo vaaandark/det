@@ -104,26 +104,46 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _sendSticker(EmoteImage sticker) async {
+    try {
+      await ImagePacks.sendSticker(widget.room, sticker);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
+      );
+    }
+  }
+
   Future<void> _openEmojiPicker() async {
     await showEmojiPicker(
       context: context,
       room: widget.room,
       onText: _insertText,
-      onSticker: (sticker) async {
-        try {
-          await ImagePacks.sendSticker(widget.room, sticker);
-        } catch (error) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.sendFailed('$error'))),
-          );
-        }
-      },
+      onSticker: _sendSticker,
       onPacksChanged: (packs) {
         if (mounted) setState(() => _packs = packs);
       },
     );
     if (mounted) _focus.requestFocus();
+  }
+
+  Widget _emojiBoard(VoidCallback close) {
+    return EmojiBoard(
+      room: widget.room,
+      onText: (text) {
+        _insertText(text);
+        close();
+      },
+      onSticker: (sticker) async {
+        close();
+        await _sendSticker(sticker);
+      },
+      onPacksChanged: (packs) {
+        if (mounted) setState(() => _packs = packs);
+      },
+      onDismiss: close,
+    );
   }
 
   Future<void> _loadTimeline() async {
@@ -500,6 +520,7 @@ class _ChatPageState extends State<ChatPage> {
             onSend: _send,
             onAttach: _pickAttachment,
             onEmoji: _openEmojiPicker,
+            emojiBoard: _emojiBoard,
             banner: _composerBanner(context),
             typing: _typingText(context),
             onChanged: _onInputChanged,
@@ -1224,7 +1245,7 @@ class _StatusIcon extends StatelessWidget {
   }
 }
 
-class _Composer extends StatelessWidget {
+class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
     required this.focusNode,
@@ -1232,6 +1253,7 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onAttach,
     required this.onEmoji,
+    required this.emojiBoard,
     this.banner,
     this.typing,
     required this.onChanged,
@@ -1243,102 +1265,166 @@ class _Composer extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onAttach;
   final VoidCallback onEmoji;
+  final Widget Function(VoidCallback close) emojiBoard;
   final Widget? banner;
   final String? typing;
   final ValueChanged<String> onChanged;
 
   @override
+  State<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<_Composer> {
+  final LayerLink _emojiLink = LayerLink();
+  final OverlayPortalController _emojiPortal = OverlayPortalController();
+
+  void _closeEmoji() {
+    if (_emojiPortal.isShowing) _emojiPortal.hide();
+    widget.focusNode.requestFocus();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 10, 14, 14),
-      decoration: BoxDecoration(
-        color: context.det.ink,
-        border: Border(top: BorderSide(color: context.det.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (typing != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    typing!,
-                    style: Theme.of(context).textTheme.labelSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-            ?banner,
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  onPressed: enabled ? onEmoji : null,
-                  tooltip: context.l10n.emojiPicker,
-                  icon: const Icon(Icons.emoji_emotions_outlined),
-                  color: context.det.textDim,
-                ),
-                IconButton(
-                  onPressed: enabled ? onAttach : null,
-                  tooltip: context.l10n.attach,
-                  icon: const Icon(Icons.attach_file),
-                  color: context.det.textDim,
-                ),
-                Expanded(
-                  // Enter sends, Shift+Enter inserts a newline (Cinny
-                  // behaviour). CallbackShortcuts handles plain Enter before
-                  // the multiline TextField consumes it.
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.enter): () {
-                        if (enabled) onSend();
-                      },
-                      const SingleActivator(
-                        LogicalKeyboardKey.numpadEnter,
-                      ): () {
-                        if (enabled) onSend();
-                      },
-                    },
-                    child: TextField(
-                      controller: controller,
-                      focusNode: focusNode,
-                      enabled: enabled,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: context.l10n.messageHint,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
+    final compact = MediaQuery.sizeOf(context).width < 700;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final boardWidth = math.min(420.0, constraints.maxWidth - 24);
+        return CompositedTransformTarget(
+          link: _emojiLink,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(8, 10, 14, 14),
+            decoration: BoxDecoration(
+              color: context.det.ink,
+              border: Border(top: BorderSide(color: context.det.line)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.typing != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          widget.typing!,
+                          style: Theme.of(context).textTheme.labelSmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
+                  ?widget.banner,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Builder(
+                        builder: (context) => IconButton(
+                          onPressed: !widget.enabled
+                              ? null
+                              : compact
+                              ? widget.onEmoji
+                              : () => _emojiPortal.isShowing
+                                    ? _closeEmoji()
+                                    : _emojiPortal.show(),
+                          tooltip: context.l10n.emojiPicker,
+                          icon: const Icon(Icons.emoji_emotions_outlined),
+                          color: context.det.textDim,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: widget.enabled ? widget.onAttach : null,
+                        tooltip: context.l10n.attach,
+                        icon: const Icon(Icons.attach_file),
+                        color: context.det.textDim,
+                      ),
+                      Expanded(
+                        // Enter sends, Shift+Enter inserts a newline (Cinny
+                        // behaviour). CallbackShortcuts handles plain Enter
+                        // before the multiline TextField consumes it.
+                        child: CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(
+                              LogicalKeyboardKey.enter,
+                            ): () {
+                              if (widget.enabled) widget.onSend();
+                            },
+                            const SingleActivator(
+                              LogicalKeyboardKey.numpadEnter,
+                            ): () {
+                              if (widget.enabled) widget.onSend();
+                            },
+                          },
+                          child: TextField(
+                            controller: widget.controller,
+                            focusNode: widget.focusNode,
+                            enabled: widget.enabled,
+                            minLines: 1,
+                            maxLines: 6,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: context.l10n.messageHint,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      IconButton.filled(
+                        onPressed: widget.enabled ? widget.onSend : null,
+                        tooltip: context.l10n.send,
+                        icon: const Icon(Icons.arrow_upward),
+                        style: IconButton.styleFrom(
+                          backgroundColor: context.det.accent,
+                          foregroundColor: context.det.accentInk,
+                          disabledBackgroundColor: context.det.line,
+                          minimumSize: const Size(48, 48),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 10),
-                IconButton.filled(
-                  onPressed: enabled ? onSend : null,
-                  tooltip: context.l10n.send,
-                  icon: const Icon(Icons.arrow_upward),
-                  style: IconButton.styleFrom(
-                    backgroundColor: context.det.accent,
-                    foregroundColor: context.det.accentInk,
-                    disabledBackgroundColor: context.det.line,
-                    minimumSize: const Size(48, 48),
-                  ),
-                ),
-              ],
+                  if (!compact)
+                    OverlayPortal(
+                      controller: _emojiPortal,
+                      overlayChildBuilder: (context) => Stack(
+                        children: [
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _closeEmoji,
+                            ),
+                          ),
+                          CompositedTransformFollower(
+                            link: _emojiLink,
+                            showWhenUnlinked: false,
+                            targetAnchor: Alignment.topLeft,
+                            followerAnchor: Alignment.bottomLeft,
+                            offset: const Offset(8, -4),
+                            child: Material(
+                              elevation: 10,
+                              color: context.det.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              clipBehavior: Clip.antiAlias,
+                              child: SizedBox(
+                                width: boardWidth,
+                                child: widget.emojiBoard(_closeEmoji),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

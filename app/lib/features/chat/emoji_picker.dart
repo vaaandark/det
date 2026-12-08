@@ -128,33 +128,40 @@ Future<void> showEmojiPicker({
     backgroundColor: context.det.surface,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _EmojiBoard(
-      room: room,
-      onText: onText,
-      onSticker: onSticker,
-      onPacksChanged: onPacksChanged,
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: EmojiBoard(
+        room: room,
+        onText: onText,
+        onSticker: onSticker,
+        onPacksChanged: onPacksChanged,
+        onDismiss: () => Navigator.pop(sheetContext),
+      ),
     ),
   );
 }
 
-class _EmojiBoard extends StatefulWidget {
-  const _EmojiBoard({
+class EmojiBoard extends StatefulWidget {
+  const EmojiBoard({
+    super.key,
     required this.room,
     required this.onText,
     required this.onSticker,
     required this.onPacksChanged,
+    required this.onDismiss,
   });
 
   final Room room;
   final ValueChanged<String> onText;
   final Future<void> Function(EmoteImage sticker) onSticker;
   final ValueChanged<ImagePacks> onPacksChanged;
+  final VoidCallback onDismiss;
 
   @override
-  State<_EmojiBoard> createState() => _EmojiBoardState();
+  State<EmojiBoard> createState() => _EmojiBoardState();
 }
 
-class _EmojiBoardState extends State<_EmojiBoard> {
+class _EmojiBoardState extends State<EmojiBoard> {
   _Tab _tab = _Tab.emoji;
   ImagePacks _packs = const ImagePacks();
   bool _adding = false;
@@ -224,38 +231,48 @@ class _EmojiBoardState extends State<_EmojiBoard> {
     };
     final canAdd = _tab != _Tab.emoji;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+    return SizedBox(
+      height: 356,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Expanded(
+            child: items == null
+                ? _emojiGrid(context)
+                : items.isEmpty
+                ? _empty(context)
+                : _imageGrid(context, items),
+          ),
+          Divider(height: 1, color: context.det.line),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
               children: [
-                for (final tab in _Tab.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(switch (tab) {
-                        _Tab.emoji => context.l10n.emojiTab,
-                        _Tab.sticker => context.l10n.stickerTab,
-                        _Tab.custom => context.l10n.customEmojiTab,
-                      }),
-                      selected: _tab == tab,
-                      onSelected: (_) => setState(() => _tab = tab),
-                      selectedColor: context.det.accent.withValues(alpha: 0.2),
-                      showCheckmark: false,
-                    ),
-                  ),
+                _tabButton(
+                  _Tab.emoji,
+                  Icons.emoji_emotions_outlined,
+                  context.l10n.emojiTab,
+                ),
+                _tabButton(
+                  _Tab.sticker,
+                  Icons.sticky_note_2_outlined,
+                  context.l10n.stickerTab,
+                ),
+                _tabButton(
+                  _Tab.custom,
+                  Icons.interests_outlined,
+                  context.l10n.customEmojiTab,
+                ),
                 const Spacer(),
                 if (canAdd)
                   IconButton(
                     onPressed: _adding ? null : _addImage,
                     tooltip: context.l10n.addPackImage,
+                    visualDensity: VisualDensity.compact,
                     icon: _adding
                         ? const SizedBox(
-                            width: 18,
-                            height: 18,
+                            width: 16,
+                            height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.add_photo_alternate_outlined),
@@ -263,16 +280,34 @@ class _EmojiBoardState extends State<_EmojiBoard> {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 264,
-              child: items == null
-                  ? _emojiGrid(context)
-                  : items.isEmpty
-                  ? _empty(context)
-                  : _imageGrid(context, items),
-            ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabButton(_Tab tab, IconData icon, String tooltip) {
+    final selected = _tab == tab;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: () => setState(() => _tab = tab),
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 38,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? context.det.accent.withValues(alpha: 0.16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(
+            icon,
+            size: 20,
+            color: selected ? context.det.accent : context.det.textDim,
+          ),
         ),
       ),
     );
@@ -280,10 +315,10 @@ class _EmojiBoardState extends State<_EmojiBoard> {
 
   Widget _emojiGrid(BuildContext context) {
     return GridView.builder(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 52,
-        mainAxisExtent: 46,
+        maxCrossAxisExtent: 50,
+        mainAxisExtent: 44,
       ),
       itemCount: _commonEmojis.length,
       itemBuilder: (context, index) {
@@ -291,7 +326,7 @@ class _EmojiBoardState extends State<_EmojiBoard> {
         return InkWell(
           onTap: () {
             widget.onText(emoji);
-            Navigator.pop(context);
+            widget.onDismiss();
           },
           borderRadius: BorderRadius.circular(10),
           child: Center(
@@ -304,10 +339,10 @@ class _EmojiBoardState extends State<_EmojiBoard> {
 
   Widget _imageGrid(BuildContext context, List<EmoteImage> items) {
     return GridView.builder(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 78,
-        mainAxisExtent: 78,
+        maxCrossAxisExtent: 76,
+        mainAxisExtent: 76,
         crossAxisSpacing: 6,
         mainAxisSpacing: 6,
       ),
@@ -318,11 +353,11 @@ class _EmojiBoardState extends State<_EmojiBoard> {
           borderRadius: BorderRadius.circular(12),
           onTap: () {
             if (_tab == _Tab.sticker) {
-              Navigator.pop(context);
+              widget.onDismiss();
               widget.onSticker(item);
             } else {
               widget.onText(':${item.shortcode}:');
-              Navigator.pop(context);
+              widget.onDismiss();
             }
           },
           child: Tooltip(
