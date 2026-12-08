@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
+import '../../ui/markdown_text.dart';
+import '../rooms/room_info_page.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
 
@@ -31,6 +35,12 @@ class _ChatPageState extends State<ChatPage> {
   Object? _error;
   bool _loadingHistory = false;
   bool _sending = false;
+  Event? _replyTo;
+  Event? _editing;
+  Timer? _typingTimer;
+  bool _typingSent = false;
+  StreamSubscription<SyncUpdate>? _syncSub;
+  EventId? _lastReceipt;
 
   Client get _client => widget.room.client;
 
@@ -38,6 +48,9 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     DetNotifications.activeRoomId.value = widget.room.id;
+    _syncSub = _client.onSync.stream.listen((_) {
+      if (mounted) setState(() {});
+    });
     _loadTimeline();
   }
 
@@ -46,6 +59,11 @@ class _ChatPageState extends State<ChatPage> {
     if (DetNotifications.activeRoomId.value == widget.room.id) {
       DetNotifications.activeRoomId.value = null;
     }
+    _typingTimer?.cancel();
+    if (_typingSent) {
+      widget.room.setTyping(false).catchError((_) {});
+    }
+    _syncSub?.cancel();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -61,6 +79,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!mounted) return;
       setState(() => _timeline = timeline);
+      _markRead();
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
@@ -68,7 +87,53 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _markRead();
+  }
+
+  void _markRead() {
+    final timeline = _timeline;
+    if (timeline == null) return;
+    final events = timeline.events;
+    if (events.isEmpty) return;
+    final latest = events.first;
+    if (!latest.status.isSent) return;
+    if (_lastReceipt == latest.eventId) return;
+    _lastReceipt = latest.eventId;
+    widget.room.setReadMarker(latest.eventId).catchError((_) {});
+  }
+
+  void _onInputChanged(String text) {
+    if (text.trim().isEmpty) {
+      _stopTyping();
+      return;
+    }
+    if (!_typingSent) {
+      _typingSent = true;
+      widget.room.setTyping(true, timeout: 15000).catchError((_) {});
+    }
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(seconds: 6), _stopTyping);
+  }
+
+  void _stopTyping() {
+    _typingTimer?.cancel();
+    _typingTimer = null;
+    if (!_typingSent) return;
+    _typingSent = false;
+    widget.room.setTyping(false).catchError((_) {});
+  }
+
+  String? _typingText(BuildContext context) {
+    final users = widget.room.typingUsers
+        .where((user) => user.id != _client.userID)
+        .toList();
+    if (users.isEmpty) return null;
+    if (users.length == 1) {
+      return context.l10n.typingOne(users.first.calcDisplayname());
+    }
+    return context.l10n.typingMany(users.length);
   }
 
   Future<void> _loadHistory() async {
@@ -92,22 +157,113 @@ class _ChatPageState extends State<ChatPage> {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
 
+    final replyTo = _replyTo;
+    final editing = _editing;
     _input.clear();
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _replyTo = null;
+      _editing = null;
+    });
     try {
-      await widget.room.sendTextEvent(text);
+      if (editing != null) {
+        await widget.room.sendTextEvent(text, editEventId: editing.eventId);
+      } else {
+        await widget.room.sendTextEvent(text, inReplyTo: replyTo);
+      }
     } catch (error) {
       if (!mounted) return;
       _input.text = text;
+      setState(() {
+        _replyTo = replyTo;
+        _editing = editing;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.sendFailed('$error'))),
       );
     } finally {
+      _stopTyping();
       if (mounted) {
         setState(() => _sending = false);
         _focus.requestFocus();
       }
     }
+  }
+
+  void _startReply(Event event) {
+    setState(() {
+      _replyTo = event;
+      _editing = null;
+    });
+    _focus.requestFocus();
+  }
+
+  void _startEdit(Event event) {
+    final timeline = _timeline;
+    final raw = timeline == null
+        ? event.body
+        : event.getDisplayEvent(timeline).body;
+    final body = event.inReplyToEventId() != null
+        ? stripReplyFallback(raw)
+        : raw;
+    setState(() {
+      _editing = event;
+      _replyTo = null;
+    });
+    _input.text = body;
+    _input.selection = TextSelection.collapsed(offset: body.length);
+    _focus.requestFocus();
+  }
+
+  void _cancelReply() {
+    setState(() {
+      _replyTo = null;
+      _editing = null;
+    });
+  }
+
+  Future<void> _deleteEvent(Event event) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.deleteMessageTitle),
+        content: Text(context.l10n.deleteMessageBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.det.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.deleteMessage),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.room.redactEvent(event.eventId);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _copyEvent(Event event) async {
+    final timeline = _timeline;
+    final body = timeline == null
+        ? event.body
+        : event.getDisplayEvent(timeline).body;
+    await Clipboard.setData(ClipboardData(text: body));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
   Future<void> _pickAttachment() async {
@@ -153,6 +309,33 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Widget? _composerBanner(BuildContext context) {
+    final editing = _editing;
+    if (editing != null) {
+      final timeline = _timeline;
+      final raw = timeline == null
+          ? editing.body
+          : editing.getDisplayEvent(timeline).body;
+      final body = editing.inReplyToEventId() != null
+          ? stripReplyFallback(raw)
+          : raw;
+      return _ComposerBanner(
+        title: context.l10n.editMessage,
+        body: body,
+        onClose: _cancelReply,
+      );
+    }
+    final reply = _replyTo;
+    if (reply != null) {
+      return _ComposerBanner(
+        title: '${context.l10n.reply} ${eventSenderName(reply)}',
+        body: reply.body,
+        onClose: _cancelReply,
+      );
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
@@ -169,6 +352,15 @@ class _ChatPageState extends State<ChatPage> {
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? 16 : 4,
+        actions: [
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
+            ),
+            tooltip: context.l10n.roomInfo,
+            icon: const Icon(Icons.info_outline),
+          ),
+        ],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -203,6 +395,9 @@ class _ChatPageState extends State<ChatPage> {
             enabled: !_sending,
             onSend: _send,
             onAttach: _pickAttachment,
+            banner: _composerBanner(context),
+            typing: _typingText(context),
+            onChanged: _onInputChanged,
           ),
         ],
       ),
@@ -265,6 +460,10 @@ class _ChatPageState extends State<ChatPage> {
           own: event.senderId == _client.userID,
           showSender: showSender,
           maxWidth: maxWidth,
+          onReply: _startReply,
+          onEdit: _startEdit,
+          onDelete: _deleteEvent,
+          onCopy: _copyEvent,
         );
       },
     );
@@ -312,6 +511,10 @@ class _EventRow extends StatelessWidget {
     required this.own,
     required this.showSender,
     required this.maxWidth,
+    required this.onReply,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onCopy,
   });
 
   final Event event;
@@ -320,6 +523,10 @@ class _EventRow extends StatelessWidget {
   final bool own;
   final bool showSender;
   final double maxWidth;
+  final void Function(Event event) onReply;
+  final void Function(Event event) onEdit;
+  final void Function(Event event) onDelete;
+  final void Function(Event event) onCopy;
 
   bool get _isMedia =>
       event.type == EventTypes.Message &&
@@ -354,7 +561,8 @@ class _EventRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (event.type == EventTypes.Reaction) {
+    if (event.type == EventTypes.Reaction ||
+        event.relationshipType == RelationshipTypes.edit) {
       return const SizedBox.shrink();
     }
     if (event.type != EventTypes.Message) {
@@ -375,8 +583,28 @@ class _EventRow extends StatelessWidget {
       );
     }
 
+    if (event.redacted) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(
+          context.l10n.messageDeleted,
+          style: TextStyle(
+            fontSize: 12,
+            fontStyle: FontStyle.italic,
+            color: context.det.textDim,
+          ),
+        ),
+      );
+    }
+
     final textTheme = Theme.of(context).textTheme;
+    final display = event.getDisplayEvent(timeline);
+    final body = event.inReplyToEventId() != null
+        ? stripReplyFallback(display.body)
+        : display.body;
+    final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
     final reactions = _reactions();
+    final quote = _replyQuote(context);
 
     return Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
@@ -399,9 +627,10 @@ class _EventRow extends StatelessWidget {
                     ),
                   ),
                 ),
+              ?quote,
               GestureDetector(
-                onLongPress: () => _showPicker(context),
-                child: _content(context, textTheme),
+                onLongPress: () => _showActions(context),
+                child: _content(context, textTheme, body),
               ),
               if (reactions.isNotEmpty)
                 Padding(
@@ -434,6 +663,10 @@ class _EventRow extends StatelessWidget {
                       const SizedBox(width: 6),
                       _StatusIcon(event: event),
                     ],
+                    if (edited) ...[
+                      const SizedBox(width: 6),
+                      Text(context.l10n.edited, style: textTheme.labelSmall),
+                    ],
                     const SizedBox(width: 6),
                     InkWell(
                       onTap: () => _showPicker(context),
@@ -443,6 +676,19 @@ class _EventRow extends StatelessWidget {
                         child: Icon(
                           Icons.add_reaction_outlined,
                           size: 13,
+                          color: context.det.textDim,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: () => _showActions(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.more_horiz,
+                          size: 14,
                           color: context.det.textDim,
                         ),
                       ),
@@ -457,7 +703,7 @@ class _EventRow extends StatelessWidget {
     );
   }
 
-  Widget _content(BuildContext context, TextTheme textTheme) {
+  Widget _content(BuildContext context, TextTheme textTheme, String body) {
     if (event.messageType == MessageTypes.Image ||
         event.messageType == MessageTypes.Sticker) {
       return AttachmentImage(event: event);
@@ -478,11 +724,111 @@ class _EventRow extends StatelessWidget {
           bottomRight: Radius.circular(own ? 5 : 16),
         ),
       ),
-      child: Text(
-        emote ? '${eventSenderName(event)} ${event.body}' : event.body,
+      child: MarkdownText(
+        text: emote ? '${eventSenderName(event)} $body' : body,
         style: textTheme.bodyMedium?.copyWith(
           color: own ? context.det.accentInk : context.det.text,
           fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+        ),
+        linkColor: own ? context.det.accentInk : context.det.secondary,
+      ),
+    );
+  }
+
+  Widget? _replyQuote(BuildContext context) {
+    final parentId = event.inReplyToEventId();
+    if (parentId == null) return null;
+    Event? parent;
+    for (final candidate in timeline.events) {
+      if (candidate.eventId == parentId) {
+        parent = candidate;
+        break;
+      }
+    }
+    if (parent == null) return null;
+    final parentDisplay = parent.getDisplayEvent(timeline);
+    final parentBody = parent.inReplyToEventId() != null
+        ? stripReplyFallback(parentDisplay.body)
+        : parentDisplay.body;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      decoration: BoxDecoration(
+        color: context.det.surfaceHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border(left: BorderSide(color: context.det.accent, width: 3)),
+      ),
+      child: Text(
+        '${eventSenderName(parent)}: $parentBody',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelSmall,
+      ),
+    );
+  }
+
+  void _showActions(BuildContext context) {
+    final canEdit = own && event.messageType == MessageTypes.Text;
+    final canDelete =
+        own || room.canChangeStateEvent(EventTypes.RoomPowerLevels);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.reply, color: sheet.det.accent),
+              title: Text(sheet.l10n.reply),
+              onTap: () {
+                Navigator.pop(sheet);
+                onReply(event);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.copy, color: sheet.det.accent),
+              title: Text(sheet.l10n.copyMessage),
+              onTap: () {
+                Navigator.pop(sheet);
+                onCopy(event);
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.add_reaction_outlined,
+                color: sheet.det.accent,
+              ),
+              title: Text(sheet.l10n.react),
+              onTap: () {
+                Navigator.pop(sheet);
+                _showPicker(context);
+              },
+            ),
+            if (canEdit)
+              ListTile(
+                leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
+                title: Text(sheet.l10n.editMessage),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  onEdit(event);
+                },
+              ),
+            if (canDelete)
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: sheet.det.danger),
+                title: Text(
+                  sheet.l10n.deleteMessage,
+                  style: TextStyle(color: sheet.det.danger),
+                ),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  onDelete(event);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );
@@ -660,6 +1006,9 @@ class _Composer extends StatelessWidget {
     required this.enabled,
     required this.onSend,
     required this.onAttach,
+    this.banner,
+    this.typing,
+    required this.onChanged,
   });
 
   final TextEditingController controller;
@@ -667,6 +1016,9 @@ class _Composer extends StatelessWidget {
   final bool enabled;
   final VoidCallback onSend;
   final VoidCallback onAttach;
+  final Widget? banner;
+  final String? typing;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -678,47 +1030,122 @@ class _Composer extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              onPressed: enabled ? onAttach : null,
-              tooltip: context.l10n.attach,
-              icon: const Icon(Icons.attach_file),
-              color: context.det.textDim,
-            ),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                enabled: enabled,
-                minLines: 1,
-                maxLines: 6,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.l10n.messageHint,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 13,
+            if (typing != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    typing!,
+                    style: Theme.of(context).textTheme.labelSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            IconButton.filled(
-              onPressed: enabled ? onSend : null,
-              tooltip: context.l10n.send,
-              icon: const Icon(Icons.arrow_upward),
-              style: IconButton.styleFrom(
-                backgroundColor: context.det.accent,
-                foregroundColor: context.det.accentInk,
-                disabledBackgroundColor: context.det.line,
-                minimumSize: const Size(48, 48),
-              ),
+            ?banner,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                IconButton(
+                  onPressed: enabled ? onAttach : null,
+                  tooltip: context.l10n.attach,
+                  icon: const Icon(Icons.attach_file),
+                  color: context.det.textDim,
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    enabled: enabled,
+                    minLines: 1,
+                    maxLines: 6,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: context.l10n.messageHint,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                IconButton.filled(
+                  onPressed: enabled ? onSend : null,
+                  tooltip: context.l10n.send,
+                  icon: const Icon(Icons.arrow_upward),
+                  style: IconButton.styleFrom(
+                    backgroundColor: context.det.accent,
+                    foregroundColor: context.det.accentInk,
+                    disabledBackgroundColor: context.det.line,
+                    minimumSize: const Size(48, 48),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ComposerBanner extends StatelessWidget {
+  const _ComposerBanner({
+    required this.title,
+    required this.body,
+    required this.onClose,
+  });
+
+  final String title;
+  final String body;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 34,
+            decoration: BoxDecoration(
+              color: context.det.accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: context.det.accent),
+                ),
+                Text(
+                  body.replaceAll('\n', ' '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onClose,
+            tooltip: context.l10n.cancel,
+            icon: const Icon(Icons.close, size: 18),
+            color: context.det.textDim,
+          ),
+        ],
       ),
     );
   }

@@ -195,7 +195,7 @@
   },
   "createIdentity": "Create encryption identity",
   "createIdentityBody": "This creates cross-signing keys and key backup, and returns a recovery key.\n\nThe recovery key is shown only once. Keep it somewhere safe: it unlocks old messages on a new device and cannot be recovered if lost.",
-  "createFailed": "Could not create: {error}",
+  "createFailed": "Could not create room: {error}",
   "@createFailed": {
     "placeholders": {
       "error": {
@@ -282,5 +282,42 @@
         "type": "String"
       }
     }
-  }
+  },
+  "createRoom": "Create room",
+  "joinRoom": "Join room",
+  "roomNameLabel": "Room name",
+  "roomNameHint": "e.g. det dev",
+  "publicRoom": "Public room",
+  "publicRoomHint": "Anyone can find and join",
+  "joinRoomHint": "#room:server or !id:server",
+  "joinFailed": "Could not join room: {error}",
+  "roomInfo": "Room info",
+  "members": "Members",
+  "leaveRoom": "Leave room",
+  "leaveRoomTitle": "Leave this room?",
+  "leaveRoomBody": "You will stop receiving messages from it.",
+  "editRoomName": "Edit name",
+  "editRoomTopic": "Edit topic",
+  "topicLabel": "Topic",
+  "topicHint": "What is this room about?",
+  "save": "Save",
+  "saved": "Saved",
+  "saveFailed": "Save failed: {error}",
+  "noTopic": "No topic",
+  "reply": "Reply",
+  "react": "React",
+  "editMessage": "Edit",
+  "deleteMessage": "Delete",
+  "copyMessage": "Copy",
+  "deleteMessageTitle": "Delete this message?",
+  "deleteMessageBody": "It will be removed for everyone.",
+  "edited": "edited",
+  "messageDeleted": "Message deleted",
+  "profile": "Profile",
+  "displayName": "Display name",
+  "changeAvatar": "Change avatar",
+  "profileSaved": "Profile updated",
+  "profileSaveFailed": "Could not update profile: {error}",
+  "typingOne": "{name} is typing…",
+  "typingMany": "{count} people are typing…"
 }

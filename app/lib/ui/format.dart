@@ -125,12 +125,32 @@ String previewFor(Room room, AppLocalizations l10n) {
     return room.isDirectChat ? media : '${eventSenderName(event)}: $media';
   }
 
-  final body = event.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  var raw = event.inReplyToEventId() != null
+      ? stripReplyFallback(event.body)
+      : event.body;
+  if (event.relationshipType == RelationshipTypes.edit) {
+    raw = raw.replaceFirst(RegExp(r'^\* '), '');
+  }
+  final body = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (body.isEmpty) {
     return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
   }
   if (room.isDirectChat) return body;
   return '${eventSenderName(event)}: $body';
+}
+
+/// Removes the `> <@user> ...` fallback that Matrix puts in front of replies.
+String stripReplyFallback(String body) {
+  final lines = body.split('\n');
+  var index = 0;
+  while (index < lines.length && lines[index].startsWith('>')) {
+    index++;
+  }
+  if (index == 0) return body;
+  while (index < lines.length && lines[index].trim().isEmpty) {
+    index++;
+  }
+  return lines.skip(index).join('\n').trim();
 }
 
 String? systemEventLabel(Event event, AppLocalizations l10n) {
@@ -150,6 +170,7 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     EventTypes.RoomCanonicalAlias ||
     EventTypes.RoomPinnedEvents => l10n.roomSettingsChanged,
     'm.room.encrypted' => l10n.encryptedMessage,
+    _ when event.type.startsWith('m.room.') => l10n.roomSettingsChanged,
     _ => null,
   };
 }

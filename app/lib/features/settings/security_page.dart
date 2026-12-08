@@ -7,6 +7,7 @@ import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
+import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import 'verification_page.dart';
 
@@ -79,7 +80,7 @@ class _SecurityPageState extends State<SecurityPage> {
         ],
       ),
     );
-    controller.dispose();
+    disposeControllerLater(controller);
 
     if (password == null || password.isEmpty) {
       uia.cancel(Exception(l10n.uiaCancelled));
@@ -228,7 +229,7 @@ class _SecurityPageState extends State<SecurityPage> {
         ],
       ),
     );
-    controller.dispose();
+    disposeControllerLater(controller);
     if (key == null || key.isEmpty) return;
 
     setState(() => _working = true);

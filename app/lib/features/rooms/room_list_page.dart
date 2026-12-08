@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
@@ -12,8 +12,10 @@ import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
+import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
+import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
 import '../settings/verification_page.dart';
 
@@ -26,6 +28,8 @@ enum _MenuAction {
   about,
   logout,
 }
+
+enum _AddRoomAction { create, join }
 
 class RoomListPage extends StatefulWidget {
   const RoomListPage({
@@ -335,6 +339,154 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
+  Future<void> _showAddRoom() async {
+    final action = await showModalBottomSheet<_AddRoomAction>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.add_box_outlined, color: context.det.accent),
+              title: Text(context.l10n.createRoom),
+              onTap: () => Navigator.pop(context, _AddRoomAction.create),
+            ),
+            ListTile(
+              leading: Icon(Icons.login, color: context.det.accent),
+              title: Text(context.l10n.joinRoom),
+              onTap: () => Navigator.pop(context, _AddRoomAction.join),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case _AddRoomAction.create:
+        await _createRoom();
+      case _AddRoomAction.join:
+        await _joinRoom();
+      case null:
+        break;
+    }
+  }
+
+  Future<void> _createRoom() async {
+    final controller = TextEditingController();
+    var isPublic = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(context.l10n.createRoom),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: context.l10n.roomNameLabel,
+                  hintText: context.l10n.roomNameHint,
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.l10n.publicRoom),
+                subtitle: Text(context.l10n.publicRoomHint),
+                value: isPublic,
+                onChanged: (value) => setDialogState(() => isPublic = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.create),
+            ),
+          ],
+        ),
+      ),
+    );
+    final name = controller.text.trim();
+    disposeControllerLater(controller);
+    if (confirmed != true || name.isEmpty) return;
+
+    try {
+      final roomId = await widget.client.createGroupChat(
+        groupName: name,
+        preset: isPublic
+            ? CreateRoomPreset.publicChat
+            : CreateRoomPreset.privateChat,
+        visibility: isPublic ? Visibility.public : Visibility.private,
+        enableEncryption: !isPublic,
+      );
+      await widget.client.oneShotSync();
+      if (!mounted) return;
+      final room = widget.client.getRoomById(RoomId(roomId));
+      if (room != null) {
+        // Let the create dialog finish its route transition first.
+        await Future<void>.delayed(Duration.zero);
+        if (mounted) _openRoom(room);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.createFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _joinRoom() async {
+    final controller = TextEditingController();
+    final target = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.joinRoom),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(hintText: context.l10n.joinRoomHint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.l10n.joinRoom),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (target == null || target.isEmpty) return;
+
+    try {
+      final roomId = await widget.client.joinRoom(target);
+      await widget.client.oneShotSync();
+      if (!mounted) return;
+      final room = widget.client.getRoomById(RoomId(roomId));
+      if (room != null) {
+        // Let the create dialog finish its route transition first.
+        await Future<void>.delayed(Duration.zero);
+        if (mounted) _openRoom(room);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
+      );
+    }
+  }
+
   Future<void> _showAccounts() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -345,6 +497,19 @@ class _RoomListPageState extends State<RoomListPage> {
           shrinkWrap: true,
           padding: const EdgeInsets.only(bottom: 12),
           children: [
+            ListTile(
+              leading: Icon(Icons.person_outline, color: context.det.accent),
+              title: Text(context.l10n.profile),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfilePage(client: widget.client),
+                  ),
+                );
+              },
+            ),
+            const Divider(),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
@@ -545,6 +710,12 @@ class _RoomListPageState extends State<RoomListPage> {
               const DetWordmark(size: 24),
               const Spacer(),
               const _SyncDot(),
+              IconButton(
+                tooltip: context.l10n.createRoom,
+                onPressed: _showAddRoom,
+                icon: const Icon(Icons.add),
+                color: context.det.textDim,
+              ),
               PopupMenuButton<_MenuAction>(
                 color: context.det.surfaceHigh,
                 icon: Icon(Icons.more_horiz, color: context.det.textDim),

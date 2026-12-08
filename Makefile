@@ -76,10 +76,10 @@ build-windows:
 	cd $(APP) && flutter build windows --release
 
 win-build:
-	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1 -Mirror
 
 win-run:
-	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1 -Run
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1 -Run -Mirror
 
 win-shot:
 	cp tool/capture-window.ps1 /mnt/c/Users/vaaan/AppData/Local/Temp/
