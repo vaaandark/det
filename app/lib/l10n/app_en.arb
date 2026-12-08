@@ -413,5 +413,11 @@
   "emojiCategoryActivities": "Activities",
   "emojiCategoryObjects": "Objects",
   "emojiCategorySymbols": "Symbols",
-  "emojiCategoryFlags": "Flags"
+  "emojiCategoryFlags": "Flags",
+  "commandPalette": "Command palette",
+  "commandPaletteHint": "Search rooms or actions…",
+  "commandRooms": "Rooms",
+  "commandActions": "Actions",
+  "commandNoResults": "No matches",
+  "commandShortcuts": "↑↓ select · Enter open · Esc close · Alt+↑/↓ switch room"
 }

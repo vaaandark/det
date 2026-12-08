@@ -291,5 +291,11 @@
   "emojiCategoryActivities": "活动",
   "emojiCategoryObjects": "物品",
   "emojiCategorySymbols": "符号",
-  "emojiCategoryFlags": "旗帜"
+  "emojiCategoryFlags": "旗帜",
+  "commandPalette": "命令面板",
+  "commandPaletteHint": "搜索房间或操作…",
+  "commandRooms": "房间",
+  "commandActions": "操作",
+  "commandNoResults": "没有匹配项",
+  "commandShortcuts": "↑↓ 选择 · Enter 打开 · Esc 关闭 · Alt+↑/↓ 切换房间"
 }

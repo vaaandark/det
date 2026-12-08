@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
@@ -17,6 +18,7 @@ import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
 import '../search/search_page.dart';
+import 'command_palette.dart';
 import 'room_info_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
@@ -65,11 +67,13 @@ class _RoomListPageState extends State<RoomListPage> {
   String _query = '';
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
+  bool _paletteOpen = false;
 
   @override
   void initState() {
     super.initState();
     DetNotifications.onOpenRoom = _openRoomById;
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
       _handleSync();
@@ -94,6 +98,7 @@ class _RoomListPageState extends State<RoomListPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     DetNotifications.onOpenRoom = null;
     DetNotifications.activeRoomId.value = null;
     _syncSub?.cancel();
@@ -127,6 +132,64 @@ class _RoomListPageState extends State<RoomListPage> {
       _lastCounts[room.id] = current;
     }
     setState(() {});
+  }
+
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final command = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (command && event.logicalKey == LogicalKeyboardKey.keyK) {
+      _openCommandPalette();
+      return true;
+    }
+    if (keyboard.isAltPressed) {
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        _cycleRoom(1);
+        return true;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        _cycleRoom(-1);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _openCommandPalette() async {
+    if (_paletteOpen || !mounted) return;
+    _paletteOpen = true;
+    final result = await showCommandPalette(
+      context: context,
+      client: widget.client,
+      rooms: _visibleRooms(),
+    );
+    _paletteOpen = false;
+    if (!mounted || result == null) return;
+    switch (result) {
+      case CommandPaletteRoomResult(:final room):
+        _openRoom(room);
+      case CommandPaletteActionResult(:final action):
+        switch (action) {
+          case CommandPaletteAction.createRoom:
+            await _createRoom();
+          case CommandPaletteAction.joinRoom:
+            await _joinRoom();
+          case CommandPaletteAction.appearance:
+            await _showAppearance();
+          case CommandPaletteAction.accounts:
+            await _showAccounts();
+        }
+    }
+  }
+
+  void _cycleRoom(int delta) {
+    final rooms = _visibleRooms();
+    if (rooms.isEmpty) return;
+    final current = rooms.indexWhere((room) => room.id == _selectedRoom?.id);
+    final next = current < 0
+        ? (delta > 0 ? 0 : rooms.length - 1)
+        : (current + delta) % rooms.length;
+    _openRoom(rooms[next]);
   }
 
   void _openRoomById(String roomId) {
@@ -1055,6 +1118,12 @@ class _RoomListPageState extends State<RoomListPage> {
               const DetWordmark(size: 24),
               const Spacer(),
               const _SyncDot(),
+              IconButton(
+                tooltip: context.l10n.commandPalette,
+                onPressed: _openCommandPalette,
+                icon: const Icon(Icons.keyboard_command_key),
+                color: context.det.textDim,
+              ),
               IconButton(
                 tooltip: context.l10n.searchMessages,
                 onPressed: () => Navigator.of(context).push(
