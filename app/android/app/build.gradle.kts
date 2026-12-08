@@ -6,10 +6,19 @@ plugins {
 
 android {
     namespace = "top.vaaandark.det"
-    compileSdk = flutter.compileSdkVersion
+    // androidx.core 1.19 requires API 37; Flutter's default is still 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    // AGP 9.3.1's lint crashes on some dependency JavaDoc while building
+    // release; the Dart analyzer and tests already cover our code.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -42,6 +51,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 flutter {

@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import 'core/accounts.dart';
+import 'core/det_client.dart';
+import 'core/settings.dart';
+import 'l10n/app_localizations.dart';
+import 'l10n/l10n.dart';
 import 'features/login/login_page.dart';
 import 'features/rooms/room_list_page.dart';
 import 'ui/det_mark.dart';
@@ -9,66 +16,244 @@ import 'ui/theme.dart';
 
 const String detVersion = '0.1.0';
 
-class DetApp extends StatefulWidget {
-  const DetApp({super.key, required this.client});
+/// Owns the active [Client] and swaps it when the user changes accounts.
+class DetRoot extends StatefulWidget {
+  const DetRoot({super.key, required this.manager, required this.settings});
 
-  final Client client;
+  final AccountManager manager;
+  final AppSettings settings;
 
   @override
-  State<DetApp> createState() => _DetAppState();
+  State<DetRoot> createState() => _DetRootState();
 }
 
-class _DetAppState extends State<DetApp> {
-  late Future<void> _startup;
+class _DetRootState extends State<DetRoot> {
+  Client? _client;
+  Account? _account;
+  Object? _error;
+  bool _busy = true;
+  StreamSubscription<LoginState>? _loginSub;
 
   @override
   void initState() {
     super.initState();
-    _startup = widget.client.init();
+    _boot();
   }
 
-  void _retry() {
-    setState(() => _startup = widget.client.init());
+  @override
+  void dispose() {
+    _loginSub?.cancel();
+    _client?.dispose();
+    super.dispose();
+  }
+
+  Account? _find(String? id) {
+    if (id == null) return null;
+    for (final account in widget.manager.accounts) {
+      if (account.id == id) return account;
+    }
+    return null;
+  }
+
+  Future<void> _boot() async {
+    final manager = widget.manager;
+    if (manager.accounts.isEmpty) {
+      await _open(Account(id: 'default', userId: '', homeserver: ''));
+      return;
+    }
+    await _open(_find(manager.activeId) ?? manager.accounts.last);
+  }
+
+  Future<void> _open(Account account) async {
+    var previous = _client;
+    await _loginSub?.cancel();
+    _loginSub = null;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    // Reopening the same account would share the sqlite handle, so close it
+    // first instead of opening a second client on top of it.
+    if (previous != null && _account?.id == account.id) {
+      await previous.dispose();
+      previous = null;
+    }
+
+    Client? created;
+    try {
+      created = await DetClient.create(accountId: account.id);
+      final client = created;
+      await client.init();
+      if (!mounted) {
+        await client.dispose();
+        return;
+      }
+
+      if (client.isLogged()) {
+        account = Account(
+          id: account.id,
+          userId: client.userID ?? '',
+          homeserver: client.homeserver?.toString() ?? '',
+        );
+        widget.manager.upsert(account);
+      }
+
+      _loginSub = client.onLoginStateChanged.stream.listen((state) {
+        _handleLoginState(client, state);
+      });
+
+      created = null;
+      setState(() {
+        _client = client;
+        _account = account;
+        _busy = false;
+      });
+      await previous?.dispose();
+    } catch (error) {
+      await created?.dispose();
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _busy = false;
+      });
+    }
+  }
+
+  void _handleLoginState(Client client, LoginState state) {
+    if (!mounted || _client != client) return;
+    if (state == LoginState.loggedIn) {
+      final current = _account;
+      if (current == null) return;
+      final updated = Account(
+        id: current.id,
+        userId: client.userID ?? '',
+        homeserver: client.homeserver?.toString() ?? '',
+      );
+      if (updated.userId != current.userId ||
+          updated.homeserver != current.homeserver) {
+        widget.manager.upsert(updated);
+        setState(() => _account = updated);
+      }
+    } else if (state == LoginState.loggedOut) {
+      final current = _account;
+      if (current == null || !current.registered) return;
+      widget.manager.remove(current.id);
+      _afterLogout();
+    }
+  }
+
+  Future<void> _afterLogout() async {
+    final manager = widget.manager;
+    if (manager.accounts.isEmpty) {
+      await _open(Account(id: 'default', userId: '', homeserver: ''));
+      return;
+    }
+    await _open(_find(manager.activeId) ?? manager.accounts.last);
+  }
+
+  void _switchAccount(Account account) {
+    widget.manager.setActive(account.id);
+    _open(account);
+  }
+
+  void _addAccount() {
+    _open(Account(id: widget.manager.newId(), userId: '', homeserver: ''));
+  }
+
+  void _cancelAdd() {
+    final fallback =
+        _find(widget.manager.activeId) ??
+        (widget.manager.accounts.isEmpty ? null : widget.manager.accounts.last);
+    if (fallback != null) _open(fallback);
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'det',
-      debugShowCheckedModeBanner: false,
-      theme: DetTheme.dark(platform: defaultTargetPlatform),
-      builder: (context, child) {
-        final media = MediaQuery.of(context);
-        return MediaQuery(
-          data: media.copyWith(
-            textScaler: media.textScaler.clamp(
-              minScaleFactor: 0.9,
-              maxScaleFactor: 1.4,
+    final settings = widget.settings;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MaterialApp(
+        title: 'det',
+        debugShowCheckedModeBanner: false,
+        theme: DetTheme.build(
+          settings.themeId,
+          Brightness.light,
+          platform: defaultTargetPlatform,
+        ),
+        darkTheme: DetTheme.build(
+          settings.themeId,
+          Brightness.dark,
+          platform: defaultTargetPlatform,
+        ),
+        themeMode: settings.themeMode,
+        locale: settings.locale,
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              textScaler: media.textScaler.clamp(
+                minScaleFactor: 0.9,
+                maxScaleFactor: 1.4,
+              ),
             ),
-          ),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
-      home: FutureBuilder<void>(
-        future: _startup,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const _SplashPage();
-          }
-          if (snapshot.hasError) {
-            return _StartupErrorPage(error: snapshot.error!, onRetry: _retry);
-          }
-          return _AuthGate(client: widget.client);
+            child: child ?? const SizedBox.shrink(),
+          );
         },
+        home: _home(),
+      ),
+    );
+  }
+
+  Widget _home() {
+    if (_error != null) {
+      return _StartupErrorPage(error: _error!, onRetry: _boot);
+    }
+
+    final client = _client;
+    if (_busy || client == null) {
+      return const _SplashPage();
+    }
+
+    final account = _account;
+    final canCancel =
+        (account == null || !account.registered) &&
+        widget.manager.accounts.isNotEmpty;
+    return KeyedSubtree(
+      key: ValueKey('${account?.id}-${client.hashCode}'),
+      child: _AuthGate(
+        client: client,
+        settings: widget.settings,
+        accounts: widget.manager.accounts,
+        activeAccountId: account?.id,
+        onSwitchAccount: _switchAccount,
+        onAddAccount: _addAccount,
+        onCancel: canCancel ? _cancelAdd : null,
       ),
     );
   }
 }
 
 class _AuthGate extends StatelessWidget {
-  const _AuthGate({required this.client});
+  const _AuthGate({
+    required this.client,
+    required this.settings,
+    required this.accounts,
+    required this.activeAccountId,
+    required this.onSwitchAccount,
+    required this.onAddAccount,
+    required this.onCancel,
+  });
 
   final Client client;
+  final AppSettings settings;
+  final List<Account> accounts;
+  final String? activeAccountId;
+  final void Function(Account) onSwitchAccount;
+  final VoidCallback onAddAccount;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -80,12 +265,20 @@ class _AuthGate extends StatelessWidget {
             snapshot.data ??
             (client.isLogged() ? LoginState.loggedIn : LoginState.loggedOut);
         return switch (state) {
-          LoginState.loggedIn => RoomListPage(client: client),
+          LoginState.loggedIn => RoomListPage(
+            client: client,
+            settings: settings,
+            accounts: accounts,
+            activeAccountId: activeAccountId,
+            onSwitchAccount: onSwitchAccount,
+            onAddAccount: onAddAccount,
+          ),
           LoginState.softLoggedOut => LoginPage(
             client: client,
-            notice: '登录已过期，请重新登录。',
+            notice: context.l10n.sessionExpiredNotice,
+            onCancel: onCancel,
           ),
-          LoginState.loggedOut => LoginPage(client: client),
+          LoginState.loggedOut => LoginPage(client: client, onCancel: onCancel),
         };
       },
     );
@@ -110,9 +303,9 @@ class _SplashPage extends StatelessWidget {
               width: 96,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(2),
-                child: const LinearProgressIndicator(
+                child: LinearProgressIndicator(
                   minHeight: 2,
-                  backgroundColor: DetColors.line,
+                  backgroundColor: context.det.line,
                 ),
               ),
             ),
@@ -141,30 +334,33 @@ class _StartupErrorPage extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const DetMark(size: 40, color: DetColors.danger),
+                DetMark(size: 40, color: context.det.danger),
                 const SizedBox(height: 20),
-                Text('无法启动 det', style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  context.l10n.cannotStart,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 8),
-                const Text(
-                  '本地数据库打开失败。重试通常能解决；如果反复失败，可以删除应用数据目录后重来。',
-                  style: TextStyle(color: DetColors.textDim, height: 1.5),
+                Text(
+                  context.l10n.startFailedBody,
+                  style: TextStyle(color: context.det.textDim, height: 1.5),
                 ),
                 const SizedBox(height: 16),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: DetColors.danger.withValues(alpha: 0.08),
+                    color: context.det.danger.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: DetColors.danger.withValues(alpha: 0.3),
+                      color: context.det.danger.withValues(alpha: 0.3),
                     ),
                   ),
                   child: Text(
                     '$error',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
-                      color: DetColors.danger,
+                      color: context.det.danger,
                       height: 1.4,
                     ),
                   ),
@@ -174,7 +370,7 @@ class _StartupErrorPage extends StatelessWidget {
                   width: double.infinity,
                   child: FilledButton(
                     onPressed: onRetry,
-                    child: const Text('重试'),
+                    child: Text(context.l10n.retry),
                   ),
                 ),
               ],

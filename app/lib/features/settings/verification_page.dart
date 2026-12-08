@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
 
@@ -59,9 +60,9 @@ class _VerificationPageState extends State<VerificationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final device = _request.deviceId ?? '对方的设备';
+    final device = _request.deviceId ?? context.l10n.otherDevice;
     return Scaffold(
-      appBar: AppBar(title: const Text('设备验证')),
+      appBar: AppBar(title: Text(context.l10n.verificationTitle)),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -75,7 +76,7 @@ class _VerificationPageState extends State<VerificationPage> {
                   const Center(child: DetMark(size: 48)),
                   const SizedBox(height: 20),
                   Text(
-                    '验证 $device',
+                    context.l10n.verifyDevice(device),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
@@ -97,27 +98,36 @@ class _VerificationPageState extends State<VerificationPage> {
       case KeyVerificationState.askAccept:
         return [
           Text(
-            '另一台设备想验证你的身份。只有在你亲自发起或确认过的情况下才继续。',
+            context.l10n.verifyIntro,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
           const SizedBox(height: 22),
-          FilledButton(onPressed: _accept, child: const Text('开始验证')),
+          FilledButton(
+            onPressed: _accept,
+            child: Text(context.l10n.startVerification),
+          ),
           const SizedBox(height: 10),
-          TextButton(onPressed: _reject, child: const Text('拒绝')),
+          TextButton(onPressed: _reject, child: Text(context.l10n.decline)),
         ];
 
       case KeyVerificationState.askChoice:
         return [
           Text(
-            '选择验证方式。表情比较最直观：两台设备会显示同一组表情。',
+            context.l10n.chooseMethod,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
           const SizedBox(height: 22),
-          FilledButton(onPressed: _chooseSas, child: const Text('表情比较')),
+          FilledButton(
+            onPressed: _chooseSas,
+            child: Text(context.l10n.compareEmoji),
+          ),
           const SizedBox(height: 10),
-          TextButton(onPressed: _request.cancel, child: const Text('取消')),
+          TextButton(
+            onPressed: _request.cancel,
+            child: Text(context.l10n.cancel),
+          ),
         ];
 
       case KeyVerificationState.waitingAccept:
@@ -131,12 +141,15 @@ class _VerificationPageState extends State<VerificationPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            '等待对方确认…',
+            context.l10n.waitingForOther,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
           const SizedBox(height: 20),
-          TextButton(onPressed: _request.cancel, child: const Text('取消')),
+          TextButton(
+            onPressed: _request.cancel,
+            child: Text(context.l10n.cancel),
+          ),
         ];
 
       case KeyVerificationState.askSas:
@@ -145,7 +158,7 @@ class _VerificationPageState extends State<VerificationPage> {
         final waiting = _request.state == KeyVerificationState.waitingSas;
         return [
           Text(
-            '两台设备应该显示同样的表情，顺序也要一致：',
+            context.l10n.sameEmojiHint,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
@@ -178,65 +191,78 @@ class _VerificationPageState extends State<VerificationPage> {
           const SizedBox(height: 22),
           if (waiting)
             Text(
-              '等待对方确认…',
+              context.l10n.waitingForOther,
               textAlign: TextAlign.center,
               style: textTheme.bodySmall,
             )
           else ...[
             FilledButton(
               onPressed: emojis.isEmpty ? null : _confirmSas,
-              child: const Text('它们一致'),
+              child: Text(context.l10n.theyMatch),
             ),
             const SizedBox(height: 10),
-            TextButton(onPressed: _mismatch, child: const Text('不一致')),
+            TextButton(
+              onPressed: _mismatch,
+              child: Text(context.l10n.theyDiffer),
+            ),
           ],
         ];
 
       case KeyVerificationState.done:
         return [
-          const Center(
+          Center(
             child: Icon(
               Icons.verified_user_outlined,
               size: 52,
-              color: DetColors.accent,
+              color: context.det.accent,
             ),
           ),
           const SizedBox(height: 14),
           Text(
-            '验证成功，对方设备已加入信任列表。',
+            context.l10n.verifiedOk,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
           const SizedBox(height: 22),
           FilledButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('完成'),
+            child: Text(context.l10n.done),
           ),
         ];
 
       case KeyVerificationState.error:
         return [
-          const Center(
-            child: Icon(Icons.error_outline, size: 48, color: DetColors.danger),
+          Center(
+            child: Icon(
+              Icons.error_outline,
+              size: 48,
+              color: context.det.danger,
+            ),
           ),
           const SizedBox(height: 14),
           Text(
-            _request.canceledReason ?? '验证失败，请重试。',
+            _request.canceledReason ?? context.l10n.verificationFailed,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
           const SizedBox(height: 22),
           FilledButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
+            child: Text(context.l10n.close),
           ),
         ];
 
       default:
         return [
-          Text('当前状态：${_request.state.name}', style: textTheme.bodySmall),
+          Text(
+            context.l10n.currentState(_request.state.name),
+            style: textTheme.bodySmall,
+          ),
           const SizedBox(height: 20),
-          TextButton(onPressed: _request.cancel, child: const Text('取消')),
+          TextButton(
+            onPressed: _request.cancel,
+            child: Text(context.l10n.cancel),
+          ),
         ];
     }
   }

@@ -3,14 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../app.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.client, this.notice});
+  const LoginPage({
+    super.key,
+    required this.client,
+    this.notice,
+    this.onCancel,
+  });
 
   final Client client;
   final String? notice;
+  final VoidCallback? onCancel;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -42,11 +50,11 @@ class _LoginPageState extends State<LoginPage> {
     final password = _password.text;
 
     if (server.isEmpty) {
-      setState(() => _error = '请填写 homeserver 地址');
+      setState(() => _error = context.l10n.fillHomeserver);
       return;
     }
     if (user.isEmpty || password.isEmpty) {
-      setState(() => _error = '请填写用户名和密码');
+      setState(() => _error = context.l10n.fillCredentials);
       return;
     }
 
@@ -72,7 +80,7 @@ class _LoginPageState extends State<LoginPage> {
       // The auth gate rebuilds on the login state change; nothing else to do.
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = _describe(error));
+      setState(() => _error = _describe(context.l10n, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -96,15 +104,15 @@ class _LoginPageState extends State<LoginPage> {
     };
   }
 
-  String _describe(Object error) {
+  String _describe(AppLocalizations l10n, Object error) {
     if (error is BadServerLoginTypesException) {
-      return '这个服务器不支持密码登录。';
+      return l10n.errPasswordLoginUnsupported;
     }
     if (error is MatrixException) {
       return switch (error.errcode) {
-        'M_FORBIDDEN' => '用户名或密码不正确。',
-        'M_USER_DEACTIVATED' => '这个账号已停用。',
-        'M_UNKNOWN_TOKEN' => '登录状态已失效，请重试。',
+        'M_FORBIDDEN' => l10n.errInvalidCredentials,
+        'M_USER_DEACTIVATED' => l10n.errAccountDeactivated,
+        'M_UNKNOWN_TOKEN' => l10n.errSessionExpired,
         _ => error.errorMessage,
       };
     }
@@ -112,7 +120,7 @@ class _LoginPageState extends State<LoginPage> {
     if (text.contains('SocketException') ||
         text.contains('ClientException') ||
         text.contains('Failed host lookup')) {
-      return '连不上服务器，检查地址和网络后再试。';
+      return l10n.errNetwork;
     }
     return text;
   }
@@ -123,11 +131,11 @@ class _LoginPageState extends State<LoginPage> {
 
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [DetColors.ink, Color(0xFF0D1117), DetColors.inkSoft],
+            colors: [context.det.ink, context.det.surface, context.det.inkSoft],
           ),
         ),
         child: SafeArea(
@@ -148,20 +156,26 @@ class _LoginPageState extends State<LoginPage> {
                           children: [
                             const DetWordmark(size: 30),
                             Text(
-                              'Matrix 客户端',
+                              context.l10n.matrixClient,
                               style: textTheme.labelSmall?.copyWith(
                                 letterSpacing: 1.2,
                               ),
                             ),
                           ],
                         ),
+                        const Spacer(),
+                        if (widget.onCancel != null)
+                          TextButton(
+                            onPressed: widget.onCancel,
+                            child: Text(context.l10n.back),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 40),
-                    Text('登录', style: textTheme.headlineMedium),
+                    Text(context.l10n.login, style: textTheme.headlineMedium),
                     const SizedBox(height: 8),
                     Text(
-                      '输入你的 homeserver 地址。det 会自己处理 well-known 发现。',
+                      context.l10n.loginSubtitle,
                       style: textTheme.bodySmall,
                     ),
                     if (widget.notice != null) ...[
@@ -175,8 +189,8 @@ class _LoginPageState extends State<LoginPage> {
                       autocorrect: false,
                       keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Homeserver',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.homeserver,
                         hintText: 'your-homeserver.tld',
                         prefixIcon: Icon(Icons.dns_outlined),
                       ),
@@ -188,9 +202,9 @@ class _LoginPageState extends State<LoginPage> {
                       autocorrect: false,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.username],
-                      decoration: const InputDecoration(
-                        labelText: '用户名',
-                        hintText: 'username 或 @user:server',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.username,
+                        hintText: context.l10n.usernameHint,
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                     ),
@@ -203,7 +217,7 @@ class _LoginPageState extends State<LoginPage> {
                       textInputAction: TextInputAction.go,
                       onSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
-                        labelText: '密码',
+                        labelText: context.l10n.password,
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           onPressed: () => setState(() => _obscure = !_obscure),
@@ -219,17 +233,17 @@ class _LoginPageState extends State<LoginPage> {
                       const SizedBox(height: 14),
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.check_circle_outline,
                             size: 16,
-                            color: DetColors.accent,
+                            color: context.det.accent,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '已发现 $_discovered',
+                              context.l10n.discovered(_discovered!),
                               style: textTheme.bodySmall?.copyWith(
-                                color: DetColors.accent,
+                                color: context.det.accent,
                               ),
                             ),
                           ),
@@ -246,15 +260,15 @@ class _LoginPageState extends State<LoginPage> {
                       child: FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: _busy
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 18,
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: DetColors.accentInk,
+                                  color: context.det.accentInk,
                                 ),
                               )
-                            : const Text('登录'),
+                            : Text(context.l10n.login),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -286,20 +300,20 @@ class _ErrorBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: DetColors.danger.withValues(alpha: 0.08),
+        color: context.det.danger.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: DetColors.danger.withValues(alpha: 0.3)),
+        border: Border.all(color: context.det.danger.withValues(alpha: 0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, size: 18, color: DetColors.danger),
+          Icon(Icons.error_outline, size: 18, color: context.det.danger),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
-                color: DetColors.danger,
+              style: TextStyle(
+                color: context.det.danger,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -322,19 +336,19 @@ class _Notice extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: DetColors.violet.withValues(alpha: 0.1),
+        color: context.det.secondary.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: DetColors.violet.withValues(alpha: 0.3)),
+        border: Border.all(color: context.det.secondary.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.info_outline, size: 18, color: DetColors.violet),
+          Icon(Icons.info_outline, size: 18, color: context.det.secondary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
-                color: DetColors.violet,
+              style: TextStyle(
+                color: context.det.secondary,
                 fontSize: 13,
                 height: 1.45,
               ),

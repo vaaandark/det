@@ -1,26 +1,90 @@
 import 'package:material_ui/material_ui.dart';
 
-/// det palette. Everything lives in one place so the whole app stays in tune.
-abstract final class DetColors {
-  static const Color ink = Color(0xFF0A0B0D);
-  static const Color inkSoft = Color(0xFF101318);
-  static const Color surface = Color(0xFF161A20);
-  static const Color surfaceHigh = Color(0xFF1E232B);
-  static const Color line = Color(0xFF2A3038);
-  static const Color accent = Color(0xFFC9F65A);
-  static const Color accentInk = Color(0xFF0C1204);
-  static const Color violet = Color(0xFF9A8CFF);
-  static const Color danger = Color(0xFFFF7A7A);
-  static const Color text = Color(0xFFF2F5F7);
-  static const Color textDim = Color(0xFF98A2AC);
+enum DetThemeId { lime, graphite, violet, sunset }
+
+/// Theme-specific colors, exposed as a [ThemeExtension] so widgets can read
+/// them without a global palette.
+class DetPalette extends ThemeExtension<DetPalette> {
+  const DetPalette({
+    required this.ink,
+    required this.inkSoft,
+    required this.surface,
+    required this.surfaceHigh,
+    required this.line,
+    required this.accent,
+    required this.accentInk,
+    required this.secondary,
+    required this.danger,
+    required this.text,
+    required this.textDim,
+  });
+
+  final Color ink;
+  final Color inkSoft;
+  final Color surface;
+  final Color surfaceHigh;
+  final Color line;
+  final Color accent;
+  final Color accentInk;
+  final Color secondary;
+  final Color danger;
+  final Color text;
+  final Color textDim;
+
+  @override
+  DetPalette copyWith({
+    Color? ink,
+    Color? inkSoft,
+    Color? surface,
+    Color? surfaceHigh,
+    Color? line,
+    Color? accent,
+    Color? accentInk,
+    Color? secondary,
+    Color? danger,
+    Color? text,
+    Color? textDim,
+  }) {
+    return DetPalette(
+      ink: ink ?? this.ink,
+      inkSoft: inkSoft ?? this.inkSoft,
+      surface: surface ?? this.surface,
+      surfaceHigh: surfaceHigh ?? this.surfaceHigh,
+      line: line ?? this.line,
+      accent: accent ?? this.accent,
+      accentInk: accentInk ?? this.accentInk,
+      secondary: secondary ?? this.secondary,
+      danger: danger ?? this.danger,
+      text: text ?? this.text,
+      textDim: textDim ?? this.textDim,
+    );
+  }
+
+  @override
+  DetPalette lerp(covariant DetPalette? other, double t) {
+    if (other == null) return this;
+    return DetPalette(
+      ink: Color.lerp(ink, other.ink, t)!,
+      inkSoft: Color.lerp(inkSoft, other.inkSoft, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      surfaceHigh: Color.lerp(surfaceHigh, other.surfaceHigh, t)!,
+      line: Color.lerp(line, other.line, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentInk: Color.lerp(accentInk, other.accentInk, t)!,
+      secondary: Color.lerp(secondary, other.secondary, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
+      text: Color.lerp(text, other.text, t)!,
+      textDim: Color.lerp(textDim, other.textDim, t)!,
+    );
+  }
 }
 
-/// Builds the Material 3 theme.
-///
-/// Windows renders text thinner than the other platforms, so body weights are
-/// nudged up there. All fonts are bundled instead of taken from the system.
+extension DetThemeContext on BuildContext {
+  DetPalette get det => Theme.of(this).extension<DetPalette>()!;
+}
+
 abstract final class DetTheme {
-  static const List<String> fallback = <String>[
+  static const List<String> fontFallback = <String>[
     'DetCJK',
     'Noto Sans SC',
     'Microsoft YaHei UI',
@@ -29,36 +93,160 @@ abstract final class DetTheme {
     'Noto Color Emoji',
   ];
 
-  static ThemeData dark({TargetPlatform? platform}) {
+  static DetPalette palette(DetThemeId id, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return switch ((id, dark)) {
+      (DetThemeId.lime, true) => const DetPalette(
+        ink: Color(0xFF0A0B0D),
+        inkSoft: Color(0xFF101318),
+        surface: Color(0xFF161A20),
+        surfaceHigh: Color(0xFF1E232B),
+        line: Color(0xFF2A3038),
+        accent: Color(0xFFC9F65A),
+        accentInk: Color(0xFF0C1204),
+        secondary: Color(0xFF9A8CFF),
+        danger: Color(0xFFFF7A7A),
+        text: Color(0xFFF2F5F7),
+        textDim: Color(0xFF98A2AC),
+      ),
+      (DetThemeId.lime, false) => const DetPalette(
+        ink: Color(0xFFF6F7F2),
+        inkSoft: Color(0xFFFFFFFF),
+        surface: Color(0xFFFFFFFF),
+        surfaceHigh: Color(0xFFEDF0E6),
+        line: Color(0xFFDCE1D3),
+        accent: Color(0xFF4C6B00),
+        accentInk: Color(0xFFFFFFFF),
+        secondary: Color(0xFF5B4BC4),
+        danger: Color(0xFFB3261E),
+        text: Color(0xFF14170F),
+        textDim: Color(0xFF5B6254),
+      ),
+      (DetThemeId.graphite, true) => const DetPalette(
+        ink: Color(0xFF0B1011),
+        inkSoft: Color(0xFF101719),
+        surface: Color(0xFF151E20),
+        surfaceHigh: Color(0xFF1D282B),
+        line: Color(0xFF2A373B),
+        accent: Color(0xFF6EE7D0),
+        accentInk: Color(0xFF04231E),
+        secondary: Color(0xFF8FB3FF),
+        danger: Color(0xFFFF7A7A),
+        text: Color(0xFFF0F5F6),
+        textDim: Color(0xFF93A3A6),
+      ),
+      (DetThemeId.graphite, false) => const DetPalette(
+        ink: Color(0xFFF4F8F8),
+        inkSoft: Color(0xFFFFFFFF),
+        surface: Color(0xFFFFFFFF),
+        surfaceHigh: Color(0xFFE8F0F0),
+        line: Color(0xFFD3E0E0),
+        accent: Color(0xFF00796B),
+        accentInk: Color(0xFFFFFFFF),
+        secondary: Color(0xFF3B5BDB),
+        danger: Color(0xFFB3261E),
+        text: Color(0xFF0E1415),
+        textDim: Color(0xFF4F5F62),
+      ),
+      (DetThemeId.violet, true) => const DetPalette(
+        ink: Color(0xFF0C0A14),
+        inkSoft: Color(0xFF120F1D),
+        surface: Color(0xFF171325),
+        surfaceHigh: Color(0xFF211A33),
+        line: Color(0xFF2E2743),
+        accent: Color(0xFFB9A6FF),
+        accentInk: Color(0xFF1A0F3D),
+        secondary: Color(0xFFF0A6FF),
+        danger: Color(0xFFFF7A9A),
+        text: Color(0xFFF4F1FF),
+        textDim: Color(0xFFA79FC0),
+      ),
+      (DetThemeId.violet, false) => const DetPalette(
+        ink: Color(0xFFF7F4FF),
+        inkSoft: Color(0xFFFFFFFF),
+        surface: Color(0xFFFFFFFF),
+        surfaceHigh: Color(0xFFEEE8FF),
+        line: Color(0xFFDCD3F2),
+        accent: Color(0xFF5B3FD9),
+        accentInk: Color(0xFFFFFFFF),
+        secondary: Color(0xFF9C27B0),
+        danger: Color(0xFFB3261E),
+        text: Color(0xFF171227),
+        textDim: Color(0xFF5D5573),
+      ),
+      (DetThemeId.sunset, true) => const DetPalette(
+        ink: Color(0xFF120C08),
+        inkSoft: Color(0xFF1A110B),
+        surface: Color(0xFF21160E),
+        surfaceHigh: Color(0xFF2C1E14),
+        line: Color(0xFF3C2A1D),
+        accent: Color(0xFFFFB26B),
+        accentInk: Color(0xFF331A00),
+        secondary: Color(0xFFFF8FA3),
+        danger: Color(0xFFFF7A7A),
+        text: Color(0xFFFFF4EA),
+        textDim: Color(0xFFC2A99A),
+      ),
+      (DetThemeId.sunset, false) => const DetPalette(
+        ink: Color(0xFFFFF8F2),
+        inkSoft: Color(0xFFFFFFFF),
+        surface: Color(0xFFFFFFFF),
+        surfaceHigh: Color(0xFFFFEEE0),
+        line: Color(0xFFF2DCC8),
+        accent: Color(0xFFB45309),
+        accentInk: Color(0xFFFFFFFF),
+        secondary: Color(0xFFC2185B),
+        danger: Color(0xFFB3261E),
+        text: Color(0xFF1F1409),
+        textDim: Color(0xFF6F5B49),
+      ),
+    };
+  }
+
+  static ThemeData build(
+    DetThemeId id,
+    Brightness brightness, {
+    TargetPlatform? platform,
+  }) {
+    final palette = DetTheme.palette(id, brightness);
     final heavier = platform == TargetPlatform.windows;
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: DetColors.accent,
-          brightness: Brightness.dark,
+          seedColor: palette.accent,
+          brightness: brightness,
         ).copyWith(
-          primary: DetColors.accent,
-          onPrimary: DetColors.accentInk,
-          secondary: DetColors.violet,
-          surface: DetColors.ink,
-          onSurface: DetColors.text,
-          error: DetColors.danger,
+          primary: palette.accent,
+          onPrimary: palette.accentInk,
+          secondary: palette.secondary,
+          onSecondary: palette.accentInk,
+          surface: palette.ink,
+          onSurface: palette.text,
+          onSurfaceVariant: palette.textDim,
+          error: palette.danger,
+          outlineVariant: palette.line,
+          surfaceContainerLowest: palette.inkSoft,
+          surfaceContainerLow: palette.surface,
+          surfaceContainer: palette.surface,
+          surfaceContainerHigh: palette.surfaceHigh,
+          surfaceContainerHighest: palette.surfaceHigh,
         );
 
     final base = ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: brightness,
       colorScheme: scheme,
       fontFamily: 'Inter',
-      fontFamilyFallback: fallback,
-      scaffoldBackgroundColor: DetColors.ink,
+      fontFamilyFallback: fontFallback,
+      scaffoldBackgroundColor: palette.ink,
+      extensions: [palette],
     );
 
     final text = base.textTheme
         .apply(
           fontFamily: 'Inter',
-          fontFamilyFallback: fallback,
-          bodyColor: DetColors.text,
-          displayColor: DetColors.text,
+          fontFamilyFallback: fontFallback,
+          bodyColor: palette.text,
+          displayColor: palette.text,
         )
         .copyWith(
           headlineMedium: const TextStyle(
@@ -92,55 +280,60 @@ abstract final class DetTheme {
             fontSize: 12.5,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.45,
-            color: DetColors.textDim,
+            color: palette.textDim,
           ),
           labelLarge: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
           ),
-          labelSmall: const TextStyle(
+          labelSmall: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.4,
-            color: DetColors.textDim,
+            color: palette.textDim,
           ),
         );
 
     return base.copyWith(
       textTheme: text,
+      appBarTheme: AppBarTheme(
+        backgroundColor: palette.ink,
+        foregroundColor: palette.text,
+        surfaceTintColor: Colors.transparent,
+      ),
       cardTheme: CardThemeData(
-        color: DetColors.surface,
+        color: palette.surface,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: DetColors.line),
+          side: BorderSide(color: palette.line),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: DetColors.line,
+      dividerTheme: DividerThemeData(
+        color: palette.line,
         thickness: 1,
         space: 1,
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: DetColors.inkSoft,
-        hintStyle: const TextStyle(color: DetColors.textDim),
+        fillColor: palette.inkSoft,
+        hintStyle: TextStyle(color: palette.textDim),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
         ),
-        border: _inputBorder(DetColors.line),
-        enabledBorder: _inputBorder(DetColors.line),
-        focusedBorder: _inputBorder(DetColors.accent, width: 1.5),
-        errorBorder: _inputBorder(DetColors.danger),
-        focusedErrorBorder: _inputBorder(DetColors.danger, width: 1.5),
+        border: _inputBorder(palette.line),
+        enabledBorder: _inputBorder(palette.line),
+        focusedBorder: _inputBorder(palette.accent, width: 1.5),
+        errorBorder: _inputBorder(palette.danger),
+        focusedErrorBorder: _inputBorder(palette.danger, width: 1.5),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: DetColors.accent,
-          foregroundColor: DetColors.accentInk,
+          backgroundColor: palette.accent,
+          foregroundColor: palette.accentInk,
           minimumSize: const Size(0, 50),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -149,15 +342,28 @@ abstract final class DetTheme {
             fontSize: 15,
             fontWeight: FontWeight.w600,
             fontFamily: 'Inter',
-            fontFamilyFallback: fallback,
+            fontFamilyFallback: fontFallback,
           ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: DetColors.surfaceHigh,
-        contentTextStyle: const TextStyle(color: DetColors.text),
+        backgroundColor: palette.surfaceHigh,
+        contentTextStyle: TextStyle(color: palette.text),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: palette.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: palette.surface,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: palette.surfaceHigh,
+        surfaceTintColor: Colors.transparent,
       ),
     );
   }

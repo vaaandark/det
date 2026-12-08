@@ -5,6 +5,10 @@ import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../app.dart';
+import '../../core/accounts.dart';
+import '../../core/notifications.dart';
+import '../../core/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
@@ -12,12 +16,33 @@ import '../chat/chat_page.dart';
 import '../settings/security_page.dart';
 import '../settings/verification_page.dart';
 
-enum _MenuAction { security, about, logout }
+enum _MenuAction {
+  accounts,
+  appearance,
+  language,
+  notifications,
+  security,
+  about,
+  logout,
+}
 
 class RoomListPage extends StatefulWidget {
-  const RoomListPage({super.key, required this.client});
+  const RoomListPage({
+    super.key,
+    required this.client,
+    required this.accounts,
+    required this.activeAccountId,
+    required this.onSwitchAccount,
+    required this.onAddAccount,
+    required this.settings,
+  });
 
   final Client client;
+  final AppSettings settings;
+  final List<Account> accounts;
+  final String? activeAccountId;
+  final void Function(Account) onSwitchAccount;
+  final VoidCallback onAddAccount;
 
   @override
   State<RoomListPage> createState() => _RoomListPageState();
@@ -27,12 +52,16 @@ class _RoomListPageState extends State<RoomListPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
   StreamSubscription<KeyVerification>? _verificationSub;
   String _query = '';
+  final Map<String, int> _lastCounts = {};
+  bool _seeded = false;
 
   @override
   void initState() {
     super.initState();
+    DetNotifications.onOpenRoom = _openRoomById;
     _syncSub = widget.client.onSync.stream.listen((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _handleSync();
     });
     _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
       request,
@@ -44,13 +73,289 @@ class _RoomListPageState extends State<RoomListPage> {
         ),
       );
     });
+    final pending = DetNotifications.takePendingRoom();
+    if (pending != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _openRoomById(pending),
+      );
+    }
   }
 
   @override
   void dispose() {
+    DetNotifications.onOpenRoom = null;
+    DetNotifications.activeRoomId.value = null;
     _syncSub?.cancel();
     _verificationSub?.cancel();
     super.dispose();
+  }
+
+  void _handleSync() {
+    final rooms = widget.client.rooms;
+    if (!_seeded) {
+      // First sync is history, not news.
+      for (final room in rooms) {
+        _lastCounts[room.id] = room.notificationCount;
+      }
+      _seeded = true;
+      setState(() {});
+      return;
+    }
+
+    for (final room in rooms) {
+      final previous = _lastCounts[room.id] ?? 0;
+      final current = room.notificationCount;
+      if (current > previous &&
+          DetNotifications.activeRoomId.value != room.id) {
+        DetNotifications.show(
+          roomId: room.id,
+          title: roomName(room),
+          body: previewFor(room, context.l10n),
+        );
+      }
+      _lastCounts[room.id] = current;
+    }
+    setState(() {});
+  }
+
+  void _openRoomById(String roomId) {
+    if (!mounted) return;
+    final room = widget.client.getRoomById(RoomId(roomId));
+    if (room == null) return;
+    if (room.membership == Membership.invite) {
+      _openInvite(room);
+      return;
+    }
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+  }
+
+  Future<void> _toggleNotifications() async {
+    if (DetNotifications.isEnabled) {
+      await DetNotifications.setEnabled(false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.notificationsOff)));
+    } else {
+      final ok = await DetNotifications.setEnabled(true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? context.l10n.notificationsOn
+                : context.l10n.notificationsDenied,
+          ),
+        ),
+      );
+    }
+    setState(() {});
+  }
+
+  String _themeName(BuildContext context, DetThemeId id) => switch (id) {
+    DetThemeId.lime => context.l10n.themeLime,
+    DetThemeId.graphite => context.l10n.themeGraphite,
+    DetThemeId.violet => context.l10n.themeViolet,
+    DetThemeId.sunset => context.l10n.themeSunset,
+  };
+
+  Future<void> _showAppearance() async {
+    final settings = widget.settings;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final brightness = Theme.of(context).brightness;
+          final textTheme = Theme.of(context).textTheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.l10n.brightness, style: textTheme.titleMedium),
+                  const SizedBox(height: 10),
+                  SegmentedButton<ThemeMode>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: ThemeMode.system,
+                        label: Text(context.l10n.systemBrightness),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text(context.l10n.lightTheme),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text(context.l10n.darkTheme),
+                      ),
+                    ],
+                    selected: {settings.themeMode},
+                    onSelectionChanged: (value) {
+                      settings.setThemeMode(value.first);
+                      setSheetState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  Text(context.l10n.appearance, style: textTheme.titleMedium),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 12,
+                    children: [
+                      for (final id in DetThemeId.values)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            settings.setTheme(id);
+                            setSheetState(() {});
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: DetTheme.palette(
+                                    id,
+                                    brightness,
+                                  ).accent,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: settings.themeId == id
+                                        ? context.det.text
+                                        : context.det.line,
+                                    width: settings.themeId == id ? 2.5 : 1,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _themeName(context, id),
+                                style: textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showLanguage() async {
+    final settings = widget.settings;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          Widget item(Locale? locale, String label) => ListTile(
+            title: Text(label),
+            trailing: settings.locale?.languageCode == locale?.languageCode
+                ? Icon(Icons.check, color: context.det.accent, size: 20)
+                : null,
+            onTap: () {
+              settings.setLocale(locale);
+              setSheetState(() {});
+            },
+          );
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    context.l10n.language,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                item(null, context.l10n.languageSystem),
+                item(const Locale('zh'), context.l10n.chinese),
+                item(const Locale('en'), context.l10n.english),
+                const SizedBox(height: 16),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showAccounts() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                context.l10n.accounts,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            for (final account in widget.accounts)
+              ListTile(
+                leading: InitialAvatar(
+                  id: account.userId,
+                  label: account.userId,
+                  size: 38,
+                  radius: 12,
+                ),
+                title: Text(
+                  account.userId,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  account.homeserver,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: account.id == widget.activeAccountId
+                    ? Icon(Icons.check, color: context.det.accent, size: 20)
+                    : null,
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (account.id != widget.activeAccountId) {
+                    widget.onSwitchAccount(account);
+                  }
+                },
+              ),
+            const Divider(),
+            ListTile(
+              leading: Icon(
+                Icons.add_circle_outline,
+                color: context.det.accent,
+              ),
+              title: Text(context.l10n.addAccount),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                widget.onAddAccount();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   List<Room> _visibleRooms() {
@@ -74,17 +379,17 @@ class _RoomListPageState extends State<RoomListPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('退出登录？'),
-        content: const Text('本地缓存会被清除，需要重新输入密码。'),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.logoutConfirmTitle),
+        content: Text(context.l10n.logoutConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('退出'),
+            child: Text(context.l10n.logout),
           ),
         ],
       ),
@@ -94,8 +399,9 @@ class _RoomListPageState extends State<RoomListPage> {
       await widget.client.logout();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('退出失败：$error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.logoutFailed('$error'))),
+      );
     }
   }
 
@@ -103,7 +409,7 @@ class _RoomListPageState extends State<RoomListPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
+        backgroundColor: context.det.surface,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -113,20 +419,20 @@ class _RoomListPageState extends State<RoomListPage> {
             const SizedBox(height: 6),
             Text(
               'v$detVersion',
-              style: const TextStyle(color: DetColors.textDim, fontSize: 12),
+              style: TextStyle(color: context.det.textDim, fontSize: 12),
             ),
             const SizedBox(height: 16),
-            const Text(
-              '一个轻量的 Matrix 客户端。\n名字来自行列式：det(A) ≠ 0 才可逆。',
+            Text(
+              context.l10n.aboutBody,
               textAlign: TextAlign.center,
-              style: TextStyle(color: DetColors.textDim, height: 1.5),
+              style: TextStyle(color: context.det.textDim, height: 1.5),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('好'),
+            child: Text(context.l10n.ok),
           ),
         ],
       ),
@@ -137,17 +443,17 @@ class _RoomListPageState extends State<RoomListPage> {
     final accept = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
+        backgroundColor: context.det.surface,
         title: Text(roomName(room)),
-        content: const Text('你被邀请加入这个房间。'),
+        content: Text(context.l10n.inviteJoinBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('拒绝'),
+            child: Text(context.l10n.decline),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('接受'),
+            child: Text(context.l10n.accept),
           ),
         ],
       ),
@@ -160,8 +466,9 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
     }
   }
 
@@ -185,13 +492,18 @@ class _RoomListPageState extends State<RoomListPage> {
                   const Spacer(),
                   const _SyncDot(),
                   PopupMenuButton<_MenuAction>(
-                    color: DetColors.surfaceHigh,
-                    icon: const Icon(
-                      Icons.more_horiz,
-                      color: DetColors.textDim,
-                    ),
+                    color: context.det.surfaceHigh,
+                    icon: Icon(Icons.more_horiz, color: context.det.textDim),
                     onSelected: (action) {
                       switch (action) {
+                        case _MenuAction.accounts:
+                          _showAccounts();
+                        case _MenuAction.appearance:
+                          _showAppearance();
+                        case _MenuAction.language:
+                          _showLanguage();
+                        case _MenuAction.notifications:
+                          _toggleNotifications();
                         case _MenuAction.security:
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -205,18 +517,38 @@ class _RoomListPageState extends State<RoomListPage> {
                           _logout();
                       }
                     },
-                    itemBuilder: (context) => const [
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: _MenuAction.accounts,
+                        child: Text(context.l10n.switchAccount),
+                      ),
+                      PopupMenuItem(
+                        value: _MenuAction.appearance,
+                        child: Text(context.l10n.appearance),
+                      ),
+                      PopupMenuItem(
+                        value: _MenuAction.language,
+                        child: Text(context.l10n.language),
+                      ),
+                      PopupMenuItem(
+                        value: _MenuAction.notifications,
+                        child: Text(
+                          DetNotifications.isEnabled
+                              ? context.l10n.turnOffNotifications
+                              : context.l10n.turnOnNotifications,
+                        ),
+                      ),
                       PopupMenuItem(
                         value: _MenuAction.security,
-                        child: Text('安全与加密'),
+                        child: Text(context.l10n.securityTitle),
                       ),
                       PopupMenuItem(
                         value: _MenuAction.about,
-                        child: Text('关于 det'),
+                        child: Text(context.l10n.aboutDet),
                       ),
                       PopupMenuItem(
                         value: _MenuAction.logout,
-                        child: Text('退出登录'),
+                        child: Text(context.l10n.logout),
                       ),
                     ],
                   ),
@@ -228,9 +560,9 @@ class _RoomListPageState extends State<RoomListPage> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                 child: TextField(
                   onChanged: (value) => setState(() => _query = value),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
-                    hintText: '搜索房间',
+                    hintText: context.l10n.searchRooms,
                     prefixIcon: Icon(Icons.search, size: 20),
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 14,
@@ -270,7 +602,10 @@ class _RoomListPageState extends State<RoomListPage> {
               child: Text(
                 widget.client.userID == null
                     ? ''
-                    : '${widget.client.userID} · ${rooms.length} 个房间',
+                    : context.l10n.roomsCount(
+                        widget.client.userID ?? '',
+                        rooms.length,
+                      ),
                 style: textTheme.labelSmall,
               ),
             ),
@@ -287,13 +622,13 @@ class _SyncDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: '同步中',
+      message: context.l10n.syncInProgress,
       child: Container(
         width: 8,
         height: 8,
         margin: const EdgeInsets.only(right: 6),
-        decoration: const BoxDecoration(
-          color: DetColors.accent,
+        decoration: BoxDecoration(
+          color: context.det.accent,
           shape: BoxShape.circle,
         ),
       ),
@@ -335,10 +670,10 @@ class _RoomTile extends StatelessWidget {
                   Row(
                     children: [
                       if (room.encrypted) ...[
-                        const Icon(
+                        Icon(
                           Icons.lock_outline,
                           size: 13,
-                          color: DetColors.textDim,
+                          color: context.det.textDim,
                         ),
                         const SizedBox(width: 4),
                       ],
@@ -356,11 +691,14 @@ class _RoomTile extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        formatStamp(time),
+                        formatStamp(
+                          time,
+                          Localizations.localeOf(context).toString(),
+                        ),
                         style: textTheme.labelSmall?.copyWith(
                           color: unread > 0
-                              ? DetColors.accent
-                              : DetColors.textDim,
+                              ? context.det.accent
+                              : context.det.textDim,
                         ),
                       ),
                     ],
@@ -370,7 +708,9 @@ class _RoomTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          invite ? '邀请你加入这个房间' : previewFor(room),
+                          invite
+                              ? context.l10n.invitePreview
+                              : previewFor(room, context.l10n),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall,
@@ -384,8 +724,8 @@ class _RoomTile extends StatelessWidget {
                         Container(
                           width: 7,
                           height: 7,
-                          decoration: const BoxDecoration(
-                            color: DetColors.accent,
+                          decoration: BoxDecoration(
+                            color: context.det.accent,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -412,13 +752,13 @@ class _Badge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: DetColors.accent,
+        color: context.det.accent,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
         count > 99 ? '99+' : '$count',
-        style: const TextStyle(
-          color: DetColors.accentInk,
+        style: TextStyle(
+          color: context.det.accentInk,
           fontSize: 11,
           fontWeight: FontWeight.w700,
           height: 1.3,
@@ -440,12 +780,17 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DetMark(size: 44, color: DetColors.line),
+          DetMark(size: 44, color: context.det.line),
           const SizedBox(height: 18),
-          Text(hasQuery ? '没有匹配的房间' : '还没有房间', style: textTheme.titleMedium),
+          Text(
+            hasQuery ? context.l10n.noMatchingRooms : context.l10n.noRooms,
+            style: textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
           Text(
-            hasQuery ? '换个关键词试试。' : '接受一个邀请，或者让别人拉你进来。',
+            hasQuery
+                ? context.l10n.tryDifferentKeyword
+                : context.l10n.emptyRoomsHint,
             style: textTheme.bodySmall,
           ),
         ],

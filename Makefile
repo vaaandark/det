@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := app
 
-.PHONY: help setup run run-web analyze format test smoke \
+.PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto \
 	build-linux build-windows build-web apk fonts check-secrets hooks clean
 
 help:
@@ -9,6 +9,8 @@ help:
 	@echo "  make setup         安装依赖"
 	@echo "  make run           Linux 桌面调试"
 	@echo "  make run-web       Web 调试（Chrome）"
+	@echo "  make gen           生成国际化代码"
+	@echo "  make check         格式、分析、测试、敏感串扫描"
 	@echo "  make analyze       静态检查"
 	@echo "  make test          单元测试"
 	@echo "  make smoke         用 .env.local 做一次无界面登录冒烟测试"
@@ -23,6 +25,7 @@ help:
 
 setup:
 	cd $(APP) && flutter pub get
+	cd $(APP) && flutter gen-l10n
 
 run:
 	cd $(APP) && flutter run -d linux
@@ -30,8 +33,18 @@ run:
 run-web:
 	cd $(APP) && flutter run -d chrome
 
+gen:
+	cd $(APP) && flutter gen-l10n
+
 analyze:
 	cd $(APP) && flutter analyze
+
+check:
+	cd $(APP) && files=$$(find lib test tool -name '*.dart' ! -name 'app_localizations*.dart') && \
+		dart format --output=none --set-exit-if-changed $$files
+	cd $(APP) && flutter analyze
+	cd $(APP) && flutter test
+	./scripts/check-secrets.sh
 
 format:
 	cd $(APP) && dart format lib test

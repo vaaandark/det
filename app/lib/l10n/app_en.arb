@@ -1,0 +1,283 @@
+{
+  "@@locale": "en",
+  "retry": "Retry",
+  "cancel": "Cancel",
+  "close": "Close",
+  "done": "Done",
+  "ok": "OK",
+  "back": "Back",
+  "accept": "Accept",
+  "decline": "Decline",
+  "connect": "Connect",
+  "copy": "Copy",
+  "copied": "Copied",
+  "create": "Create",
+  "reset": "Reset",
+  "verify": "Verify",
+  "enabled": "Enabled",
+  "disabled": "Not enabled",
+  "matrixClient": "Matrix client",
+  "login": "Sign in",
+  "loginSubtitle": "Enter your homeserver. det handles well-known discovery for you.",
+  "homeserver": "Homeserver",
+  "username": "Username",
+  "usernameHint": "username or @user:server",
+  "password": "Password",
+  "fillHomeserver": "Enter a homeserver address",
+  "fillCredentials": "Enter your username and password",
+  "discovered": "Discovered {host}",
+  "@discovered": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "errPasswordLoginUnsupported": "This server does not support password login.",
+  "errInvalidCredentials": "Wrong username or password.",
+  "errAccountDeactivated": "This account is deactivated.",
+  "errSessionExpired": "The session expired. Please try again.",
+  "errNetwork": "Cannot reach the server. Check the address and your network.",
+  "sessionExpiredNotice": "Your session expired. Please sign in again.",
+  "cannotStart": "det could not start",
+  "startFailedBody": "The local database could not be opened. Retrying usually helps; if it keeps failing, delete the app data directory and start over.",
+  "roomsCount": "{userId} · {count} rooms",
+  "@roomsCount": {
+    "placeholders": {
+      "userId": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchRooms": "Search rooms",
+  "noMatchingRooms": "No matching rooms",
+  "noRooms": "No rooms yet",
+  "tryDifferentKeyword": "Try a different keyword.",
+  "emptyRoomsHint": "Accept an invite, or ask someone to invite you.",
+  "syncInProgress": "Syncing",
+  "invitePreview": "Invited you to this room",
+  "inviteJoinBody": "You have been invited to this room.",
+  "accounts": "Accounts",
+  "addAccount": "Add account",
+  "switchAccount": "Switch account",
+  "aboutDet": "About det",
+  "aboutBody": "A small Matrix client.\nNamed after the determinant: det(A) ≠ 0 means it can be inverted.",
+  "securityTitle": "Security & encryption",
+  "appearance": "Appearance",
+  "language": "Language",
+  "themeLime": "Lime",
+  "themeGraphite": "Graphite",
+  "themeViolet": "Violet",
+  "themeSunset": "Sunset",
+  "brightness": "Brightness",
+  "systemBrightness": "System",
+  "lightTheme": "Light",
+  "darkTheme": "Dark",
+  "languageSystem": "System",
+  "chinese": "Chinese (Simplified)",
+  "english": "English",
+  "logout": "Sign out",
+  "logoutConfirmTitle": "Sign out?",
+  "logoutConfirmBody": "Local cache will be cleared and you will have to sign in again.",
+  "logoutFailed": "Sign out failed: {error}",
+  "@logoutFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "actionFailed": "Action failed: {error}",
+  "@actionFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationsOn": "Notifications on",
+  "notificationsOff": "Notifications off",
+  "notificationsDenied": "The system or browser did not grant notification permission",
+  "turnOnNotifications": "Turn on notifications",
+  "turnOffNotifications": "Turn off notifications",
+  "encrypted": "End-to-end encrypted",
+  "directChat": "Direct message",
+  "groupChat": "Group chat",
+  "historyLoadFailed": "Could not load history: {error}",
+  "@historyLoadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "sendFailed": "Could not send: {error}",
+  "@sendFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadFailed": "Upload failed: {error}",
+  "@uploadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "loadMessagesFailed": "Could not load messages",
+  "noMessages": "No messages yet",
+  "saySomething": "Say something.",
+  "loadOlder": "Load older messages",
+  "resend": "Resend",
+  "attach": "Attach a file",
+  "messageHint": "Message",
+  "send": "Send",
+  "attachment": "Attachment",
+  "file": "File",
+  "downloadStarted": "Downloading {name}",
+  "@downloadStarted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "savedTo": "Saved to {path}",
+  "@savedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadFailed": "Download failed: {error}",
+  "@downloadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "image": "Image",
+  "sticker": "Sticker",
+  "video": "Video",
+  "audio": "Voice message",
+  "memberChanged": "Membership changed",
+  "roomCreated": "Room created",
+  "roomNameChanged": "Room name changed",
+  "roomTopicChanged": "Room topic changed",
+  "roomAvatarChanged": "Room avatar changed",
+  "eventEncryptionEnabled": "End-to-end encryption enabled",
+  "roomUpgraded": "Room upgraded",
+  "callInvite": "Call invite",
+  "encryptedMessage": "Encrypted message (decryption not available)",
+  "unsupportedMessage": "Unsupported message",
+  "uiaTitle": "Confirm password",
+  "accountPassword": "Account password",
+  "continueLabel": "Continue",
+  "uiaCancelled": "Authentication cancelled",
+  "unsupportedUia": "Unsupported authentication: {stages}",
+  "@unsupportedUia": {
+    "placeholders": {
+      "stages": {
+        "type": "String"
+      }
+    }
+  },
+  "createIdentity": "Create encryption identity",
+  "createIdentityBody": "This creates cross-signing keys and key backup, and returns a recovery key.\n\nThe recovery key is shown only once. Keep it somewhere safe: it unlocks old messages on a new device and cannot be recovered if lost.",
+  "createFailed": "Could not create: {error}",
+  "@createFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "resetIdentity": "Reset encryption identity",
+  "resetIdentityTitle": "Reset encryption identity?",
+  "resetIdentityBody": "This discards the current cross-signing keys and key backup and generates a new recovery key.\n\nMessages encrypted with the old keys can no longer be decrypted. Only do this if you lost the recovery key.",
+  "resetFailed": "Reset failed: {error}",
+  "@resetFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreIdentity": "Connect with recovery key",
+  "recoveryKeyField": "Recovery key or passphrase",
+  "recoveryKeyHint": "e.g. groups of four characters",
+  "identityRestored": "Encryption identity restored",
+  "restoreFailed": "Restore failed: {error}",
+  "@restoreFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "recoveryKeyTitle": "Recovery key",
+  "recoveryKeyBody": "Write it down or store it in a password manager. It will not be shown again.",
+  "savedIt": "I saved it",
+  "cannotVerify": "Could not start verification: {error}",
+  "@cannotVerify": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "errorTitle": "Something went wrong",
+  "encryptionUnavailableTitle": "Encryption is unavailable",
+  "encryptionUnavailableBody": "vodozemac did not load on this platform, so encrypted rooms cannot be decrypted or sent to.",
+  "encryptionOnTitle": "End-to-end encryption is on",
+  "encryptionOnBody": "This device encrypts and decrypts messages in encrypted rooms.",
+  "identityLoadFailed": "Could not read the encryption identity",
+  "keyBackup": "Key backup",
+  "crossSigning": "Cross-signing",
+  "thisDeviceConnected": "This device is connected",
+  "identityReady": "Encryption identity is ready",
+  "reconnect": "Reconnect",
+  "thisDevice": "This device",
+  "unknownDevice": "Unknown device",
+  "devices": "Devices",
+  "recoveryKeyFootnote": "The recovery key only unlocks key backup on this device and is never uploaded. Two devices trust each other only after you verify them.",
+  "devicesNotLoaded": "The device list is not ready yet. Come back after a sync.",
+  "thisMachine": "This device",
+  "trusted": "Trusted",
+  "otherDevice": "the other device",
+  "verificationTitle": "Device verification",
+  "verifyDevice": "Verify {device}",
+  "@verifyDevice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "verifyIntro": "Another device wants to verify your identity. Continue only if you started this or expected it.",
+  "startVerification": "Start verification",
+  "chooseMethod": "Pick a method. Comparing emoji is the simplest: both devices show the same set.",
+  "compareEmoji": "Compare emoji",
+  "waitingForOther": "Waiting for the other device…",
+  "sameEmojiHint": "Both devices should show the same emoji in the same order:",
+  "theyMatch": "They match",
+  "theyDiffer": "They don't match",
+  "verifiedOk": "Verified. The other device is now trusted.",
+  "verificationFailed": "Verification failed. Try again.",
+  "currentState": "State: {state}",
+  "@currentState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  }
+}

@@ -1,7 +1,8 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
-import 'theme.dart';
+import '../l10n/app_localizations.dart';
 
 /// Deterministic, readable avatar for a room or user id.
 class InitialAvatar extends StatelessWidget {
@@ -55,8 +56,8 @@ class InitialAvatar extends StatelessWidget {
 
   static Color _colorFor(String id) {
     const palette = <Color>[
-      DetColors.accent,
-      DetColors.violet,
+      Color(0xFFC9F65A),
+      Color(0xFF9A8CFF),
       Color(0xFF5AD8C0),
       Color(0xFFFFB86B),
       Color(0xFF7FB2FF),
@@ -76,38 +77,41 @@ String roomName(Room room) => room.getLocalizedDisplayname();
 String eventSenderName(Event event) =>
     event.senderFromMemoryOrFallback.calcDisplayname();
 
-/// "14:05" today, "12-03" otherwise.
-String formatStamp(DateTime time) {
+String formatStamp(DateTime time, String locale) {
   final now = DateTime.now();
   final local = time.toLocal();
   final sameDay =
       now.year == local.year &&
       now.month == local.month &&
       now.day == local.day;
-  if (sameDay) {
-    return '${local.hour.toString().padLeft(2, '0')}:'
-        '${local.minute.toString().padLeft(2, '0')}';
+  try {
+    if (sameDay) return DateFormat.Hm(locale).format(local);
+    if (now.year == local.year) return DateFormat.Md(locale).format(local);
+    return DateFormat.yMd(locale).format(local);
+  } catch (_) {
+    // Date symbols may not be loaded yet; a fixed format is still readable.
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    if (sameDay) return '$hh:$mm';
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    if (now.year == local.year) return '$month-$day';
+    return '${local.year}-$month-$day';
   }
-  if (now.year == local.year) {
-    return '${local.month.toString().padLeft(2, '0')}-'
-        '${local.day.toString().padLeft(2, '0')}';
-  }
-  return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
-      '${local.day.toString().padLeft(2, '0')}';
 }
 
 /// One-line preview for the room list.
-String previewFor(Room room) {
+String previewFor(Room room, AppLocalizations l10n) {
   final event = room.lastEvent;
-  if (event == null) return '还没有消息';
-  if (event.type != EventTypes.Message) return systemEventLabel(event);
+  if (event == null) return l10n.noMessages;
+  if (event.type != EventTypes.Message) return systemEventLabel(event, l10n);
 
   final media = switch (event.messageType) {
-    MessageTypes.Image => '图片',
-    MessageTypes.Sticker => '贴纸',
-    MessageTypes.Video => '视频',
-    MessageTypes.Audio => '语音',
-    MessageTypes.File => '文件',
+    MessageTypes.Image => l10n.image,
+    MessageTypes.Sticker => l10n.sticker,
+    MessageTypes.Video => l10n.video,
+    MessageTypes.Audio => l10n.audio,
+    MessageTypes.File => l10n.file,
     _ => null,
   };
   if (media != null) {
@@ -115,22 +119,22 @@ String previewFor(Room room) {
   }
 
   final body = event.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (body.isEmpty) return systemEventLabel(event);
+  if (body.isEmpty) return systemEventLabel(event, l10n);
   if (room.isDirectChat) return body;
   return '${eventSenderName(event)}: $body';
 }
 
-String systemEventLabel(Event event) {
+String systemEventLabel(Event event, AppLocalizations l10n) {
   return switch (event.type) {
-    EventTypes.RoomMember => '成员变动',
-    EventTypes.RoomCreate => '房间已创建',
-    EventTypes.RoomName => '房间名称已更改',
-    EventTypes.RoomTopic => '房间主题已更改',
-    EventTypes.RoomAvatar => '房间头像已更改',
-    EventTypes.Encryption => '已开启端到端加密',
-    EventTypes.RoomTombstone => '房间已升级',
-    EventTypes.CallInvite => '通话邀请',
-    'm.room.encrypted' => '加密消息（解密尚未启用）',
-    _ => '不支持的消息类型',
+    EventTypes.RoomMember => l10n.memberChanged,
+    EventTypes.RoomCreate => l10n.roomCreated,
+    EventTypes.RoomName => l10n.roomNameChanged,
+    EventTypes.RoomTopic => l10n.roomTopicChanged,
+    EventTypes.RoomAvatar => l10n.roomAvatarChanged,
+    EventTypes.Encryption => l10n.eventEncryptionEnabled,
+    EventTypes.RoomTombstone => l10n.roomUpgraded,
+    EventTypes.CallInvite => l10n.callInvite,
+    'm.room.encrypted' => l10n.encryptedMessage,
+    _ => l10n.unsupportedMessage,
   };
 }

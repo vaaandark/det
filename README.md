@@ -6,6 +6,8 @@
 
 Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 
+[![build](https://github.com/vaaandark/det/actions/workflows/build.yml/badge.svg)](https://github.com/vaaandark/det/actions/workflows/build.yml)
+
 ## 状态
 
 | 能力 | 状态 |
@@ -19,10 +21,12 @@ Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 | 端到端加密（vodozemac，四端） | ✅ |
 | 加密身份：创建、恢复密钥、重置 | ✅ |
 | 设备验证（SAS 表情） | ✅ |
-| 系统通知 | ⬜ |
-| 多账号 | ⬜ |
+| 系统通知（桌面 / Android / Web） | ✅ |
+| 多账号切换 | ✅ |
+| 多主题（4 套 × 明暗） | ✅ |
+| 国际化（简体中文 / English） | ✅ |
 
-当前版本 `0.1.0`，M0–M4 完成，M5 进行中。
+当前版本 `0.1.0`，M0–M5 完成。
 
 ## 开发
 
@@ -77,6 +81,23 @@ det/
 - 测试用的服务器、账号、token 只放在 `.env.local`，该文件被 git 忽略。
 - `scripts/check-secrets.sh` 读取本地的 `.secrets-patterns`（同样被忽略）扫描整个仓库；`make hooks` 可以把它装成 pre-commit。
 
+## 外观与语言
+
+- 四套主题：**青柠 / 石墨 / 紫罗兰 / 落日**，每套都有浅色和深色版本，可跟随系统。
+- 主题和亮度存在 `SharedPreferences`，右上角菜单 →「外观」切换。
+- 国际化用 Flutter 的 gen-l10n：文案在 `app/lib/l10n/app_en.arb` 与 `app_zh.arb`，语言可选跟随系统 / 简体中文 / English。
+- `AppLocalizations` 生成文件不入库，`flutter pub get` 会自动重新生成；`l10n.yaml` 控制输出。
+- 新增语言：复制 `app_en.arb` 为 `app_<code>.arb` 翻译后，在支持的 locale 列表里出现即可。
+- 日期时间用 `intl` 的 `DateFormat`，跟随当前 locale。
+
+## 通知与多账号
+
+- 通知默认关闭，从右上角菜单「开启通知」触发权限申请。Web 端浏览器只允许在用户手势中申请权限；Android 13+ 会弹系统授权框。
+- Web 通知需要 HTTPS（或 localhost）和 Service Worker。`flutter_local_notifications_web` 会在运行时注册自己的 worker，Flutter 默认的离线缓存 worker 会被替换。
+- 新消息只在对应房间不在前台时提醒，点击通知直接打开该房间。
+- 每个账号使用独立的 SDK 数据库（`det`、`det_<id>`），切换账号时旧 client 会被 `dispose`，不会串数据。
+- 退出登录会清除本地会话并从账号列表移除；「添加账号」走一遍登录流程即可。
+
 ## 端到端加密
 
 - 原生平台用 `flutter_vodozemac`（cargokit 会在构建时编译 Rust，首次构建需要 Rust 工具链）。
@@ -103,6 +124,21 @@ Flutter 在 Windows 上用 DirectWrite 渲染、且不走 ClearType，文字会�
 5. DPI 125% / 150% 必测，字号全部走 `TextTheme`。
 
 细节见 [docs/windows-text.md](docs/windows-text.md)。
+
+## 持续集成
+
+`.github/workflows/build.yml` 在每次 push / PR 上跑：
+
+| Job | 内容 |
+| --- | --- |
+| `checks` | 依赖、`dart format`、`flutter analyze`、`flutter test`、敏感串扫描 |
+| `linux` | GTK 依赖 + Rust，产出 `det-linux-x64.tar.gz` |
+| `windows` | MSVC + Rust，产出 `det-windows-x64.zip` |
+| `android` | JDK 17 + NDK + Rust 三架构，产出 `det-android.apk` |
+| `web` | 产出 `det-web.zip` |
+
+打 `v*` tag 时 `release` job 汇总四个产物、生成 `SHA256SUMS` 并发布 GitHub Release。
+Flutter 版本由 `.flutter-version` 固定，Dependabot 每周检查 pub 与 Actions 更新。
 
 ## 许可
 

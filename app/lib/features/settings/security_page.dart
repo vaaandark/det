@@ -6,6 +6,7 @@ import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import 'verification_page.dart';
 
@@ -47,8 +48,9 @@ class _SecurityPageState extends State<SecurityPage> {
 
   /// Bootstrapping cross-signing may ask for the account password.
   Future<void> _handleUia(UiaRequest<dynamic> uia) async {
+    final l10n = context.l10n;
     if (!uia.nextStages.contains(AuthenticationTypes.password)) {
-      uia.cancel(Exception('不支持的验证方式：${uia.nextStages.join(', ')}'));
+      uia.cancel(Exception(l10n.unsupportedUia(uia.nextStages.join(', '))));
       return;
     }
 
@@ -57,22 +59,22 @@ class _SecurityPageState extends State<SecurityPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('确认密码'),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.uiaTitle),
         content: TextField(
           controller: controller,
           autofocus: true,
           obscureText: true,
-          decoration: const InputDecoration(labelText: '账号密码'),
+          decoration: InputDecoration(labelText: context.l10n.accountPassword),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('继续'),
+            child: Text(context.l10n.continueLabel),
           ),
         ],
       ),
@@ -80,7 +82,7 @@ class _SecurityPageState extends State<SecurityPage> {
     controller.dispose();
 
     if (password == null || password.isEmpty) {
-      uia.cancel(Exception('用户取消了身份验证'));
+      uia.cancel(Exception(l10n.uiaCancelled));
       return;
     }
 
@@ -128,20 +130,17 @@ class _SecurityPageState extends State<SecurityPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('创建加密身份'),
-        content: const Text(
-          '会生成交叉签名密钥和密钥备份，并返回一串恢复密钥。\n\n'
-          '恢复密钥只显示一次：它可以在新设备上解锁历史消息，丢失后无法找回。',
-        ),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.createIdentity),
+        content: Text(context.l10n.createIdentityBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('创建'),
+            child: Text(context.l10n.create),
           ),
         ],
       ),
@@ -156,7 +155,7 @@ class _SecurityPageState extends State<SecurityPage> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      _fail('创建失败：$error');
+      _fail(context.l10n.createFailed('$error'));
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -166,24 +165,21 @@ class _SecurityPageState extends State<SecurityPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('重置加密身份？'),
-        content: const Text(
-          '会丢弃当前的交叉签名和密钥备份，生成新的恢复密钥。\n\n'
-          '旧密钥加密的历史消息将无法再解密。只有丢失恢复密钥时才这样做。',
-        ),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.resetIdentityTitle),
+        content: Text(context.l10n.resetIdentityBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: DetColors.danger,
+              backgroundColor: context.det.danger,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('重置'),
+            child: Text(context.l10n.reset),
           ),
         ],
       ),
@@ -198,7 +194,7 @@ class _SecurityPageState extends State<SecurityPage> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      _fail('重置失败：$error');
+      _fail(context.l10n.resetFailed('$error'));
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -209,25 +205,25 @@ class _SecurityPageState extends State<SecurityPage> {
     final key = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('用恢复密钥连接'),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.restoreIdentity),
         content: TextField(
           controller: controller,
           autofocus: true,
           obscureText: true,
-          decoration: const InputDecoration(
-            labelText: '恢复密钥或口令',
-            hintText: '例如 4个字符一组的长串',
+          decoration: InputDecoration(
+            labelText: context.l10n.recoveryKeyField,
+            hintText: context.l10n.recoveryKeyHint,
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('连接'),
+            child: Text(context.l10n.connect),
           ),
         ],
       ),
@@ -239,11 +235,11 @@ class _SecurityPageState extends State<SecurityPage> {
     try {
       await widget.client.restoreCryptoIdentity(key);
       if (!mounted) return;
-      _info('已恢复加密身份');
+      _info(context.l10n.identityRestored);
       await _load();
     } catch (error) {
       if (!mounted) return;
-      _fail('恢复失败：$error');
+      _fail(context.l10n.restoreFailed('$error'));
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -254,8 +250,8 @@ class _SecurityPageState extends State<SecurityPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
-        title: const Text('恢复密钥'),
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.recoveryKeyTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,9 +260,9 @@ class _SecurityPageState extends State<SecurityPage> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: DetColors.inkSoft,
+                color: context.det.inkSoft,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: DetColors.line),
+                border: Border.all(color: context.det.line),
               ),
               child: SelectableText(
                 key,
@@ -278,10 +274,10 @@ class _SecurityPageState extends State<SecurityPage> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              '抄下来，或者存进密码管理器。关闭后就不会再显示。',
+            Text(
+              context.l10n.recoveryKeyBody,
               style: TextStyle(
-                color: DetColors.textDim,
+                color: context.det.textDim,
                 fontSize: 12.5,
                 height: 1.45,
               ),
@@ -294,15 +290,15 @@ class _SecurityPageState extends State<SecurityPage> {
               await Clipboard.setData(ClipboardData(text: key));
               if (context.mounted) {
                 ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('已复制')));
+                    .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
               }
             },
             icon: const Icon(Icons.copy, size: 16),
-            label: const Text('复制'),
+            label: Text(context.l10n.copy),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('我已保存'),
+            child: Text(context.l10n.savedIt),
           ),
         ],
       ),
@@ -332,7 +328,7 @@ class _SecurityPageState extends State<SecurityPage> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      _fail('无法开始验证：$error');
+      _fail(context.l10n.cannotVerify('$error'));
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -342,13 +338,13 @@ class _SecurityPageState extends State<SecurityPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: DetColors.surface,
+        backgroundColor: context.det.surface,
         title: Text(title),
         content: child,
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('好'),
+            child: Text(context.l10n.ok),
           ),
         ],
       ),
@@ -363,7 +359,7 @@ class _SecurityPageState extends State<SecurityPage> {
   void _fail(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
-    _fullscreenDialog(title: '出错了', child: Text(message));
+    _fullscreenDialog(title: context.l10n.errorTitle, child: Text(message));
   }
 
   @override
@@ -372,23 +368,23 @@ class _SecurityPageState extends State<SecurityPage> {
     final encryption = widget.client.encryption;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('安全与加密')),
+      appBar: AppBar(title: Text(context.l10n.securityTitle)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
           if (encryption == null)
             _Banner(
               icon: Icons.lock_outline,
-              color: DetColors.danger,
-              title: '加密引擎不可用',
-              detail: '当前平台没有加载 vodozemac，加密房间无法解密或发送。',
+              color: context.det.danger,
+              title: context.l10n.encryptionUnavailableTitle,
+              detail: context.l10n.encryptionUnavailableBody,
             )
           else
             _Banner(
               icon: Icons.enhanced_encryption_outlined,
-              color: DetColors.accent,
-              title: '端到端加密已启用',
-              detail: '本设备会自动为加密房间加解密消息。',
+              color: context.det.accent,
+              title: context.l10n.encryptionOnTitle,
+              detail: context.l10n.encryptionOnBody,
             ),
           const SizedBox(height: 18),
           if (_loading)
@@ -405,38 +401,52 @@ class _SecurityPageState extends State<SecurityPage> {
           else if (_error != null)
             _Banner(
               icon: Icons.error_outline,
-              color: DetColors.danger,
-              title: '读取加密身份失败',
+              color: context.det.danger,
+              title: context.l10n.identityLoadFailed,
               detail: '$_error',
             )
           else if (_state != null && encryption != null) ...[
-            _StatusRow(label: '密钥备份', ok: _state!.keyBackupEnabled),
-            _StatusRow(label: '交叉签名', ok: _state!.crossSigningEnabled),
-            _StatusRow(label: '本设备已连接', ok: _state!.connected),
+            _StatusRow(
+              label: context.l10n.keyBackup,
+              ok: _state!.keyBackupEnabled,
+            ),
+            _StatusRow(
+              label: context.l10n.crossSigning,
+              ok: _state!.crossSigningEnabled,
+            ),
+            _StatusRow(
+              label: context.l10n.thisDeviceConnected,
+              ok: _state!.connected,
+            ),
             const SizedBox(height: 16),
             if (!_state!.initialized)
               FilledButton(
                 onPressed: _working ? null : _createIdentity,
-                child: const Text('创建加密身份'),
+                child: Text(context.l10n.createIdentity),
               )
             else if (!_state!.connected)
               FilledButton(
                 onPressed: _working ? null : _restoreIdentity,
-                child: const Text('用恢复密钥连接'),
+                child: Text(context.l10n.restoreIdentity),
               )
             else
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.verified_user_outlined,
-                    color: DetColors.accent,
+                    color: context.det.accent,
                     size: 18,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('加密身份已就绪', style: textTheme.bodySmall)),
+                  Expanded(
+                    child: Text(
+                      context.l10n.identityReady,
+                      style: textTheme.bodySmall,
+                    ),
+                  ),
                   TextButton(
                     onPressed: _restoreIdentity,
-                    child: const Text('重新连接'),
+                    child: Text(context.l10n.reconnect),
                   ),
                 ],
               ),
@@ -447,28 +457,27 @@ class _SecurityPageState extends State<SecurityPage> {
                 child: TextButton(
                   onPressed: _working ? null : _resetIdentity,
                   style: TextButton.styleFrom(
-                    foregroundColor: DetColors.danger,
+                    foregroundColor: context.det.danger,
                   ),
-                  child: const Text('重置加密身份'),
+                  child: Text(context.l10n.resetIdentity),
                 ),
               ),
             ],
             const SizedBox(height: 26),
-            Text('本设备', style: textTheme.titleMedium),
+            Text(context.l10n.thisDevice, style: textTheme.titleMedium),
             const SizedBox(height: 8),
             SelectableText(
-              widget.client.deviceID ?? '未知设备',
+              widget.client.deviceID ?? context.l10n.unknownDevice,
               style: textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
             ),
             const SizedBox(height: 24),
-            Text('设备', style: textTheme.titleMedium),
+            Text(context.l10n.devices, style: textTheme.titleMedium),
             const SizedBox(height: 8),
-            ..._devices(textTheme),
+            ..._devices(context, textTheme),
           ],
           const SizedBox(height: 26),
           Text(
-            '恢复密钥只用于本机解锁密钥备份，不会上传到服务器。'
-            '验证另一台设备后，两台设备才会互相信任。',
+            context.l10n.recoveryKeyFootnote,
             style: textTheme.labelSmall?.copyWith(height: 1.5),
           ),
         ],
@@ -476,14 +485,14 @@ class _SecurityPageState extends State<SecurityPage> {
     );
   }
 
-  List<Widget> _devices(TextTheme textTheme) {
+  List<Widget> _devices(BuildContext context, TextTheme textTheme) {
     final userId = widget.client.userID;
     if (userId == null) return const [];
     final devices =
         widget.client.userDeviceKeys[userId]?.deviceKeys.values.toList() ??
         <DeviceKeys>[];
     if (devices.isEmpty) {
-      return [Text('还没有拿到设备列表，等一次同步后再回来。', style: textTheme.bodySmall)];
+      return [Text(context.l10n.devicesNotLoaded, style: textTheme.bodySmall)];
     }
     devices.sort((a, b) {
       final aSelf = a.deviceId == widget.client.deviceID;
@@ -503,7 +512,9 @@ class _SecurityPageState extends State<SecurityPage> {
                     ? Icons.verified_outlined
                     : Icons.devices_other_outlined,
                 size: 18,
-                color: device.verified ? DetColors.accent : DetColors.textDim,
+                color: device.verified
+                    ? context.det.accent
+                    : context.det.textDim,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -513,7 +524,7 @@ class _SecurityPageState extends State<SecurityPage> {
                     Text(
                       (device.unsigned?['device_display_name'] as String?) ??
                           device.deviceId ??
-                          '未知设备',
+                          context.l10n.unknownDevice,
                       style: textTheme.bodyMedium,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -528,14 +539,14 @@ class _SecurityPageState extends State<SecurityPage> {
                 ),
               ),
               if (device.deviceId == widget.client.deviceID)
-                const _Tag(text: '本机')
+                _Tag(text: context.l10n.thisMachine)
               else if (!device.verified)
                 TextButton(
                   onPressed: _working ? null : () => _verifyDevice(device),
-                  child: const Text('验证'),
+                  child: Text(context.l10n.verify),
                 )
               else
-                const _Tag(text: '已信任'),
+                _Tag(text: context.l10n.trusted),
             ],
           ),
         ),
@@ -558,16 +569,16 @@ class _StatusRow extends StatelessWidget {
           Icon(
             ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
             size: 18,
-            color: ok ? DetColors.accent : DetColors.textDim,
+            color: ok ? context.det.accent : context.det.textDim,
           ),
           const SizedBox(width: 10),
           Text(label),
           const Spacer(),
           Text(
-            ok ? '已启用' : '未启用',
+            ok ? context.l10n.enabled : context.l10n.disabled,
             style: TextStyle(
               fontSize: 12,
-              color: ok ? DetColors.accent : DetColors.textDim,
+              color: ok ? context.det.accent : context.det.textDim,
             ),
           ),
         ],
@@ -614,8 +625,8 @@ class _Banner extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   detail,
-                  style: const TextStyle(
-                    color: DetColors.textDim,
+                  style: TextStyle(
+                    color: context.det.textDim,
                     fontSize: 12.5,
                     height: 1.45,
                   ),
@@ -639,13 +650,13 @@ class _Tag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: DetColors.surfaceHigh,
+        color: context.det.surfaceHigh,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: DetColors.line),
+        border: Border.all(color: context.det.line),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, color: DetColors.textDim),
+        style: TextStyle(fontSize: 11, color: context.det.textDim),
       ),
     );
   }

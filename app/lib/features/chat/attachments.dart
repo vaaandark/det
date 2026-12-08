@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
 
@@ -70,8 +72,8 @@ class _AttachmentImageState extends State<AttachmentImage> {
             }
             final file = snapshot.data;
             if (file == null) {
-              return const ColoredBox(
-                color: DetColors.surfaceHigh,
+              return ColoredBox(
+                color: context.det.surfaceHigh,
                 child: Center(
                   child: SizedBox(
                     width: 20,
@@ -147,16 +149,25 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     if (_busy) return;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     try {
       final file = await _load(widget.event, thumbnail: false);
-      final name = widget.event.body.isEmpty ? 'attachment' : widget.event.body;
+      final name = widget.event.body.isEmpty
+          ? l10n.attachment
+          : widget.event.body;
       final result = await saveAttachment(name, file.bytes);
       messenger.showSnackBar(
-        SnackBar(content: Text(kIsWeb ? '已开始下载 $name' : '已保存到 $result')),
+        SnackBar(
+          content: Text(
+            kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
+          ),
+        ),
       );
     } catch (error) {
       _forget(widget.event);
-      messenger.showSnackBar(SnackBar(content: Text('下载失败：$error')));
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.downloadFailed('$error'))),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -167,7 +178,7 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     final event = widget.event;
     final info = event.infoMap;
     final size = (info['size'] as num?)?.toInt();
-    final name = event.body.isEmpty ? '附件' : event.body;
+    final name = event.body.isEmpty ? context.l10n.attachment : event.body;
     final mime = event.attachmentMimetype;
 
     return InkWell(
@@ -177,14 +188,14 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
         constraints: const BoxConstraints(maxWidth: 320),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: DetColors.surfaceHigh,
+          color: context.det.surfaceHigh,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: DetColors.line),
+          border: Border.all(color: context.det.line),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(_iconFor(mime), color: DetColors.accent, size: 26),
+            Icon(_iconFor(mime), color: context.det.accent, size: 26),
             const SizedBox(width: 12),
             Flexible(
               child: Column(
@@ -203,10 +214,12 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    size == null ? _labelFor(mime) : _formatBytes(size),
-                    style: const TextStyle(
+                    size == null
+                        ? _labelFor(mime, context.l10n)
+                        : _formatBytes(size),
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: DetColors.textDim,
+                      color: context.det.textDim,
                     ),
                   ),
                 ],
@@ -219,10 +232,10 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(
+                : Icon(
                     Icons.download_outlined,
                     size: 20,
-                    color: DetColors.textDim,
+                    color: context.det.textDim,
                   ),
           ],
         ),
@@ -238,8 +251,8 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     return Icons.insert_drive_file_outlined;
   }
 
-  String _labelFor(String mime) {
-    if (mime.isEmpty) return '文件';
+  String _labelFor(String mime, AppLocalizations l10n) {
+    if (mime.isEmpty) return l10n.file;
     return mime;
   }
 }
@@ -252,18 +265,18 @@ class _AttachmentError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: DetColors.surfaceHigh,
+      color: context.det.surfaceHigh,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.broken_image_outlined,
-              color: DetColors.textDim,
+              color: context.det.textDim,
               size: 26,
             ),
             const SizedBox(height: 6),
-            TextButton(onPressed: onRetry, child: const Text('重试')),
+            TextButton(onPressed: onRetry, child: Text(context.l10n.retry)),
           ],
         ),
       ),

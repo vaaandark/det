@@ -1,4 +1,6 @@
 import 'package:det/features/login/login_page.dart';
+import 'package:det/l10n/app_localizations.dart';
+import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,7 +27,10 @@ void main() {
     final client = (await tester.runAsync(_client))!;
     await tester.pumpWidget(
       MaterialApp(
-        theme: DetTheme.dark(),
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: LoginPage(client: client),
       ),
     );

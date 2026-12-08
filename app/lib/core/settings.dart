@@ -1,0 +1,79 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../ui/theme.dart';
+
+/// User preferences that affect the whole app: palette, brightness and locale.
+class AppSettings extends ChangeNotifier {
+  AppSettings({
+    required this.themeId,
+    required this.themeMode,
+    required this.locale,
+  });
+
+  DetThemeId themeId;
+  ThemeMode themeMode;
+
+  /// `null` means "follow the system locale".
+  Locale? locale;
+
+  static const String _themeKey = 'appearance.theme';
+  static const String _modeKey = 'appearance.mode';
+  static const String _localeKey = 'appearance.locale';
+
+  static Future<AppSettings> load() async {
+    var themeId = DetThemeId.lime;
+    var themeMode = ThemeMode.system;
+    Locale? locale;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final themeName = prefs.getString(_themeKey);
+      for (final value in DetThemeId.values) {
+        if (value.name == themeName) themeId = value;
+      }
+      themeMode = switch (prefs.getString(_modeKey)) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+      locale = switch (prefs.getString(_localeKey)) {
+        'zh' => const Locale('zh'),
+        'en' => const Locale('en'),
+        _ => null,
+      };
+    } catch (_) {
+      // Defaults are fine when preferences are unavailable.
+    }
+    return AppSettings(themeId: themeId, themeMode: themeMode, locale: locale);
+  }
+
+  Future<void> setTheme(DetThemeId value) async {
+    if (themeId == value) return;
+    themeId = value;
+    notifyListeners();
+    await _write(_themeKey, value.name);
+  }
+
+  Future<void> setThemeMode(ThemeMode value) async {
+    if (themeMode == value) return;
+    themeMode = value;
+    notifyListeners();
+    await _write(_modeKey, value.name);
+  }
+
+  Future<void> setLocale(Locale? value) async {
+    if (locale?.languageCode == value?.languageCode) return;
+    locale = value;
+    notifyListeners();
+    await _write(_localeKey, value?.languageCode ?? 'system');
+  }
+
+  Future<void> _write(String key, String value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, value);
+    } catch (_) {
+      // In-memory value still applies.
+    }
+  }
+}

@@ -25,7 +25,7 @@ DetCJK → Noto Sans SC → Microsoft YaHei UI → PingFang SC → Segoe UI Emoj
 
 ## 2. 字重补偿
 
-同一段 `w400` 文本在 Windows 上明显比 Linux 细。`DetTheme.dark()` 接收当前平台，
+同一段 `w400` 文本在 Windows 上明显比 Linux 细。`DetTheme.build(id, brightness, platform: …)` 接收当前平台，
 Windows 下把 `bodyLarge` / `bodyMedium` / `bodySmall` 提到 `w500`，标题仍用
 `w600`。这样跨端截图对比时视觉重量接近。
 

@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/notifications.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
@@ -31,11 +33,15 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    DetNotifications.activeRoomId.value = widget.room.id;
     _loadTimeline();
   }
 
   @override
   void dispose() {
+    if (DetNotifications.activeRoomId.value == widget.room.id) {
+      DetNotifications.activeRoomId.value = null;
+    }
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -69,8 +75,9 @@ class _ChatPageState extends State<ChatPage> {
       await timeline.requestHistory();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('加载历史失败：$error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.historyLoadFailed('$error'))),
+        );
       }
     } finally {
       if (mounted) setState(() => _loadingHistory = false);
@@ -88,8 +95,9 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       _input.text = text;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('发送失败：$error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
+      );
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -100,23 +108,41 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _pickAttachment() async {
     if (_sending) return;
-    final picked = await openFile();
+    XFile? picked;
+    try {
+      picked = await openFile();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
+        );
+      }
+      return;
+    }
     if (picked == null || !mounted) return;
 
     final name = picked.name;
     setState(() => _sending = true);
     try {
       final bytes = await picked.readAsBytes();
-      final file = MatrixFile.fromMimeType(
-        bytes: bytes,
-        name: name,
-        mimeType: picked.mimeType,
-      );
+      final mime = picked.mimeType ?? '';
+      final file = mime.startsWith('image/')
+          ? await MatrixImageFile.create(
+              bytes: bytes,
+              name: name,
+              mimeType: mime,
+            )
+          : MatrixFile.fromMimeType(
+              bytes: bytes,
+              name: name,
+              mimeType: picked.mimeType,
+            );
       await widget.room.sendFileEvent(file);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('上传失败：$error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -128,14 +154,14 @@ class _ChatPageState extends State<ChatPage> {
     final room = widget.room;
     final textTheme = Theme.of(context).textTheme;
     final subtitle = room.encrypted
-        ? '端到端加密'
+        ? context.l10n.encrypted
         : room.isDirectChat
-        ? '私聊'
-        : '群聊';
+        ? context.l10n.directChat
+        : context.l10n.groupChat;
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: DetColors.ink,
+        backgroundColor: context.det.ink,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 4,
         title: Column(
@@ -150,10 +176,10 @@ class _ChatPageState extends State<ChatPage> {
             Row(
               children: [
                 if (room.encrypted) ...[
-                  const Icon(
+                  Icon(
                     Icons.lock_outline,
                     size: 11,
-                    color: DetColors.textDim,
+                    color: context.det.textDim,
                   ),
                   const SizedBox(width: 3),
                 ],
@@ -181,9 +207,12 @@ class _ChatPageState extends State<ChatPage> {
   Widget _buildTimeline() {
     if (_error != null) {
       return _CenteredMessage(
-        title: '加载消息失败',
+        title: context.l10n.loadMessagesFailed,
         detail: '$_error',
-        action: TextButton(onPressed: _loadTimeline, child: const Text('重试')),
+        action: TextButton(
+          onPressed: _loadTimeline,
+          child: Text(context.l10n.retry),
+        ),
       );
     }
 
@@ -200,7 +229,10 @@ class _ChatPageState extends State<ChatPage> {
 
     final events = timeline.events;
     if (events.isEmpty) {
-      return const _CenteredMessage(title: '还没有消息', detail: '说点什么吧。');
+      return _CenteredMessage(
+        title: context.l10n.noMessages,
+        detail: context.l10n.saySomething,
+      );
     }
 
     final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.78, 620.0);
@@ -246,7 +278,10 @@ class _ChatPageState extends State<ChatPage> {
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : TextButton(onPressed: _loadHistory, child: const Text('加载更早的消息')),
+            : TextButton(
+                onPressed: _loadHistory,
+                child: Text(context.l10n.loadOlder),
+              ),
       ),
     );
   }
@@ -307,10 +342,10 @@ class _EventRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Center(
           child: Text(
-            systemEventLabel(event),
-            style: const TextStyle(
+            systemEventLabel(event, context.l10n),
+            style: TextStyle(
               fontSize: 12,
-              color: DetColors.textDim,
+              color: context.det.textDim,
               height: 1.4,
             ),
           ),
@@ -338,13 +373,13 @@ class _EventRow extends StatelessWidget {
                   child: Text(
                     eventSenderName(event),
                     style: textTheme.labelSmall?.copyWith(
-                      color: DetColors.violet,
+                      color: context.det.secondary,
                     ),
                   ),
                 ),
               GestureDetector(
                 onLongPress: () => _showPicker(context),
-                child: _content(textTheme),
+                child: _content(context, textTheme),
               ),
               if (reactions.isNotEmpty)
                 Padding(
@@ -367,7 +402,10 @@ class _EventRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      formatStamp(event.originServerTs),
+                      formatStamp(
+                        event.originServerTs,
+                        Localizations.localeOf(context).toString(),
+                      ),
                       style: textTheme.labelSmall,
                     ),
                     if (own) ...[
@@ -378,12 +416,12 @@ class _EventRow extends StatelessWidget {
                     InkWell(
                       onTap: () => _showPicker(context),
                       borderRadius: BorderRadius.circular(8),
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.all(2),
                         child: Icon(
                           Icons.add_reaction_outlined,
                           size: 13,
-                          color: DetColors.textDim,
+                          color: context.det.textDim,
                         ),
                       ),
                     ),
@@ -397,7 +435,7 @@ class _EventRow extends StatelessWidget {
     );
   }
 
-  Widget _content(TextTheme textTheme) {
+  Widget _content(BuildContext context, TextTheme textTheme) {
     if (event.messageType == MessageTypes.Image ||
         event.messageType == MessageTypes.Sticker) {
       return AttachmentImage(event: event);
@@ -410,7 +448,7 @@ class _EventRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
-        color: own ? DetColors.accent : DetColors.surfaceHigh,
+        color: own ? context.det.accent : context.det.surfaceHigh,
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(16),
           topRight: const Radius.circular(16),
@@ -421,7 +459,7 @@ class _EventRow extends StatelessWidget {
       child: Text(
         emote ? '${eventSenderName(event)} ${event.body}' : event.body,
         style: textTheme.bodyMedium?.copyWith(
-          color: own ? DetColors.accentInk : DetColors.text,
+          color: own ? context.det.accentInk : context.det.text,
           fontStyle: emote ? FontStyle.italic : FontStyle.normal,
         ),
       ),
@@ -453,7 +491,7 @@ class _EventRow extends StatelessWidget {
     const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🤔', '😢', '🙏', '✅'];
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: DetColors.surface,
+      backgroundColor: context.det.surface,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Padding(
@@ -475,7 +513,7 @@ class _EventRow extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(12),
-                      color: DetColors.surfaceHigh,
+                      color: context.det.surfaceHigh,
                     ),
                     child: Text(emoji, style: const TextStyle(fontSize: 22)),
                   ),
@@ -512,12 +550,12 @@ class _ReactionChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: mine
-              ? DetColors.accent.withValues(alpha: 0.16)
-              : DetColors.surfaceHigh,
+              ? context.det.accent.withValues(alpha: 0.16)
+              : context.det.surfaceHigh,
           border: Border.all(
             color: mine
-                ? DetColors.accent.withValues(alpha: 0.5)
-                : DetColors.line,
+                ? context.det.accent.withValues(alpha: 0.5)
+                : context.det.line,
           ),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -526,7 +564,7 @@ class _ReactionChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             height: 1.3,
-            color: mine ? DetColors.accent : DetColors.text,
+            color: mine ? context.det.accent : context.det.text,
           ),
         ),
       ),
@@ -542,21 +580,17 @@ class _StatusIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (event.status) {
-      EventStatus.sending => const Icon(
+      EventStatus.sending => Icon(
         Icons.schedule,
         size: 12,
-        color: DetColors.textDim,
+        color: context.det.textDim,
       ),
       EventStatus.error => IconButton(
         onPressed: () => event.sendAgain(),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-        icon: const Icon(
-          Icons.error_outline,
-          size: 14,
-          color: DetColors.danger,
-        ),
-        tooltip: '重新发送',
+        icon: Icon(Icons.error_outline, size: 14, color: context.det.danger),
+        tooltip: context.l10n.resend,
       ),
       _ => const SizedBox.shrink(),
     };
@@ -582,9 +616,9 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 10, 14, 14),
-      decoration: const BoxDecoration(
-        color: DetColors.ink,
-        border: Border(top: BorderSide(color: DetColors.line)),
+      decoration: BoxDecoration(
+        color: context.det.ink,
+        border: Border(top: BorderSide(color: context.det.line)),
       ),
       child: SafeArea(
         top: false,
@@ -593,9 +627,9 @@ class _Composer extends StatelessWidget {
           children: [
             IconButton(
               onPressed: enabled ? onAttach : null,
-              tooltip: '发送附件',
+              tooltip: context.l10n.attach,
               icon: const Icon(Icons.attach_file),
-              color: DetColors.textDim,
+              color: context.det.textDim,
             ),
             Expanded(
               child: TextField(
@@ -605,9 +639,9 @@ class _Composer extends StatelessWidget {
                 minLines: 1,
                 maxLines: 6,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  hintText: '发送消息',
+                  hintText: context.l10n.messageHint,
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 13,
@@ -618,12 +652,12 @@ class _Composer extends StatelessWidget {
             const SizedBox(width: 10),
             IconButton.filled(
               onPressed: enabled ? onSend : null,
-              tooltip: '发送',
+              tooltip: context.l10n.send,
               icon: const Icon(Icons.arrow_upward),
               style: IconButton.styleFrom(
-                backgroundColor: DetColors.accent,
-                foregroundColor: DetColors.accentInk,
-                disabledBackgroundColor: DetColors.line,
+                backgroundColor: context.det.accent,
+                foregroundColor: context.det.accentInk,
+                disabledBackgroundColor: context.det.line,
                 minimumSize: const Size(48, 48),
               ),
             ),
