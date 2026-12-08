@@ -237,5 +237,14 @@
   "spaceChildAdded": "已添加到空间",
   "spaceChildRemoved": "已从空间移除",
   "spaceManageFailed": "更新空间失败：{error}",
-  "spaceNoRoomsHint": "用标题栏的添加按钮把房间加进来。"
+  "spaceNoRoomsHint": "用标题栏的添加按钮把房间加进来。",
+  "emojiTab": "表情",
+  "stickerTab": "贴纸",
+  "customEmojiTab": "自定义",
+  "addPackImage": "添加图片",
+  "packImageAdded": "已加入个人表情包",
+  "noStickers": "还没有贴纸",
+  "noCustomEmoji": "还没有自定义表情",
+  "imagesOnly": "只能添加图片文件",
+  "emojiPicker": "表情与贴纸"
 }

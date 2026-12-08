@@ -359,5 +359,14 @@
   "spaceChildAdded": "Added to space",
   "spaceChildRemoved": "Removed from space",
   "spaceManageFailed": "Could not update space: {error}",
-  "spaceNoRoomsHint": "Use the add button above to add rooms."
+  "spaceNoRoomsHint": "Use the add button above to add rooms.",
+  "emojiTab": "Emoji",
+  "stickerTab": "Stickers",
+  "customEmojiTab": "Custom",
+  "addPackImage": "Add image",
+  "packImageAdded": "Added to your personal pack",
+  "noStickers": "No stickers yet",
+  "noCustomEmoji": "No custom emoji yet",
+  "imagesOnly": "Only image files can be added",
+  "emojiPicker": "Emoji and stickers"
 }

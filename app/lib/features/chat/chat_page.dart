@@ -15,6 +15,8 @@ import '../search/search_page.dart';
 import 'thread_page.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
+import 'emoji_picker.dart';
+import 'image_packs.dart';
 import 'media_players.dart';
 
 class ChatPage extends StatefulWidget {
@@ -45,6 +47,8 @@ class _ChatPageState extends State<ChatPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
   EventId? _lastReceipt;
   final Set<String> _threadProbed = {};
+  ImagePacks _packs = const ImagePacks();
+  bool _loadingPacks = false;
 
   Client get _client => widget.room.client;
 
@@ -54,8 +58,10 @@ class _ChatPageState extends State<ChatPage> {
     DetNotifications.activeRoomId.value = widget.room.id;
     _syncSub = _client.onSync.stream.listen((_) {
       if (mounted) setState(() {});
+      _loadPacks();
     });
     _loadTimeline();
+    _loadPacks();
   }
 
   @override
@@ -71,6 +77,53 @@ class _ChatPageState extends State<ChatPage> {
     _input.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPacks() async {
+    if (_loadingPacks) return;
+    _loadingPacks = true;
+    try {
+      final packs = await ImagePacks.load(_client, widget.room);
+      if (mounted) setState(() => _packs = packs);
+    } catch (_) {
+      // Packs are a nice-to-have; the composer keeps working without them.
+    } finally {
+      _loadingPacks = false;
+    }
+  }
+
+  void _insertText(String value) {
+    final text = _input.text;
+    final selection = _input.selection;
+    final start = selection.start >= 0 ? selection.start : text.length;
+    final end = selection.end >= 0 ? selection.end : text.length;
+    final next = text.replaceRange(start, end, value);
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+  }
+
+  Future<void> _openEmojiPicker() async {
+    await showEmojiPicker(
+      context: context,
+      room: widget.room,
+      onText: _insertText,
+      onSticker: (sticker) async {
+        try {
+          await ImagePacks.sendSticker(widget.room, sticker);
+        } catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.sendFailed('$error'))),
+          );
+        }
+      },
+      onPacksChanged: (packs) {
+        if (mounted) setState(() => _packs = packs);
+      },
+    );
+    if (mounted) _focus.requestFocus();
   }
 
   Future<void> _loadTimeline() async {
@@ -446,6 +499,7 @@ class _ChatPageState extends State<ChatPage> {
             enabled: !_sending,
             onSend: _send,
             onAttach: _pickAttachment,
+            onEmoji: _openEmojiPicker,
             banner: _composerBanner(context),
             typing: _typingText(context),
             onChanged: _onInputChanged,
@@ -511,6 +565,7 @@ class _ChatPageState extends State<ChatPage> {
           own: event.senderId == _client.userID,
           showSender: showSender,
           maxWidth: maxWidth,
+          packs: _packs,
           onReply: _startReply,
           onEdit: _startEdit,
           onDelete: _deleteEvent,
@@ -563,6 +618,7 @@ class _EventRow extends StatelessWidget {
     required this.own,
     required this.showSender,
     required this.maxWidth,
+    required this.packs,
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
@@ -576,6 +632,7 @@ class _EventRow extends StatelessWidget {
   final bool own;
   final bool showSender;
   final double maxWidth;
+  final ImagePacks packs;
   final void Function(Event event) onReply;
   final void Function(Event event) onEdit;
   final void Function(Event event) onDelete;
@@ -620,7 +677,7 @@ class _EventRow extends StatelessWidget {
         event.relationshipType == RelationshipTypes.thread) {
       return const SizedBox.shrink();
     }
-    if (event.type != EventTypes.Message) {
+    if (event.type != EventTypes.Message && event.type != EventTypes.Sticker) {
       final label = systemEventLabel(event, context.l10n);
       if (label == null) return const SizedBox.shrink();
       return Padding(
@@ -795,8 +852,10 @@ class _EventRow extends StatelessWidget {
   }
 
   Widget _content(BuildContext context, TextTheme textTheme, String body) {
-    if (event.messageType == MessageTypes.Image ||
-        event.messageType == MessageTypes.Sticker) {
+    if (event.messageType == MessageTypes.Sticker) {
+      return AttachmentImage(event: event, maxWidth: 180, maxHeight: 180);
+    }
+    if (event.messageType == MessageTypes.Image) {
       return AttachmentImage(event: event);
     }
     if (_isMedia) {
@@ -829,6 +888,7 @@ class _EventRow extends StatelessWidget {
         ),
         linkColor: own ? context.det.accentInk : context.det.secondary,
         mentionColor: own ? context.det.accentInk : context.det.accent,
+        emotes: packs.emoticonMap,
       ),
     );
   }
@@ -1019,30 +1079,71 @@ class _EventRow extends StatelessWidget {
       backgroundColor: context.det.surface,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final emoji in emojis)
-                InkWell(
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    _react(emoji);
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final emoji in emojis)
+                    InkWell(
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _react(emoji);
+                      },
                       borderRadius: BorderRadius.circular(12),
-                      color: context.det.surfaceHigh,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: context.det.surfaceHigh,
+                        ),
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                      ),
                     ),
-                    child: Text(emoji, style: const TextStyle(fontSize: 22)),
-                  ),
+                ],
+              ),
+              if (packs.emoticons.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  context.l10n.customEmojiTab,
+                  style: Theme.of(context).textTheme.labelSmall,
                 ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final emote in packs.emoticons)
+                      InkWell(
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _react(':${emote.shortcode}:');
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: context.det.surfaceHigh,
+                          ),
+                          child: CustomEmojiImage(emoji: emote, size: 30),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1130,6 +1231,7 @@ class _Composer extends StatelessWidget {
     required this.enabled,
     required this.onSend,
     required this.onAttach,
+    required this.onEmoji,
     this.banner,
     this.typing,
     required this.onChanged,
@@ -1140,6 +1242,7 @@ class _Composer extends StatelessWidget {
   final bool enabled;
   final VoidCallback onSend;
   final VoidCallback onAttach;
+  final VoidCallback onEmoji;
   final Widget? banner;
   final String? typing;
   final ValueChanged<String> onChanged;
@@ -1175,25 +1278,46 @@ class _Composer extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 IconButton(
+                  onPressed: enabled ? onEmoji : null,
+                  tooltip: context.l10n.emojiPicker,
+                  icon: const Icon(Icons.emoji_emotions_outlined),
+                  color: context.det.textDim,
+                ),
+                IconButton(
                   onPressed: enabled ? onAttach : null,
                   tooltip: context.l10n.attach,
                   icon: const Icon(Icons.attach_file),
                   color: context.det.textDim,
                 ),
                 Expanded(
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    enabled: enabled,
-                    minLines: 1,
-                    maxLines: 6,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: context.l10n.messageHint,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
+                  // Enter sends, Shift+Enter inserts a newline (Cinny
+                  // behaviour). CallbackShortcuts handles plain Enter before
+                  // the multiline TextField consumes it.
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.enter): () {
+                        if (enabled) onSend();
+                      },
+                      const SingleActivator(
+                        LogicalKeyboardKey.numpadEnter,
+                      ): () {
+                        if (enabled) onSend();
+                      },
+                    },
+                    child: TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      enabled: enabled,
+                      minLines: 1,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: context.l10n.messageHint,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
                       ),
                     ),
                   ),

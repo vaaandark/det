@@ -109,6 +109,11 @@ String previewFor(Room room, AppLocalizations l10n) {
         ? l10n.sentReaction
         : '${eventSenderName(event)}: ${l10n.sentReaction}';
   }
+  if (event.type == EventTypes.Sticker) {
+    return room.isDirectChat
+        ? l10n.sticker
+        : '${eventSenderName(event)}: ${l10n.sticker}';
+  }
   if (event.type != EventTypes.Message) {
     return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
   }

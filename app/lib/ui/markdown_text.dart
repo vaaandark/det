@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../features/chat/image_packs.dart';
+
 /// Minimal inline markdown renderer: bold, italic, strikethrough, inline code
 /// and links. Full CommonMark is out of scope; this covers what a chat needs.
 class MarkdownText extends StatelessWidget {
@@ -11,12 +13,14 @@ class MarkdownText extends StatelessWidget {
     this.style,
     this.linkColor,
     this.mentionColor,
+    this.emotes,
   });
 
   final String text;
   final TextStyle? style;
   final Color? linkColor;
   final Color? mentionColor;
+  final Map<String, EmoteImage>? emotes;
 
   static final RegExp _pattern = RegExp(
     r'\*\*(.+?)\*\*|`([^`]+)`|~~(.+?)~~|\*(.+?)\*|\[([^\]]+)\]\(([^)]+)\)',
@@ -27,20 +31,65 @@ class MarkdownText extends StatelessWidget {
     final base = style ?? DefaultTextStyle.of(context).style;
     final link = linkColor ?? Theme.of(context).colorScheme.secondary;
     final mention = mentionColor ?? Theme.of(context).colorScheme.primary;
-    return Text.rich(
-      TextSpan(children: _parse(base, link, mention)),
-      style: base,
-    );
+    final emoteMap = emotes;
+    final spans = emoteMap == null || emoteMap.isEmpty
+        ? _parse(text, base, link, mention)
+        : _withEmotes(text, base, link, mention, emoteMap);
+    return Text.rich(TextSpan(children: spans), style: base);
   }
 
-  List<InlineSpan> _parse(TextStyle base, Color link, Color mention) {
+  static final RegExp _emotePattern = RegExp(r':([A-Za-z0-9_+-]+):');
+
+  List<InlineSpan> _withEmotes(
+    String source,
+    TextStyle base,
+    Color link,
+    Color mention,
+    Map<String, EmoteImage> emoteMap,
+  ) {
     final spans = <InlineSpan>[];
     var cursor = 0;
-    for (final match in _pattern.allMatches(text)) {
+    for (final match in _emotePattern.allMatches(source)) {
+      final emoji = emoteMap[match.group(1)];
+      if (emoji == null) continue;
+      if (match.start > cursor) {
+        spans.addAll(
+          _parse(source.substring(cursor, match.start), base, link, mention),
+        );
+      }
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 1),
+            child: CustomEmojiImage(
+              emoji: emoji,
+              size: (base.fontSize ?? 14) * 1.35,
+            ),
+          ),
+        ),
+      );
+      cursor = match.end;
+    }
+    if (cursor < source.length) {
+      spans.addAll(_parse(source.substring(cursor), base, link, mention));
+    }
+    return spans;
+  }
+
+  List<InlineSpan> _parse(
+    String source,
+    TextStyle base,
+    Color link,
+    Color mention,
+  ) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _pattern.allMatches(source)) {
       if (match.start > cursor) {
         spans.addAll(
           _mentionSpans(
-            text.substring(cursor, match.start),
+            source.substring(cursor, match.start),
             mention,
             base.fontSize ?? 14,
           ),
@@ -100,9 +149,9 @@ class MarkdownText extends StatelessWidget {
       }
       cursor = match.end;
     }
-    if (cursor < text.length) {
+    if (cursor < source.length) {
       spans.addAll(
-        _mentionSpans(text.substring(cursor), mention, base.fontSize ?? 14),
+        _mentionSpans(source.substring(cursor), mention, base.fontSize ?? 14),
       );
     }
     return spans;
