@@ -10,11 +10,13 @@ class MarkdownText extends StatelessWidget {
     required this.text,
     this.style,
     this.linkColor,
+    this.mentionColor,
   });
 
   final String text;
   final TextStyle? style;
   final Color? linkColor;
+  final Color? mentionColor;
 
   static final RegExp _pattern = RegExp(
     r'\*\*(.+?)\*\*|`([^`]+)`|~~(.+?)~~|\*(.+?)\*|\[([^\]]+)\]\(([^)]+)\)',
@@ -24,15 +26,25 @@ class MarkdownText extends StatelessWidget {
   Widget build(BuildContext context) {
     final base = style ?? DefaultTextStyle.of(context).style;
     final link = linkColor ?? Theme.of(context).colorScheme.secondary;
-    return Text.rich(TextSpan(children: _parse(base, link)), style: base);
+    final mention = mentionColor ?? Theme.of(context).colorScheme.primary;
+    return Text.rich(
+      TextSpan(children: _parse(base, link, mention)),
+      style: base,
+    );
   }
 
-  List<InlineSpan> _parse(TextStyle base, Color link) {
+  List<InlineSpan> _parse(TextStyle base, Color link, Color mention) {
     final spans = <InlineSpan>[];
     var cursor = 0;
     for (final match in _pattern.allMatches(text)) {
       if (match.start > cursor) {
-        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+        spans.addAll(
+          _mentionSpans(
+            text.substring(cursor, match.start),
+            mention,
+            base.fontSize ?? 14,
+          ),
+        );
       }
       final bold = match.group(1);
       final code = match.group(2);
@@ -89,7 +101,49 @@ class MarkdownText extends StatelessWidget {
       cursor = match.end;
     }
     if (cursor < text.length) {
-      spans.add(TextSpan(text: text.substring(cursor)));
+      spans.addAll(
+        _mentionSpans(text.substring(cursor), mention, base.fontSize ?? 14),
+      );
+    }
+    return spans;
+  }
+
+  static final RegExp _mentionPattern = RegExp(
+    r'(?<![\w@])(@room|@[A-Za-z0-9._=/+-]+:[A-Za-z0-9.-]+|#[A-Za-z0-9._=/+-]+:[A-Za-z0-9.-]+)',
+  );
+
+  List<InlineSpan> _mentionSpans(String text, Color color, double fontSize) {
+    final spans = <InlineSpan>[];
+    var start = 0;
+    for (final match in _mentionPattern.allMatches(text)) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: text.substring(start, match.start)));
+      }
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              match.group(0)!,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w600,
+                fontSize: fontSize,
+              ),
+            ),
+          ),
+        ),
+      );
+      start = match.end;
+    }
+    if (start < text.length) {
+      spans.add(TextSpan(text: text.substring(start)));
     }
     return spans;
   }

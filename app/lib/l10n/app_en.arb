@@ -335,5 +335,10 @@
   "noSearchResults": "No messages found",
   "searchFailed": "Search failed: {error}",
   "loadMore": "Load more",
-  "searchResultCount": "{count} results"
+  "searchResultCount": "{count} results",
+  "thread": "Thread",
+  "threadReplies": "{count} replies",
+  "replyInThread": "Reply in thread",
+  "noThreadReplies": "No replies yet",
+  "openThread": "Open thread"
 }

@@ -12,6 +12,7 @@ import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../rooms/room_info_page.dart';
 import '../search/search_page.dart';
+import 'thread_page.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
 
@@ -42,6 +43,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _typingSent = false;
   StreamSubscription<SyncUpdate>? _syncSub;
   EventId? _lastReceipt;
+  final Set<String> _threadProbed = {};
 
   Client get _client => widget.room.client;
 
@@ -81,6 +83,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       setState(() => _timeline = timeline);
       _markRead();
+      _probeThreads(timeline);
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
@@ -91,6 +94,8 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() {});
     _markRead();
+    final timeline = _timeline;
+    if (timeline != null) _probeThreads(timeline);
   }
 
   void _markRead() {
@@ -103,6 +108,33 @@ class _ChatPageState extends State<ChatPage> {
     if (_lastReceipt == latest.eventId) return;
     _lastReceipt = latest.eventId;
     widget.room.setReadMarker(latest.eventId).catchError((_) {});
+  }
+
+  Future<void> _probeThreads(Timeline timeline) async {
+    final events = timeline.events
+        .where(
+          (event) =>
+              event.type == EventTypes.Message &&
+              event.relationshipType == null &&
+              !_threadProbed.contains(event.eventId),
+        )
+        .take(15)
+        .toList();
+    if (events.isEmpty) return;
+    for (final event in events) {
+      _threadProbed.add(event.eventId);
+    }
+    for (var index = 0; index < events.length; index += 5) {
+      final batch = events.skip(index).take(5);
+      await Future.wait(
+        batch.map(
+          (event) => timeline
+              .fetchAggregatedEvents(event.eventId, RelationshipTypes.thread)
+              .catchError((_) {}),
+        ),
+      );
+    }
+    if (mounted) setState(() {});
   }
 
   void _onInputChanged(String text) {
@@ -189,6 +221,14 @@ class _ChatPageState extends State<ChatPage> {
         _focus.requestFocus();
       }
     }
+  }
+
+  void _openThread(Event root) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ThreadPage(room: widget.room, root: root),
+      ),
+    );
   }
 
   void _startReply(Event event) {
@@ -474,6 +514,7 @@ class _ChatPageState extends State<ChatPage> {
           onEdit: _startEdit,
           onDelete: _deleteEvent,
           onCopy: _copyEvent,
+          onOpenThread: _openThread,
         );
       },
     );
@@ -525,6 +566,7 @@ class _EventRow extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onCopy,
+    required this.onOpenThread,
   });
 
   final Event event;
@@ -537,6 +579,7 @@ class _EventRow extends StatelessWidget {
   final void Function(Event event) onEdit;
   final void Function(Event event) onDelete;
   final void Function(Event event) onCopy;
+  final void Function(Event event) onOpenThread;
 
   bool get _isMedia =>
       event.type == EventTypes.Message &&
@@ -572,7 +615,8 @@ class _EventRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (event.type == EventTypes.Reaction ||
-        event.relationshipType == RelationshipTypes.edit) {
+        event.relationshipType == RelationshipTypes.edit ||
+        event.relationshipType == RelationshipTypes.thread) {
       return const SizedBox.shrink();
     }
     if (event.type != EventTypes.Message) {
@@ -642,6 +686,42 @@ class _EventRow extends StatelessWidget {
                 onLongPress: () => _showActions(context),
                 child: _content(context, textTheme, body),
               ),
+              if (_threadCount() > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: InkWell(
+                    onTap: () => onOpenThread(event),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.det.surfaceHigh,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: context.det.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.forum_outlined,
+                            size: 13,
+                            color: context.det.accent,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            context.l10n.threadReplies(_threadCount()),
+                            style: textTheme.labelSmall?.copyWith(
+                              color: context.det.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (reactions.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 5),
@@ -741,6 +821,7 @@ class _EventRow extends StatelessWidget {
           fontStyle: emote ? FontStyle.italic : FontStyle.normal,
         ),
         linkColor: own ? context.det.accentInk : context.det.secondary,
+        mentionColor: own ? context.det.accentInk : context.det.accent,
       ),
     );
   }
@@ -825,6 +906,14 @@ class _EventRow extends StatelessWidget {
                   onEdit(event);
                 },
               ),
+            ListTile(
+              leading: Icon(Icons.forum_outlined, color: sheet.det.accent),
+              title: Text(sheet.l10n.replyInThread),
+              onTap: () {
+                Navigator.pop(sheet);
+                onOpenThread(event);
+              },
+            ),
             if (canDelete)
               ListTile(
                 leading: Icon(Icons.delete_outline, color: sheet.det.danger),
@@ -842,6 +931,24 @@ class _EventRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  int _threadCount() {
+    final live =
+        timeline
+            .aggregatedEvents[event.eventId]?[RelationshipTypes.thread]
+            ?.length ??
+        0;
+    if (live > 0) return live;
+    final relations = event.unsigned?['m.relations'];
+    if (relations is Map) {
+      final thread = relations['m.thread'];
+      if (thread is Map) {
+        final count = thread['count'];
+        if (count is int) return count;
+      }
+    }
+    return 0;
   }
 
   List<_ReactionSummary> _reactions() {

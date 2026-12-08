@@ -213,5 +213,10 @@
   "noSearchResults": "没有找到消息",
   "searchFailed": "搜索失败：{error}",
   "loadMore": "加载更多",
-  "searchResultCount": "{count} 条结果"
+  "searchResultCount": "{count} 条结果",
+  "thread": "话题",
+  "threadReplies": "{count} 条回复",
+  "replyInThread": "在话题中回复",
+  "noThreadReplies": "还没有回复",
+  "openThread": "查看话题"
 }
