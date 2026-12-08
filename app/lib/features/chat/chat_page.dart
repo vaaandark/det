@@ -18,6 +18,7 @@ import 'attachments.dart';
 import 'emoji_picker.dart';
 import 'image_packs.dart';
 import 'media_players.dart';
+import 'poll_card.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.room, this.embedded = false});
@@ -297,6 +298,10 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _createPoll() {
+    return showCreatePollDialog(context: context, room: widget.room);
+  }
+
   void _openThread(Event root) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -520,6 +525,7 @@ class _ChatPageState extends State<ChatPage> {
             onSend: _send,
             onAttach: _pickAttachment,
             onEmoji: _openEmojiPicker,
+            onPoll: _createPoll,
             emojiBoard: _emojiBoard,
             banner: _composerBanner(context),
             typing: _typingText(context),
@@ -694,11 +700,16 @@ class _EventRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (event.type == EventTypes.Reaction ||
+        event.type == PollEventContent.responseType ||
+        event.type == PollEventContent.endType ||
         event.relationshipType == RelationshipTypes.edit ||
         event.relationshipType == RelationshipTypes.thread) {
       return const SizedBox.shrink();
     }
-    if (event.type != EventTypes.Message && event.type != EventTypes.Sticker) {
+    final isPoll = event.type == PollEventContent.startType;
+    if (!isPoll &&
+        event.type != EventTypes.Message &&
+        event.type != EventTypes.Sticker) {
       final label = systemEventLabel(event, context.l10n);
       if (label == null) return const SizedBox.shrink();
       return Padding(
@@ -766,8 +777,10 @@ class _EventRow extends StatelessWidget {
                 onReply: () => onReply(event),
                 child: GestureDetector(
                   onLongPress: () => _showActions(context),
-                  onDoubleTap: _isMedia ? null : () => _react('❤️'),
-                  child: _content(context, textTheme, body),
+                  onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
+                  child: isPoll
+                      ? PollCard(event: event, timeline: timeline)
+                      : _content(context, textTheme, body),
                 ),
               ),
               if (_threadCount() > 0)
@@ -1353,6 +1366,7 @@ class _Composer extends StatefulWidget {
     required this.onSend,
     required this.onAttach,
     required this.onEmoji,
+    required this.onPoll,
     required this.emojiBoard,
     this.banner,
     this.typing,
@@ -1365,6 +1379,7 @@ class _Composer extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onAttach;
   final VoidCallback onEmoji;
+  final VoidCallback onPoll;
   final Widget Function(VoidCallback close) emojiBoard;
   final Widget? banner;
   final String? typing;
@@ -1482,6 +1497,15 @@ class _ComposerState extends State<_Composer> {
                                     ),
                                   ),
                                 ),
+                              ),
+                              IconButton(
+                                onPressed: widget.enabled
+                                    ? widget.onPoll
+                                    : null,
+                                tooltip: context.l10n.createPoll,
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.poll_outlined),
+                                color: context.det.textDim,
                               ),
                               IconButton(
                                 onPressed: widget.enabled

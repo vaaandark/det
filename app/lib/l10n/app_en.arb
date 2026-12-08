@@ -419,5 +419,18 @@
   "commandRooms": "Rooms",
   "commandActions": "Actions",
   "commandNoResults": "No matches",
-  "commandShortcuts": "↑↓ select · Enter open · Esc close · Alt+↑/↓ switch room"
+  "commandShortcuts": "↑↓ select · Enter open · Esc close · Alt+↑/↓ switch room",
+  "poll": "Poll",
+  "createPoll": "Create poll",
+  "pollQuestion": "Question",
+  "pollQuestionHint": "What do you want to ask?",
+  "pollOptionHint": "Option {index}",
+  "pollAddOption": "Add option",
+  "pollMultiple": "Allow multiple answers",
+  "pollEnd": "End poll",
+  "pollEnded": "Poll ended",
+  "pollVotes": "{count} votes",
+  "pollMaxSelections": "You can select at most {count} options",
+  "pollEndConfirm": "End this poll?",
+  "fillPollFields": "Enter a question and at least two options"
 }

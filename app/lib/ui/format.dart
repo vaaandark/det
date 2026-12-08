@@ -114,6 +114,11 @@ String previewFor(Room room, AppLocalizations l10n) {
         ? l10n.sticker
         : '${eventSenderName(event)}: ${l10n.sticker}';
   }
+  if (event.type == 'org.matrix.msc3381.poll.start') {
+    return room.isDirectChat
+        ? l10n.poll
+        : '${eventSenderName(event)}: ${l10n.poll}';
+  }
   if (event.type != EventTypes.Message) {
     return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
   }

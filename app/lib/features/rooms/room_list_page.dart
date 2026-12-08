@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app.dart';
 import '../../core/accounts.dart';
@@ -68,6 +69,8 @@ class _RoomListPageState extends State<RoomListPage> {
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
   bool _paletteOpen = false;
+  bool _restoredLastRoom = false;
+  static const _lastRoomPref = 'ui.lastRoom';
 
   @override
   void initState() {
@@ -78,6 +81,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (!mounted) return;
       _handleSync();
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastRoom());
     _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
       request,
     ) {
@@ -106,6 +110,25 @@ class _RoomListPageState extends State<RoomListPage> {
     super.dispose();
   }
 
+  Future<void> _restoreLastRoom() async {
+    if (_restoredLastRoom || !mounted || !_isWide(context)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString(_lastRoomPref);
+      if (id == null) {
+        _restoredLastRoom = true;
+        return;
+      }
+      final room = widget.client.getRoomById(RoomId(id));
+      if (room == null || room.isSpace) return;
+      if (!_visibleRooms().any((candidate) => candidate.id == room.id)) return;
+      _restoredLastRoom = true;
+      setState(() => _selectedRoom = room);
+    } catch (_) {
+      // Remembering the last room is best effort.
+    }
+  }
+
   void _handleSync() {
     final rooms = widget.client.rooms;
     if (!_seeded) {
@@ -115,6 +138,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
       _seeded = true;
       setState(() {});
+      _restoreLastRoom();
       return;
     }
 
@@ -132,6 +156,7 @@ class _RoomListPageState extends State<RoomListPage> {
       _lastCounts[room.id] = current;
     }
     setState(() {});
+    _restoreLastRoom();
   }
 
   bool _handleGlobalKey(KeyEvent event) {
@@ -1095,6 +1120,9 @@ class _RoomListPageState extends State<RoomListPage> {
     }
     if (_isWide(context)) {
       setState(() => _selectedRoom = room);
+      SharedPreferences.getInstance()
+          .then((prefs) => prefs.setString(_lastRoomPref, room.id))
+          .catchError((_) => false);
       return;
     }
     Navigator.of(context)

@@ -297,5 +297,18 @@
   "commandRooms": "房间",
   "commandActions": "操作",
   "commandNoResults": "没有匹配项",
-  "commandShortcuts": "↑↓ 选择 · Enter 打开 · Esc 关闭 · Alt+↑/↓ 切换房间"
+  "commandShortcuts": "↑↓ 选择 · Enter 打开 · Esc 关闭 · Alt+↑/↓ 切换房间",
+  "poll": "投票",
+  "createPoll": "创建投票",
+  "pollQuestion": "问题",
+  "pollQuestionHint": "你想问什么？",
+  "pollOptionHint": "选项 {index}",
+  "pollAddOption": "添加选项",
+  "pollMultiple": "允许多选",
+  "pollEnd": "结束投票",
+  "pollEnded": "投票已结束",
+  "pollVotes": "{count} 票",
+  "pollMaxSelections": "最多只能选择 {count} 项",
+  "pollEndConfirm": "要结束这个投票吗？",
+  "fillPollFields": "请填写问题和至少两个选项"
 }
