@@ -176,7 +176,7 @@
   "roomAvatarChanged": "Room avatar changed",
   "roomSettingsChanged": "Room settings updated",
   "eventEncryptionEnabled": "End-to-end encryption enabled",
-  "roomUpgraded": "Room upgraded",
+  "roomUpgraded": "This room has been upgraded",
   "callInvite": "Call invite",
   "encryptedMessage": "Encrypted message (decryption not available)",
   "unsupportedMessage": "Unsupported message",
@@ -432,5 +432,12 @@
   "pollVotes": "{count} votes",
   "pollMaxSelections": "You can select at most {count} options",
   "pollEndConfirm": "End this poll?",
-  "fillPollFields": "Enter a question and at least two options"
+  "fillPollFields": "Enter a question and at least two options",
+  "roomUpgrade": "Upgrade room",
+  "roomUpgradeBody": "A new room will be created and members, permissions, name, topic and avatar will be migrated. The old room becomes read-only.",
+  "roomUpgradeVersion": "Room version",
+  "roomUpgradeCurrent": "Current version: {version}",
+  "roomUpgradeConfirm": "Upgrade",
+  "roomUpgradeSuccess": "Room upgraded",
+  "roomUpgradeOpen": "Open new room"
 }

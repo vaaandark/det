@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
@@ -328,6 +329,108 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     }
   }
 
+  Future<void> _upgradeRoom() async {
+    setState(() => _busy = true);
+    var currentVersion = room.roomVersion ?? '10';
+    var defaultVersion = currentVersion;
+    var versions = <String>[];
+    try {
+      final capabilities = await _client.getCapabilities();
+      final roomVersions = capabilities.mRoomVersions;
+      if (roomVersions != null) {
+        versions = roomVersions.available.keys.toList()..sort();
+        defaultVersion = roomVersions.default$;
+      }
+    } catch (_) {
+      // Fall back to the current version if capabilities are unavailable.
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!versions.contains(defaultVersion)) versions.add(defaultVersion);
+    if (!versions.contains(currentVersion)) versions.add(currentVersion);
+    var selected = defaultVersion;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(dialogContext.l10n.roomUpgrade),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(dialogContext.l10n.roomUpgradeBody),
+                const SizedBox(height: 14),
+                Text(
+                  dialogContext.l10n.roomUpgradeCurrent(currentVersion),
+                  style: Theme.of(dialogContext).textTheme.labelSmall,
+                ),
+                const SizedBox(height: 10),
+                InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: dialogContext.l10n.roomUpgradeVersion,
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      value: selected,
+                      items: [
+                        for (final version in versions)
+                          DropdownMenuItem(
+                            value: version,
+                            child: Text(version),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selected = value);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(dialogContext.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(dialogContext.l10n.roomUpgradeConfirm),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final newRoomId = await _client.upgradeRoom(room.id, selected);
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.roomUpgradeSuccess)));
+      Navigator.of(context).pop();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        DetNotifications.onOpenRoom?.call(newRoomId);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _refreshMembers() async {
     setState(() => _busy = true);
     try {
@@ -472,6 +575,12 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                     size: 16,
                   ),
                   label: Text(context.l10n.permissions),
+                ),
+              if (room.canChangeStateEvent(EventTypes.RoomTombstone))
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _upgradeRoom,
+                  icon: const Icon(Icons.upgrade, size: 16),
+                  label: Text(context.l10n.roomUpgrade),
                 ),
             ],
           ),

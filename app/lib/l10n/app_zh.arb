@@ -103,7 +103,7 @@
   "roomAvatarChanged": "房间头像已更改",
   "roomSettingsChanged": "房间设置已更新",
   "eventEncryptionEnabled": "已开启端到端加密",
-  "roomUpgraded": "房间已升级",
+  "roomUpgraded": "此房间已升级",
   "callInvite": "通话邀请",
   "encryptedMessage": "加密消息（解密尚未启用）",
   "unsupportedMessage": "不支持的消息类型",
@@ -310,5 +310,12 @@
   "pollVotes": "{count} 票",
   "pollMaxSelections": "最多只能选择 {count} 项",
   "pollEndConfirm": "要结束这个投票吗？",
-  "fillPollFields": "请填写问题和至少两个选项"
+  "fillPollFields": "请填写问题和至少两个选项",
+  "roomUpgrade": "升级房间",
+  "roomUpgradeBody": "会创建新房间并迁移成员、权限、名称、话题和头像。旧房间将变为只读。",
+  "roomUpgradeVersion": "房间版本",
+  "roomUpgradeCurrent": "当前版本：{version}",
+  "roomUpgradeConfirm": "升级",
+  "roomUpgradeSuccess": "房间已升级",
+  "roomUpgradeOpen": "前往新房间"
 }

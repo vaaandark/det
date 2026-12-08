@@ -517,6 +517,31 @@ class _ChatPageState extends State<ChatPage> {
       ),
       body: Column(
         children: [
+          if (room
+                  .getState(EventTypes.RoomTombstone)
+                  ?.content['replacement_room']
+              case final String replacement)
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              color: context.det.surfaceHigh,
+              child: Row(
+                children: [
+                  Icon(Icons.upgrade, size: 16, color: context.det.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.l10n.roomUpgraded,
+                      style: textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        DetNotifications.onOpenRoom?.call(replacement),
+                    child: Text(context.l10n.roomUpgradeOpen),
+                  ),
+                ],
+              ),
+            ),
           Expanded(child: _buildTimeline()),
           _Composer(
             controller: _input,
