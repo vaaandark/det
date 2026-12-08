@@ -15,6 +15,7 @@ import '../../ui/format.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
+import 'room_info_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
 import '../settings/verification_page.dart';
@@ -30,6 +31,8 @@ enum _MenuAction {
 }
 
 enum _AddRoomAction { create, join }
+
+enum _AddSpaceAction { create, join }
 
 class RoomListPage extends StatefulWidget {
   const RoomListPage({
@@ -487,6 +490,193 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
+  Future<void> _joinChild(({String roomId, List<String> via}) child) async {
+    try {
+      await widget.client.joinRoom(child.roomId, via: child.via);
+      await widget.client.oneShotSync();
+      if (!mounted) return;
+      final room = widget.client.getRoomById(RoomId(child.roomId));
+      if (room != null) _openRoom(room);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
+      );
+    }
+  }
+
+  Widget _spaceBar(BuildContext context) {
+    final spaces = _spaces;
+    return SizedBox(
+      height: 58,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+        children: [
+          _SpaceButton(
+            tooltip: context.l10n.home,
+            selected: _selectedSpace == null,
+            icon: Icons.home_outlined,
+            onTap: () => setState(() => _selectedSpaceId = null),
+          ),
+          for (final space in spaces)
+            _SpaceButton(
+              tooltip: roomName(space),
+              selected: _selectedSpace?.id == space.id,
+              id: space.id,
+              label: roomName(space),
+              onTap: () => setState(() => _selectedSpaceId = space.id),
+            ),
+          _SpaceButton(
+            tooltip: context.l10n.createSpace,
+            icon: Icons.add,
+            onTap: _showSpaceSheet,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSpaceSheet() async {
+    final action = await showModalBottomSheet<_AddSpaceAction>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.add_box_outlined, color: context.det.accent),
+              title: Text(context.l10n.createSpace),
+              onTap: () => Navigator.pop(context, _AddSpaceAction.create),
+            ),
+            ListTile(
+              leading: Icon(Icons.login, color: context.det.accent),
+              title: Text(context.l10n.joinSpace),
+              onTap: () => Navigator.pop(context, _AddSpaceAction.join),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case _AddSpaceAction.create:
+        await _createSpace();
+      case _AddSpaceAction.join:
+        await _joinSpace();
+      case null:
+        break;
+    }
+  }
+
+  Future<void> _createSpace() async {
+    final controller = TextEditingController();
+    var isPublic = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(context.l10n.createSpace),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: context.l10n.roomNameLabel,
+                  hintText: context.l10n.roomNameHint,
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.l10n.publicSpace),
+                subtitle: Text(context.l10n.publicRoomHint),
+                value: isPublic,
+                onChanged: (value) => setDialogState(() => isPublic = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.create),
+            ),
+          ],
+        ),
+      ),
+    );
+    final name = controller.text.trim();
+    disposeControllerLater(controller);
+    if (confirmed != true || name.isEmpty) return;
+
+    try {
+      final id = await widget.client.createSpace(
+        name: name,
+        visibility: isPublic ? Visibility.public : Visibility.private,
+        waitForSync: true,
+      );
+      if (!mounted) return;
+      setState(() => _selectedSpaceId = id);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.createFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _joinSpace() async {
+    final controller = TextEditingController();
+    final target = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.joinSpace),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(hintText: context.l10n.joinRoomHint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.l10n.joinSpace),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (target == null || target.isEmpty) return;
+
+    try {
+      final roomId = await widget.client.joinRoom(target);
+      await widget.client.oneShotSync();
+      if (!mounted) return;
+      final room = widget.client.getRoomById(RoomId(roomId));
+      if (room == null) return;
+      if (room.isSpace) {
+        setState(() => _selectedSpaceId = room.id);
+      } else {
+        _openRoom(room);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
+      );
+    }
+  }
+
   Future<void> _showAccounts() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -563,9 +753,65 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
+  List<Room> get _spaces {
+    final spaces =
+        widget.client.rooms
+            .where((room) => room.isSpace && room.membership == Membership.join)
+            .toList()
+          ..sort(
+            (a, b) =>
+                roomName(a).toLowerCase().compareTo(roomName(b).toLowerCase()),
+          );
+    return spaces;
+  }
+
+  Room? get _selectedSpace {
+    final id = _selectedSpaceId;
+    if (id == null) return null;
+    final room = widget.client.getRoomById(RoomId(id));
+    if (room == null || !room.isSpace || room.membership != Membership.join) {
+      return null;
+    }
+    return room;
+  }
+
+  bool _roomInSpace(Room room, String spaceId, Set<String> seen) {
+    if (!seen.add(spaceId)) return false;
+    final space = widget.client.getRoomById(RoomId(spaceId));
+    if (space == null || !space.isSpace) return false;
+    for (final child in space.spaceChildren) {
+      final id = child.roomId;
+      if (id == null) continue;
+      if (id == room.id) return true;
+      final childRoom = widget.client.getRoomById(RoomId(id));
+      if (childRoom != null && childRoom.isSpace) {
+        if (_roomInSpace(room, id, seen)) return true;
+      }
+    }
+    return false;
+  }
+
+  List<({String roomId, List<String> via})> _unjoinedChildren() {
+    final space = _selectedSpace;
+    if (space == null) return const [];
+    final result = <({String roomId, List<String> via})>[];
+    for (final child in space.spaceChildren) {
+      final id = child.roomId;
+      if (id == null) continue;
+      if (widget.client.getRoomById(RoomId(id)) != null) continue;
+      result.add((roomId: id, via: child.via));
+    }
+    return result;
+  }
+
   List<Room> _visibleRooms() {
     final query = _query.trim().toLowerCase();
+    final space = _selectedSpace;
     final rooms = widget.client.rooms.where((room) {
+      if (room.isSpace) return false;
+      if (space != null && !_roomInSpace(room, space.id, <String>{})) {
+        return false;
+      }
       if (query.isEmpty) return true;
       return roomName(room).toLowerCase().contains(query) ||
           room.id.toLowerCase().contains(query);
@@ -678,6 +924,7 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   Room? _selectedRoom;
+  String? _selectedSpaceId;
 
   bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
 
@@ -696,6 +943,7 @@ class _RoomListPageState extends State<RoomListPage> {
 
   Widget _listPane(BuildContext context) {
     final rooms = _visibleRooms();
+    final unjoined = _unjoinedChildren();
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -779,6 +1027,36 @@ class _RoomListPageState extends State<RoomListPage> {
             ],
           ),
         ),
+        _spaceBar(context),
+        if (_selectedSpace != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    roomName(_selectedSpace!),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RoomInfoPage(room: _selectedSpace!),
+                    ),
+                  ),
+                  tooltip: context.l10n.roomInfo,
+                  icon: Icon(
+                    Icons.info_outline,
+                    size: 18,
+                    color: context.det.textDim,
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (widget.client.rooms.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
@@ -796,15 +1074,41 @@ class _RoomListPageState extends State<RoomListPage> {
             ),
           ),
         Expanded(
-          child: rooms.isEmpty
-              ? _EmptyState(hasQuery: _query.trim().isNotEmpty)
-              : ListView.separated(
+          child: rooms.isEmpty && unjoined.isEmpty
+              ? _EmptyState(
+                  hasQuery: _query.trim().isNotEmpty,
+                  spaceSelected: _selectedSpace != null,
+                )
+              : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                  itemCount: rooms.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 2),
+                  itemCount:
+                      rooms.length +
+                      (unjoined.isEmpty ? 0 : unjoined.length + 1),
                   itemBuilder: (context, index) {
-                    final room = rooms[index];
-                    return _RoomTile(room: room, onTap: () => _openRoom(room));
+                    if (index < rooms.length) {
+                      final room = rooms[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: _RoomTile(
+                          room: room,
+                          onTap: () => _openRoom(room),
+                        ),
+                      );
+                    }
+                    if (index == rooms.length) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 14, 8, 4),
+                        child: Text(
+                          context.l10n.spaceUnjoined,
+                          style: textTheme.labelSmall,
+                        ),
+                      );
+                    }
+                    final child = unjoined[index - rooms.length - 1];
+                    return _UnjoinedTile(
+                      child: child,
+                      onJoin: () => _joinChild(child),
+                    );
                   },
                 ),
         ),
@@ -859,6 +1163,107 @@ class _RoomListPageState extends State<RoomListPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SpaceButton extends StatelessWidget {
+  const _SpaceButton({
+    required this.tooltip,
+    required this.onTap,
+    this.selected = false,
+    this.icon,
+    this.label,
+    this.id,
+  });
+
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool selected;
+  final IconData? icon;
+  final String? label;
+  final String? id;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 42.0;
+    return Tooltip(
+      message: tooltip,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? context.det.accent : Colors.transparent,
+                width: 2,
+              ),
+            ),
+            child: icon != null
+                ? Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      color: context.det.surfaceHigh,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: context.det.line),
+                    ),
+                    child: Icon(icon, size: 20, color: context.det.textDim),
+                  )
+                : InitialAvatar(
+                    id: id ?? label ?? '',
+                    label: label ?? '',
+                    size: size,
+                    radius: 10,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UnjoinedTile extends StatelessWidget {
+  const _UnjoinedTile({required this.child, required this.onJoin});
+
+  final ({String roomId, List<String> via}) child;
+  final VoidCallback onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: context.det.surfaceHigh,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: context.det.line),
+        ),
+        child: Icon(Icons.link, size: 20, color: context.det.textDim),
+      ),
+      title: Text(
+        child.roomId,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      subtitle: Text(
+        context.l10n.spaceUnjoined,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelSmall,
+      ),
+      trailing: TextButton(
+        onPressed: onJoin,
+        child: Text(context.l10n.joinRoom),
+      ),
+      onTap: onJoin,
     );
   }
 }
@@ -1016,9 +1421,10 @@ class _Badge extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.hasQuery});
+  const _EmptyState({required this.hasQuery, this.spaceSelected = false});
 
   final bool hasQuery;
+  final bool spaceSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -1030,7 +1436,11 @@ class _EmptyState extends StatelessWidget {
           DetMark(size: 44, color: context.det.line),
           const SizedBox(height: 18),
           Text(
-            hasQuery ? context.l10n.noMatchingRooms : context.l10n.noRooms,
+            hasQuery
+                ? context.l10n.noMatchingRooms
+                : spaceSelected
+                ? context.l10n.spaceNoRooms
+                : context.l10n.noRooms,
             style: textTheme.titleMedium,
           ),
           const SizedBox(height: 6),

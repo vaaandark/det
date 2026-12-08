@@ -197,5 +197,13 @@
   "profileSaved": "资料已更新",
   "profileSaveFailed": "更新资料失败：{error}",
   "typingOne": "{name} 正在输入…",
-  "typingMany": "{count} 人正在输入…"
+  "typingMany": "{count} 人正在输入…",
+  "spaces": "空间",
+  "home": "首页",
+  "createSpace": "创建空间",
+  "joinSpace": "加入空间",
+  "spaceNoRooms": "这个空间还没有房间",
+  "spaceUnjoined": "未加入的房间",
+  "spaceChildJoined": "已加入",
+  "publicSpace": "公开空间"
 }

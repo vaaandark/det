@@ -319,5 +319,13 @@
   "profileSaved": "Profile updated",
   "profileSaveFailed": "Could not update profile: {error}",
   "typingOne": "{name} is typing…",
-  "typingMany": "{count} people are typing…"
+  "typingMany": "{count} people are typing…",
+  "spaces": "Spaces",
+  "home": "Home",
+  "createSpace": "Create space",
+  "joinSpace": "Join space",
+  "spaceNoRooms": "This space has no rooms yet",
+  "spaceUnjoined": "Rooms you haven't joined",
+  "spaceChildJoined": "Joined",
+  "publicSpace": "Public space"
 }
