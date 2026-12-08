@@ -78,7 +78,7 @@ jobs:
           flutter build linux --release
       - name: Package
         run: tar -czf det-linux-x64.tar.gz -C app/build/linux/x64/release/bundle .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: det-linux-x64
           path: det-linux-x64.tar.gz
@@ -110,7 +110,7 @@ jobs:
           flutter build windows --release
       - name: Package
         run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath det-windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: det-windows-x64
           path: det-windows-x64.zip
@@ -151,7 +151,7 @@ jobs:
           flutter build apk --release
       - name: Rename
         run: cp app/build/app/outputs/flutter-apk/app-release.apk det-android.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: det-android
           path: det-android.apk
@@ -175,7 +175,7 @@ jobs:
           flutter build web --release
       - name: Package
         run: cd app/build/web && zip -qr "$GITHUB_WORKSPACE/det-web.zip" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: det-web
           path: det-web.zip
