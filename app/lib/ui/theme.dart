@@ -293,6 +293,11 @@ abstract final class DetTheme {
             letterSpacing: 0.4,
             color: palette.textDim,
           ),
+        )
+        .apply(
+          // copyWith() replaces whole styles, so re-apply the bundled family.
+          fontFamily: 'Inter',
+          fontFamilyFallback: fontFallback,
         );
 
     return base.copyWith(
