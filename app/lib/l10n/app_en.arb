@@ -439,5 +439,13 @@
   "roomUpgradeCurrent": "Current version: {version}",
   "roomUpgradeConfirm": "Upgrade",
   "roomUpgradeSuccess": "Room upgraded",
-  "roomUpgradeOpen": "Open new room"
+  "roomUpgradeOpen": "Open new room",
+  "favorites": "Favorites",
+  "roomsSection": "Rooms",
+  "lowPriority": "Low priority",
+  "addFavorite": "Add to favorites",
+  "removeFavorite": "Remove from favorites",
+  "setLowPriority": "Move to low priority",
+  "unsetLowPriority": "Remove from low priority",
+  "lowPriorityEmpty": "No low priority rooms"
 }

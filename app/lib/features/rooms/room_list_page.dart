@@ -70,6 +70,7 @@ class _RoomListPageState extends State<RoomListPage> {
   bool _seeded = false;
   bool _paletteOpen = false;
   bool _restoredLastRoom = false;
+  bool _lowPriorityExpanded = false;
   static const _lastRoomPref = 'ui.lastRoom';
 
   @override
@@ -108,6 +109,92 @@ class _RoomListPageState extends State<RoomListPage> {
     _syncSub?.cancel();
     _verificationSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _setRoomTag(
+    Room room, {
+    bool? favourite,
+    bool? lowPriority,
+  }) async {
+    try {
+      if (favourite == true) {
+        await room.setFavourite(true);
+        await room.setLowPriority(false);
+      } else if (favourite == false) {
+        await room.setFavourite(false);
+      }
+      if (lowPriority == true) {
+        await room.setLowPriority(true);
+        await room.setFavourite(false);
+      } else if (lowPriority == false) {
+        await room.setLowPriority(false);
+      }
+      await widget.client.oneShotSync();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  void _showRoomMenu(BuildContext context, Room room) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                room.isFavourite ? Icons.star : Icons.star_border,
+                color: context.det.accent,
+              ),
+              title: Text(
+                room.isFavourite
+                    ? sheet.l10n.removeFavorite
+                    : sheet.l10n.addFavorite,
+              ),
+              onTap: () {
+                Navigator.pop(sheet);
+                _setRoomTag(room, favourite: !room.isFavourite);
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                room.isLowPriority ? Icons.arrow_upward : Icons.arrow_downward,
+                color: context.det.accent,
+              ),
+              title: Text(
+                room.isLowPriority
+                    ? sheet.l10n.unsetLowPriority
+                    : sheet.l10n.setLowPriority,
+              ),
+              onTap: () {
+                Navigator.pop(sheet);
+                _setRoomTag(room, lowPriority: !room.isLowPriority);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.info_outline, color: context.det.accent),
+              title: Text(sheet.l10n.roomInfo),
+              onTap: () {
+                Navigator.pop(sheet);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RoomInfoPage(room: room),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _restoreLastRoom() async {
@@ -1011,6 +1098,133 @@ class _RoomListPageState extends State<RoomListPage> {
     return rooms;
   }
 
+  List<Widget> _roomListEntries(
+    BuildContext context,
+    List<Room> rooms,
+    List<({String roomId, List<String> via})> unjoined,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+    final space = _selectedSpace;
+    final favorites = rooms.where((room) => room.isFavourite).toList();
+    final lowPriority = rooms
+        .where((room) => !room.isFavourite && room.isLowPriority)
+        .toList();
+    final normal = rooms
+        .where((room) => !room.isFavourite && !room.isLowPriority)
+        .toList();
+    final entries = <Widget>[];
+
+    Widget header(
+      String label, {
+      IconData? icon,
+      Widget? trailing,
+      Color? color,
+      VoidCallback? onTap,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 2),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 14, color: color ?? context.det.textDim),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: color ?? context.det.textDim,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                ?trailing,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    void addRoom(Room room) {
+      final canManage =
+          space != null && space.canChangeStateEvent(EventTypes.SpaceChild);
+      final directChild =
+          space != null &&
+          space.spaceChildren.any((child) => child.roomId == room.id);
+      entries.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: _RoomTile(
+            room: room,
+            onTap: () => _openRoom(room),
+            onShowMenu: () => _showRoomMenu(context, room),
+            onRemoveFromSpace: canManage && directChild
+                ? () => _removeFromSpace(space, room)
+                : null,
+          ),
+        ),
+      );
+    }
+
+    if (favorites.isNotEmpty) {
+      entries.add(
+        header(
+          context.l10n.favorites,
+          icon: Icons.star,
+          color: context.det.accent,
+        ),
+      );
+      for (final room in favorites) {
+        addRoom(room);
+      }
+    }
+    if (normal.isNotEmpty) {
+      if (favorites.isNotEmpty || lowPriority.isNotEmpty) {
+        entries.add(header(context.l10n.roomsSection));
+      }
+      for (final room in normal) {
+        addRoom(room);
+      }
+    }
+    if (lowPriority.isNotEmpty) {
+      final unread = lowPriority.fold<int>(
+        0,
+        (sum, room) => sum + room.notificationCount,
+      );
+      entries.add(
+        header(
+          context.l10n.lowPriority,
+          icon: _lowPriorityExpanded ? Icons.expand_less : Icons.expand_more,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [if (unread > 0) _Badge(count: unread)],
+          ),
+          onTap: () =>
+              setState(() => _lowPriorityExpanded = !_lowPriorityExpanded),
+        ),
+      );
+      if (_lowPriorityExpanded) {
+        for (final room in lowPriority) {
+          addRoom(room);
+        }
+      }
+    }
+    if (unjoined.isNotEmpty) {
+      entries.add(header(context.l10n.spaceUnjoined));
+      for (final child in unjoined) {
+        entries.add(
+          _UnjoinedTile(child: child, onJoin: () => _joinChild(child)),
+        );
+      }
+    }
+    return entries;
+  }
+
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1299,49 +1513,9 @@ class _RoomListPageState extends State<RoomListPage> {
                   hasQuery: _query.trim().isNotEmpty,
                   spaceSelected: _selectedSpace != null,
                 )
-              : ListView.builder(
+              : ListView(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                  itemCount:
-                      rooms.length +
-                      (unjoined.isEmpty ? 0 : unjoined.length + 1),
-                  itemBuilder: (context, index) {
-                    if (index < rooms.length) {
-                      final room = rooms[index];
-                      final space = _selectedSpace;
-                      final canManage =
-                          space != null &&
-                          space.canChangeStateEvent(EventTypes.SpaceChild);
-                      final directChild =
-                          space != null &&
-                          space.spaceChildren.any(
-                            (child) => child.roomId == room.id,
-                          );
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: _RoomTile(
-                          room: room,
-                          onTap: () => _openRoom(room),
-                          onRemoveFromSpace: canManage && directChild
-                              ? () => _removeFromSpace(space, room)
-                              : null,
-                        ),
-                      );
-                    }
-                    if (index == rooms.length) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 14, 8, 4),
-                        child: Text(
-                          context.l10n.spaceUnjoined,
-                          style: textTheme.labelSmall,
-                        ),
-                      );
-                    }
-                    final child = unjoined[index - rooms.length - 1];
-                    return _UnjoinedTile(
-                      child: child,
-                      onJoin: () => _joinChild(child),
-                    );
-                  },
+                  children: _roomListEntries(context, rooms, unjoined),
                 ),
         ),
         Padding(
@@ -1524,11 +1698,13 @@ class _RoomTile extends StatelessWidget {
   const _RoomTile({
     required this.room,
     required this.onTap,
+    required this.onShowMenu,
     this.onRemoveFromSpace,
   });
 
   final Room room;
   final VoidCallback onTap;
+  final VoidCallback onShowMenu;
   final VoidCallback? onRemoveFromSpace;
 
   @override
@@ -1541,6 +1717,8 @@ class _RoomTile extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
+      onLongPress: onShowMenu,
+      onSecondaryTap: onShowMenu,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
@@ -1639,6 +1817,19 @@ class _RoomTile extends StatelessWidget {
                           ),
                         ),
                       ],
+                      const SizedBox(width: 2),
+                      IconButton(
+                        onPressed: onShowMenu,
+                        tooltip: context.l10n.roomInfo,
+                        icon: const Icon(Icons.more_horiz, size: 16),
+                        color: context.det.textDim,
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 24,
+                          minHeight: 24,
+                        ),
+                      ),
                     ],
                   ),
                 ],

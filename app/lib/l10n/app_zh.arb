@@ -317,5 +317,13 @@
   "roomUpgradeCurrent": "当前版本：{version}",
   "roomUpgradeConfirm": "升级",
   "roomUpgradeSuccess": "房间已升级",
-  "roomUpgradeOpen": "前往新房间"
+  "roomUpgradeOpen": "前往新房间",
+  "favorites": "收藏",
+  "roomsSection": "房间",
+  "lowPriority": "低优先级",
+  "addFavorite": "添加到收藏",
+  "removeFavorite": "取消收藏",
+  "setLowPriority": "设为低优先级",
+  "unsetLowPriority": "移出低优先级",
+  "lowPriorityEmpty": "没有低优先级房间"
 }
