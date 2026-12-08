@@ -185,6 +185,32 @@ jobs:
           path: det-web.zip
           retention-days: 14
 
+  snapshot:
+    name: latest snapshot
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [linux, windows, android, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+      # Actions artifacts are always zips. Publishing the raw files as a
+      # prerelease gives Android users an APK they can install directly.
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          generate_release_notes: false
+          files: dist/*
+          fail_on_unmatched_files: true
+
   release:
     name: release
     if: startsWith(github.ref, 'refs/tags/v')

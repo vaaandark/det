@@ -33,6 +33,14 @@ Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 
 当前版本 `0.1.0`，M0–M5 完成。
 
+## 下载
+
+- **Android 直接安装**：[latest / det-android.apk](https://github.com/vaaandark/det/releases/download/latest/det-android.apk)
+- 每次 `main` 构建都会更新 [latest 预发布](https://github.com/vaaandark/det/releases/tag/latest)，包含 Linux / Windows / Android / Web 原始产物
+- 正式版本见 GitHub Releases（`v*` tag）
+
+> GitHub Actions 页面里的 **Artifacts 永远是 zip 包**（里面才是 `det-android.apk`），需要先解压；手机浏览器下载大文件容易中断导致“解压失败”。想直接安装请用上面的 `latest` 链接，它提供的是未压缩的 APK。
+
 ## 开发
 
 ```bash
