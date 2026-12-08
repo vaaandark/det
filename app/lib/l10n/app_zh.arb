@@ -230,5 +230,12 @@
   "roleMember": "成员",
   "removeFromRoom": "移出房间",
   "removeMemberTitle": "移出 {name}？",
-  "removeMemberBody": "之后需要重新邀请。"
+  "removeMemberBody": "之后需要重新邀请。",
+  "addRoomsToSpace": "添加房间",
+  "removeFromSpace": "从空间移除",
+  "noRoomsToAdd": "没有可添加的房间",
+  "spaceChildAdded": "已添加到空间",
+  "spaceChildRemoved": "已从空间移除",
+  "spaceManageFailed": "更新空间失败：{error}",
+  "spaceNoRoomsHint": "用标题栏的添加按钮把房间加进来。"
 }

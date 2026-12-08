@@ -352,5 +352,12 @@
   "roleMember": "Member",
   "removeFromRoom": "Remove from room",
   "removeMemberTitle": "Remove {name}?",
-  "removeMemberBody": "They will have to be invited again."
+  "removeMemberBody": "They will have to be invited again.",
+  "addRoomsToSpace": "Add rooms",
+  "removeFromSpace": "Remove from space",
+  "noRoomsToAdd": "No rooms to add",
+  "spaceChildAdded": "Added to space",
+  "spaceChildRemoved": "Removed from space",
+  "spaceManageFailed": "Could not update space: {error}",
+  "spaceNoRoomsHint": "Use the add button above to add rooms."
 }
