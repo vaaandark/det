@@ -151,6 +151,15 @@ class _EmojiBoardState extends State<EmojiBoard> {
         height: decoded?.height,
       );
       decoded?.dispose();
+      // Account data is only cached after a sync, so refresh before reading
+      // the pack back for the picker.
+      try {
+        await widget.room.client.oneShotSync(
+          timeout: const Duration(seconds: 10),
+        );
+      } catch (_) {
+        // The import already succeeded; a stale picker can resync later.
+      }
       final packs = await ImagePacks.load(widget.room.client, widget.room);
       if (!mounted) return;
       setState(() => _packs = packs);
