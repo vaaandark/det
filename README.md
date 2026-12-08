@@ -17,6 +17,7 @@ Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 | 房间列表、未读、邀请、搜索 | ✅ |
 | 文本消息、历史分页、重发 | ✅ |
 | 图片 / 文件上传与下载 | ✅ |
+| 音视频内联播放 | ✅ |
 | 表情回应 | ✅ |
 | 端到端加密（vodozemac，四端） | ✅ |
 | 加密身份：创建、恢复密钥、重置 | ✅ |
@@ -41,7 +42,7 @@ make smoke                     # 无界面跑一遍 登录→同步→登出
 
 依赖：Flutter 3.50+ / Dart 3.14+。
 
-- Linux：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev`
+- Linux：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev mpv`（音视频播放）
 - Windows：Visual Studio 2022（Desktop development with C++）
 - Android：Android SDK，JDK 17
 - Web：Chrome

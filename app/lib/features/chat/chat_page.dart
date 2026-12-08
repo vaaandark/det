@@ -15,6 +15,7 @@ import '../search/search_page.dart';
 import 'thread_page.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
+import 'media_players.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.room, this.embedded = false});
@@ -799,6 +800,12 @@ class _EventRow extends StatelessWidget {
       return AttachmentImage(event: event);
     }
     if (_isMedia) {
+      if (event.messageType == MessageTypes.Video) {
+        return AttachmentVideo(event: event);
+      }
+      if (event.messageType == MessageTypes.Audio) {
+        return AttachmentAudio(event: event);
+      }
       return AttachmentFileCard(event: event);
     }
 
