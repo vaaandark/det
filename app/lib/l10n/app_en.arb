@@ -340,5 +340,17 @@
   "threadReplies": "{count} replies",
   "replyInThread": "Reply in thread",
   "noThreadReplies": "No replies yet",
-  "openThread": "Open thread"
+  "openThread": "Open thread",
+  "invite": "Invite",
+  "inviteUserHint": "@user:server",
+  "inviteSent": "Invitation sent",
+  "inviteFailed": "Could not invite: {error}",
+  "changeRoomAvatar": "Change room avatar",
+  "roleOwner": "Owner",
+  "roleAdmin": "Admin",
+  "roleModerator": "Moderator",
+  "roleMember": "Member",
+  "removeFromRoom": "Remove from room",
+  "removeMemberTitle": "Remove {name}?",
+  "removeMemberBody": "They will have to be invited again."
 }

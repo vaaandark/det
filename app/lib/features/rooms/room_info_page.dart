@@ -1,8 +1,10 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
+import '../../ui/room_avatar.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 
@@ -17,6 +19,7 @@ class RoomInfoPage extends StatefulWidget {
 
 class _RoomInfoPageState extends State<RoomInfoPage> {
   Room get room => widget.room;
+  Client get _client => room.client;
   bool _busy = false;
 
   Future<void> _save(Future<void> Function() action) async {
@@ -128,6 +131,123 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     if (mounted) Navigator.pop(context);
   }
 
+  Future<void> _changeAvatar() async {
+    final XFile? picked;
+    try {
+      picked = await openFile();
+    } catch (_) {
+      return;
+    }
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final file = await MatrixImageFile.create(
+      bytes: bytes,
+      name: picked.name,
+      mimeType: picked.mimeType,
+    );
+    await _save(() async {
+      await room.setAvatar(file);
+    });
+    await _client.oneShotSync();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _invite() async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.invite),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(hintText: context.l10n.inviteUserHint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.l10n.invite),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    var target = value ?? '';
+    if (target.isEmpty) return;
+    if (!target.startsWith('@')) {
+      final domain = _client.userID?.domain ?? '';
+      target = '@$target:$domain';
+    }
+    setState(() => _busy = true);
+    try {
+      await room.invite(UserId(target));
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.inviteSent)));
+      await _refreshMembers();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.inviteFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setRole(User member, int level) async {
+    await _save(() async {
+      await room.setPower(member.id, level);
+    });
+    await _refreshMembers();
+  }
+
+  Future<void> _kick(User member) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.removeMemberTitle(member.calcDisplayname())),
+        content: Text(context.l10n.removeMemberBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.det.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.removeFromRoom),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      await room.kick(member.id);
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      await _refreshMembers();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _refreshMembers() async {
     setState(() => _busy = true);
     try {
@@ -167,11 +287,25 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         children: [
           Row(
             children: [
-              InitialAvatar(
-                id: room.id,
-                label: roomName(room),
-                size: 64,
-                radius: 20,
+              Stack(
+                children: [
+                  RoomAvatar(room: room, size: 64, radius: 20),
+                  if (room.canChangeStateEvent(EventTypes.RoomAvatar))
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: IconButton.filled(
+                        onPressed: _busy ? null : _changeAvatar,
+                        tooltip: context.l10n.changeRoomAvatar,
+                        style: IconButton.styleFrom(
+                          backgroundColor: context.det.accent,
+                          foregroundColor: context.det.accentInk,
+                          minimumSize: const Size(30, 30),
+                        ),
+                        icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -217,6 +351,12 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
           Wrap(
             spacing: 8,
             children: [
+              if (room.canInvite)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _invite,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
+                  label: Text(context.l10n.invite),
+                ),
               if (canEditName)
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _editName,
@@ -235,24 +375,12 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
           Text(context.l10n.members, style: textTheme.titleMedium),
           const SizedBox(height: 8),
           for (final member in members)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: InitialAvatar(
-                id: member.id,
-                label: member.calcDisplayname(),
-                size: 38,
-                radius: 12,
-              ),
-              title: Text(
-                member.calcDisplayname(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                member.id,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+            _MemberTile(
+              room: room,
+              member: member,
+              busy: _busy,
+              onSetRole: (level) => _setRole(member, level),
+              onKick: () => _kick(member),
             ),
           const SizedBox(height: 26),
           OutlinedButton.icon(
@@ -267,6 +395,122 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
             label: Text(context.l10n.leaveRoom),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MemberTile extends StatelessWidget {
+  const _MemberTile({
+    required this.room,
+    required this.member,
+    required this.busy,
+    required this.onSetRole,
+    required this.onKick,
+  });
+
+  final Room room;
+  final User member;
+  final bool busy;
+  final void Function(int level) onSetRole;
+  final VoidCallback onKick;
+
+  @override
+  Widget build(BuildContext context) {
+    final own = room.ownPowerLevel;
+    final canManage =
+        member.id != room.client.userID &&
+        own >= PowerLevel.admin &&
+        member.powerLevel < own;
+
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: InitialAvatar(
+        id: member.id,
+        label: member.calcDisplayname(),
+        size: 38,
+        radius: 12,
+      ),
+      title: Text(
+        member.calcDisplayname(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(member.id, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _RoleChip(role: member.powerLevel.role),
+          if (canManage)
+            PopupMenuButton<int>(
+              enabled: !busy,
+              icon: Icon(Icons.more_vert, size: 18, color: context.det.textDim),
+              onSelected: (level) {
+                if (level == -1) {
+                  onKick();
+                } else {
+                  onSetRole(level);
+                }
+              },
+              itemBuilder: (context) => [
+                if (own > PowerLevel.admin)
+                  PopupMenuItem(
+                    value: PowerLevel.defaultAdminLevel,
+                    child: Text(context.l10n.roleAdmin),
+                  ),
+                if (own > PowerLevel.moderator)
+                  PopupMenuItem(
+                    value: PowerLevel.defaultModeratorLevel,
+                    child: Text(context.l10n.roleModerator),
+                  ),
+                PopupMenuItem(
+                  value: PowerLevel.defaultUserLevel,
+                  child: Text(context.l10n.roleMember),
+                ),
+                if (room.canKick)
+                  PopupMenuItem(
+                    value: -1,
+                    child: Text(
+                      context.l10n.removeFromRoom,
+                      style: TextStyle(color: context.det.danger),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoleChip extends StatelessWidget {
+  const _RoleChip({required this.role});
+
+  final PowerLevelRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = switch (role) {
+      PowerLevelRole.owner => context.l10n.roleOwner,
+      PowerLevelRole.admin => context.l10n.roleAdmin,
+      PowerLevelRole.moderator => context.l10n.roleModerator,
+      PowerLevelRole.user => context.l10n.roleMember,
+    };
+    final color = switch (role) {
+      PowerLevelRole.owner || PowerLevelRole.admin => context.det.accent,
+      PowerLevelRole.moderator => context.det.secondary,
+      PowerLevelRole.user => context.det.textDim,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10.5, color: color, height: 1.3),
       ),
     );
   }

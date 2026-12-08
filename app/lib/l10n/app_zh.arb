@@ -218,5 +218,17 @@
   "threadReplies": "{count} 条回复",
   "replyInThread": "在话题中回复",
   "noThreadReplies": "还没有回复",
-  "openThread": "查看话题"
+  "openThread": "查看话题",
+  "invite": "邀请",
+  "inviteUserHint": "@用户:服务器",
+  "inviteSent": "邀请已发送",
+  "inviteFailed": "邀请失败：{error}",
+  "changeRoomAvatar": "更换房间头像",
+  "roleOwner": "所有者",
+  "roleAdmin": "管理员",
+  "roleModerator": "版主",
+  "roleMember": "成员",
+  "removeFromRoom": "移出房间",
+  "removeMemberTitle": "移出 {name}？",
+  "removeMemberBody": "之后需要重新邀请。"
 }

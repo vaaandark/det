@@ -12,6 +12,7 @@ import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
+import '../../ui/room_avatar.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
@@ -1327,11 +1328,13 @@ class _RoomTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
         child: Row(
           children: [
-            InitialAvatar(
-              id: room.id,
-              label: name,
-              icon: invite ? Icons.mail_outline : null,
-            ),
+            invite
+                ? InitialAvatar(
+                    id: room.id,
+                    label: name,
+                    icon: Icons.mail_outline,
+                  )
+                : RoomAvatar(room: room),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
