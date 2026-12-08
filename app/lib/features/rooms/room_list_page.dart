@@ -15,6 +15,7 @@ import '../../ui/format.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
+import '../search/search_page.dart';
 import 'room_info_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
@@ -22,6 +23,7 @@ import '../settings/verification_page.dart';
 
 enum _MenuAction {
   accounts,
+  search,
   appearance,
   language,
   notifications,
@@ -959,6 +961,16 @@ class _RoomListPageState extends State<RoomListPage> {
               const Spacer(),
               const _SyncDot(),
               IconButton(
+                tooltip: context.l10n.searchMessages,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SearchPage(client: widget.client),
+                  ),
+                ),
+                icon: const Icon(Icons.search),
+                color: context.det.textDim,
+              ),
+              IconButton(
                 tooltip: context.l10n.createRoom,
                 onPressed: _showAddRoom,
                 icon: const Icon(Icons.add),
@@ -971,6 +983,12 @@ class _RoomListPageState extends State<RoomListPage> {
                   switch (action) {
                     case _MenuAction.accounts:
                       _showAccounts();
+                    case _MenuAction.search:
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SearchPage(client: widget.client),
+                        ),
+                      );
                     case _MenuAction.appearance:
                       _showAppearance();
                     case _MenuAction.language:

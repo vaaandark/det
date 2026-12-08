@@ -327,5 +327,13 @@
   "spaceNoRooms": "This space has no rooms yet",
   "spaceUnjoined": "Rooms you haven't joined",
   "spaceChildJoined": "Joined",
-  "publicSpace": "Public space"
+  "publicSpace": "Public space",
+  "search": "Search",
+  "searchMessages": "Search messages",
+  "searchInRoom": "Search in {room}",
+  "searchHint": "Search messages",
+  "noSearchResults": "No messages found",
+  "searchFailed": "Search failed: {error}",
+  "loadMore": "Load more",
+  "searchResultCount": "{count} results"
 }

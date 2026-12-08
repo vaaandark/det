@@ -205,5 +205,13 @@
   "spaceNoRooms": "这个空间还没有房间",
   "spaceUnjoined": "未加入的房间",
   "spaceChildJoined": "已加入",
-  "publicSpace": "公开空间"
+  "publicSpace": "公开空间",
+  "search": "搜索",
+  "searchMessages": "搜索消息",
+  "searchInRoom": "在 {room} 中搜索",
+  "searchHint": "搜索消息",
+  "noSearchResults": "没有找到消息",
+  "searchFailed": "搜索失败：{error}",
+  "loadMore": "加载更多",
+  "searchResultCount": "{count} 条结果"
 }

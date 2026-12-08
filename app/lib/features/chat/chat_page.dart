@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../rooms/room_info_page.dart';
+import '../search/search_page.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
 
@@ -353,6 +354,15 @@ class _ChatPageState extends State<ChatPage> {
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? 16 : 4,
         actions: [
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SearchPage(client: _client, room: room),
+              ),
+            ),
+            tooltip: context.l10n.search,
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),

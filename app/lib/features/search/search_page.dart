@@ -1,0 +1,433 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart';
+
+import '../../l10n/l10n.dart';
+import '../../ui/format.dart';
+import '../../ui/theme.dart';
+import '../chat/chat_page.dart';
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key, required this.client, this.room});
+
+  final Client client;
+
+  /// When set, the search is limited to this room.
+  final Room? room;
+
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+
+  final List<_Hit> _hits = [];
+  bool _loading = false;
+  bool _loadingMore = false;
+  Object? _error;
+  String _query = '';
+  String? _nextBatch;
+  Categories? _categories;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final term = _controller.text.trim();
+    if (term.isEmpty) return;
+    setState(() {
+      _query = term;
+      _hits.clear();
+      _nextBatch = null;
+      _error = null;
+      _categories = null;
+    });
+    _search();
+  }
+
+  Categories _buildCategories() {
+    return Categories(
+      roomEvents: RoomEventsCriteria(
+        searchTerm: _query,
+        orderBy: SearchOrder.recent,
+        eventContext: IncludeEventContext(
+          beforeLimit: 1,
+          afterLimit: 1,
+          includeProfile: true,
+        ),
+        filter: SearchFilter(
+          rooms: widget.room == null ? null : [widget.room!.id],
+          limit: 30,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _search({bool more = false}) async {
+    if (_query.isEmpty) return;
+    if (more && (_nextBatch == null || _loadingMore)) return;
+    setState(() {
+      if (more) {
+        _loadingMore = true;
+      } else {
+        _loading = true;
+      }
+    });
+    final categories = _categories ??= _buildCategories();
+    try {
+      final response = await widget.client.search(
+        categories,
+        nextBatch: more ? _nextBatch : null,
+      );
+      final roomEvents = response.searchCategories.roomEvents;
+      if (!mounted) return;
+      setState(() {
+        _nextBatch = roomEvents?.nextBatch;
+        for (final result in roomEvents?.results ?? const <Result>[]) {
+          final event = result.result;
+          if (event == null || _isEdit(event)) continue;
+          final body = _cleanBody(event.content['body']);
+          final before = result.context?.eventsBefore;
+          String? previous;
+          if (before != null && before.isNotEmpty) {
+            final text = _cleanBody(before.last.content['body']);
+            if (text.isNotEmpty) previous = text;
+          }
+          _hits.add(_Hit(event: event, body: body, contextBefore: previous));
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
+    }
+  }
+
+  String _cleanBody(Object? raw) {
+    if (raw is! String) return '';
+    var text = stripReplyFallback(raw);
+    text = text.replaceFirst(RegExp(r'^\* '), '');
+    return text.trim();
+  }
+
+  bool _isEdit(MatrixEvent event) {
+    final relates = event.content['m.relates_to'];
+    return relates is Map && relates['rel_type'] == 'm.replace';
+  }
+
+  String _roomNameOf(MatrixEvent event) {
+    final id = event.roomId;
+    if (id == null) return '';
+    final room = widget.client.getRoomById(RoomId(id));
+    return room == null ? id : roomName(room);
+  }
+
+  String _senderOf(MatrixEvent event) {
+    final id = event.roomId;
+    if (id == null) return event.senderId;
+    final room = widget.client.getRoomById(RoomId(id));
+    if (room == null) return event.senderId;
+    final member = room.getState(EventTypes.RoomMember, event.senderId);
+    return member?.asUser(room).calcDisplayname() ?? event.senderId;
+  }
+
+  void _open(MatrixEvent event) {
+    final id = event.roomId;
+    if (id == null) return;
+    final room = widget.client.getRoomById(RoomId(id));
+    if (room == null) return;
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final title = widget.room == null
+        ? context.l10n.searchMessages
+        : context.l10n.searchInRoom(roomName(widget.room!));
+
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: _controller,
+              focusNode: _focus,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: context.l10n.searchHint,
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  onPressed: () {
+                    _controller.clear();
+                    _focus.requestFocus();
+                  },
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ),
+            ),
+          ),
+          if (_query.isNotEmpty && !_loading)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  context.l10n.searchResultCount(_hits.length),
+                  style: textTheme.labelSmall,
+                ),
+              ),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.det.danger.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: context.det.danger.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  context.l10n.searchFailed('$_error'),
+                  style: TextStyle(color: context.det.danger, fontSize: 13),
+                ),
+              ),
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : _hits.isEmpty
+                ? Center(
+                    child: Text(
+                      _query.isEmpty
+                          ? context.l10n.searchHint
+                          : context.l10n.noSearchResults,
+                      style: textTheme.bodySmall,
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                    itemCount: _hits.length + (_nextBatch == null ? 0 : 1),
+                    itemBuilder: (context, index) {
+                      if (index == _hits.length) {
+                        return Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Center(
+                            child: _loadingMore
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : TextButton(
+                                    onPressed: () => _search(more: true),
+                                    child: Text(context.l10n.loadMore),
+                                  ),
+                          ),
+                        );
+                      }
+                      final hit = _hits[index];
+                      return _HitTile(
+                        hit: hit,
+                        query: _query,
+                        roomName: _roomNameOf(hit.event),
+                        sender: _senderOf(hit.event),
+                        showRoom: widget.room == null,
+                        onTap: () => _open(hit.event),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Hit {
+  const _Hit({required this.event, required this.body, this.contextBefore});
+
+  final MatrixEvent event;
+  final String body;
+  final String? contextBefore;
+}
+
+class _HitTile extends StatelessWidget {
+  const _HitTile({
+    required this.hit,
+    required this.query,
+    required this.roomName,
+    required this.sender,
+    required this.showRoom,
+    required this.onTap,
+  });
+
+  final _Hit hit;
+  final String query;
+  final String roomName;
+  final String sender;
+  final bool showRoom;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final text = hit.body.isNotEmpty ? hit.body : hit.event.type;
+    final time = formatStamp(
+      hit.event.originServerTs,
+      Localizations.localeOf(context).toString(),
+    );
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showRoom)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    InitialAvatar(
+                      id: hit.event.roomId ?? '',
+                      label: roomName,
+                      size: 20,
+                      radius: 6,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        roomName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: context.det.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    sender,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: context.det.secondary,
+                    ),
+                  ),
+                ),
+                Text(time, style: textTheme.labelSmall),
+              ],
+            ),
+            if (hit.contextBefore != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text.rich(
+                  TextSpan(
+                    children: _highlight(
+                      hit.contextBefore!,
+                      query,
+                      textTheme.bodySmall,
+                      context.det.accent,
+                    ),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodySmall?.copyWith(
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text.rich(
+                TextSpan(
+                  children: _highlight(
+                    text,
+                    query,
+                    textTheme.bodyMedium,
+                    context.det.accent,
+                  ),
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<InlineSpan> _highlight(
+    String text,
+    String query,
+    TextStyle? base,
+    Color color,
+  ) {
+    if (query.isEmpty) return [TextSpan(text: text)];
+    final lower = text.toLowerCase();
+    final needle = query.toLowerCase();
+    final spans = <InlineSpan>[];
+    var start = 0;
+    while (true) {
+      final index = lower.indexOf(needle, start);
+      if (index < 0) break;
+      if (index > start) {
+        spans.add(TextSpan(text: text.substring(start, index)));
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(index, index + needle.length),
+          style: TextStyle(fontWeight: FontWeight.w700, color: color),
+        ),
+      );
+      start = index + needle.length;
+    }
+    if (start < text.length) {
+      spans.add(TextSpan(text: text.substring(start)));
+    }
+    return spans;
+  }
+}
