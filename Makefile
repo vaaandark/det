@@ -2,7 +2,7 @@ SHELL := /bin/bash
 APP := app
 
 .PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto seed-demo \
-	build-linux build-windows build-web apk fonts check-secrets hooks clean
+	build-linux win-build win-run win-shot build-web apk fonts check-secrets hooks clean
 
 help:
 	@echo "det — Matrix 客户端"
@@ -18,6 +18,9 @@ help:
 	@echo "  make seed-demo     在测试服务器上造一个带图片/表情回应的房间"
 	@echo "  make build-linux   构建 Linux release"
 	@echo "  make build-windows 构建 Windows release（仅 Windows）"
+	@echo "  make win-build     在 Windows 侧本地构建（Windows Flutter + MSVC）"
+	@echo "  make win-run       在 Windows 侧 flutter run，可热重载"
+	@echo "  make win-shot      截取 Windows 的 det 窗口"
 	@echo "  make build-web     构建 Web release"
 	@echo "  make apk           构建 Android release"
 	@echo "  make fonts         重新下载并子集化字体"
@@ -71,6 +74,16 @@ build-linux:
 
 build-windows:
 	cd $(APP) && flutter build windows --release
+
+win-build:
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1
+
+win-run:
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/windows-build.ps1 -Run
+
+win-shot:
+	cp tool/capture-window.ps1 /mnt/c/Users/vaaan/AppData/Local/Temp/
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\vaaan\AppData\Local\Temp\capture-window.ps1'
 
 build-web:
 	cd $(APP) && flutter build web --release

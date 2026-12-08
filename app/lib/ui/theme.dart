@@ -266,24 +266,24 @@ abstract final class DetTheme {
           ),
           titleMedium: TextStyle(
             color: palette.text,
-            fontSize: 15.5,
+            fontSize: 16,
             fontWeight: FontWeight.w600,
             height: 1.35,
           ),
           bodyLarge: TextStyle(
             color: palette.text,
-            fontSize: 15,
+            fontSize: 15.5,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.5,
           ),
           bodyMedium: TextStyle(
             color: palette.text,
-            fontSize: 14,
+            fontSize: 14.5,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.5,
           ),
           bodySmall: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
             height: 1.45,
             color: palette.textDim,
@@ -295,7 +295,7 @@ abstract final class DetTheme {
             letterSpacing: 0.2,
           ),
           labelSmall: TextStyle(
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.4,
             color: palette.textDim,
