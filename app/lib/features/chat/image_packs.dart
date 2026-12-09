@@ -19,6 +19,8 @@ class EmoteImage {
     this.body,
     this.info,
     this.sticker = false,
+    this.fromUserPack = true,
+    this.roomStateKey,
   });
 
   final String shortcode;
@@ -27,6 +29,8 @@ class EmoteImage {
   final String? body;
   final Map<String, dynamic>? info;
   final bool sticker;
+  final bool fromUserPack;
+  final String? roomStateKey;
 
   String get label => body ?? shortcode;
 }
@@ -48,7 +52,11 @@ class ImagePacks {
     final emoticons = <EmoteImage>[];
     final stickers = <EmoteImage>[];
 
-    void addPack(Map<String, Object?> content) {
+    void addPack(
+      Map<String, Object?> content, {
+      required bool fromUserPack,
+      String? stateKey,
+    }) {
       final pack = content['pack'];
       final packUsage = pack is Map
           ? _usageOf(pack['usage'], fallback: const {'emoticon', 'sticker'})
@@ -73,6 +81,8 @@ class ImagePacks {
               ? Map<String, dynamic>.from(value['info'] as Map)
               : null,
           sticker: !oldStyle && usage.contains('sticker'),
+          fromUserPack: fromUserPack,
+          roomStateKey: stateKey,
         );
         if (!seen.add('${emote.shortcode}|${emote.url}')) return;
         if (usage.contains('emoticon') || oldStyle) emoticons.add(emote);
@@ -81,12 +91,12 @@ class ImagePacks {
     }
 
     final userPack = client.accountData[kUserEmotesType]?.content;
-    if (userPack != null) addPack(userPack);
+    if (userPack != null) addPack(userPack, fromUserPack: true);
 
     final roomPacks = room.states[kRoomEmotesType];
     if (roomPacks != null) {
-      for (final state in roomPacks.values) {
-        addPack(state.content);
+      for (final entry in roomPacks.entries) {
+        addPack(entry.value.content, fromUserPack: false, stateKey: entry.key);
       }
     }
 
@@ -95,10 +105,11 @@ class ImagePacks {
     return ImagePacks(emoticons: emoticons, stickers: stickers);
   }
 
-  /// Uploads [bytes] and stores them in the user's personal pack so the emoji
-  /// or sticker is available in every room and on every device.
+  /// Uploads [bytes] and stores them in either the user's personal pack
+  /// (`room == null`) or [room]'s shared room pack (`im.ponies.room_emotes`).
   static Future<EmoteImage> addImage({
     required Client client,
+    Room? room,
     required Uint8List bytes,
     required String filename,
     required String mimeType,
@@ -118,18 +129,45 @@ class ImagePacks {
       'w': ?width,
       'h': ?height,
     };
+    final entry = <String, Object?>{
+      'url': mxc.toString(),
+      'body': code,
+      'info': info,
+      'usage': ['emoticon', 'sticker'],
+    };
+
+    if (room != null) {
+      final existing = room.states[kRoomEmotesType]?['']?.content ?? const {};
+      final content = Map<String, Object?>.from(existing);
+      final images = Map<String, Object?>.from(
+        (content['images'] as Map?) ?? const {},
+      );
+      images[code] = entry;
+      content['images'] = images;
+      content['pack'] ??= {
+        'display_name': room.name.isNotEmpty ? room.name : 'room',
+        'usage': ['emoticon', 'sticker'],
+      };
+      await client.setRoomStateWithKey(room.id, kRoomEmotesType, '', content);
+      return EmoteImage(
+        shortcode: code,
+        url: mxc,
+        client: client,
+        body: code,
+        info: info,
+        sticker: true,
+        fromUserPack: false,
+        roomStateKey: '',
+      );
+    }
+
     final content = Map<String, Object?>.from(
       client.accountData[kUserEmotesType]?.content ?? const {},
     );
     final images = Map<String, Object?>.from(
       (content['images'] as Map?) ?? const {},
     );
-    images[code] = {
-      'url': mxc.toString(),
-      'body': code,
-      'info': info,
-      'usage': ['emoticon', 'sticker'],
-    };
+    images[code] = entry;
     content['images'] = images;
     content['pack'] ??= {
       'display_name': 'det',
@@ -143,7 +181,84 @@ class ImagePacks {
       body: code,
       info: info,
       sticker: true,
+      fromUserPack: true,
     );
+  }
+
+  /// Removes [image] from its personal or room pack.
+  static Future<void> removeImage({
+    required Client client,
+    Room? room,
+    required EmoteImage image,
+  }) async {
+    if (image.fromUserPack) {
+      final content = Map<String, Object?>.from(
+        client.accountData[kUserEmotesType]?.content ?? const {},
+      );
+      final images = Map<String, Object?>.from(
+        (content['images'] as Map?) ?? const {},
+      );
+      images.remove(image.shortcode);
+      content['images'] = images;
+      await client.setAccountData(client.userID!, kUserEmotesType, content);
+      return;
+    }
+    if (room == null) return;
+    final stateKey = image.roomStateKey ?? '';
+    final existing =
+        room.states[kRoomEmotesType]?[stateKey]?.content ?? const {};
+    final content = Map<String, Object?>.from(existing);
+    final images = Map<String, Object?>.from(
+      (content['images'] as Map?) ?? const {},
+    );
+    images.remove(image.shortcode);
+    content['images'] = images;
+    await client.setRoomStateWithKey(
+      room.id,
+      kRoomEmotesType,
+      stateKey,
+      content,
+    );
+  }
+
+  /// Renames [image]'s shortcode inside its personal or room pack.
+  static Future<void> renameImage({
+    required Client client,
+    Room? room,
+    required EmoteImage image,
+    required String newShortcode,
+  }) async {
+    final code = sanitizeShortcode(newShortcode);
+    if (code == image.shortcode) return;
+
+    Map<String, Object?> mutate(Map<String, Object?> raw) {
+      final content = Map<String, Object?>.from(raw);
+      final images = Map<String, Object?>.from(
+        (content['images'] as Map?) ?? const {},
+      );
+      final existing = images.remove(image.shortcode);
+      if (existing is Map) {
+        final copy = Map<String, Object?>.from(existing);
+        copy['body'] = code;
+        images[code] = copy;
+      }
+      content['images'] = images;
+      return content;
+    }
+
+    if (image.fromUserPack) {
+      final next = mutate(
+        client.accountData[kUserEmotesType]?.content ?? const {},
+      );
+      await client.setAccountData(client.userID!, kUserEmotesType, next);
+      return;
+    }
+    if (room == null) return;
+    final stateKey = image.roomStateKey ?? '';
+    final next = mutate(
+      room.states[kRoomEmotesType]?[stateKey]?.content ?? const {},
+    );
+    await client.setRoomStateWithKey(room.id, kRoomEmotesType, stateKey, next);
   }
 
   /// Sends an `m.sticker` event pointing at the pack image.

@@ -22,6 +22,7 @@ abstract final class DetClient {
     return Client(
       clientName,
       database: database,
+      enableLatexMarkdown: true,
       importantStateEvents: {
         EventTypes.RoomPinnedEvents,
         EventTypes.RoomJoinRules,

@@ -45,4 +45,31 @@ void main() {
 
     expect(find.byType(Math), findsNWidgets(2));
   });
+
+  testWidgets('renders fenced code blocks, blockquotes, headings, and lists', (
+    tester,
+  ) async {
+    const sample = '''
+# Title
+> quoted line
+- bullet one
+1. ordered one
+```dart
+final x = 42;
+```
+''';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: MarkdownText(text: sample)),
+        ),
+      ),
+    );
+
+    expect(find.text('dart'), findsOneWidget);
+    expect(find.text('final x = 42;'), findsOneWidget);
+    expect(find.byIcon(Icons.copy), findsOneWidget);
+    expect(find.text('•'), findsOneWidget);
+    expect(find.text('1.'), findsOneWidget);
+  });
 }

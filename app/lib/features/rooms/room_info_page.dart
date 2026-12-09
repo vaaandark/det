@@ -1,5 +1,5 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
@@ -23,6 +23,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   Room get room => widget.room;
   Client get _client => room.client;
   bool _busy = false;
+  List<String> _aliases = const [];
+  Visibility? _directoryVisibility;
 
   @override
   void initState() {
@@ -33,6 +35,120 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
           if (mounted) setState(() {});
         })
         .catchError((_) {});
+    _loadRoomMeta();
+  }
+
+  Future<void> _loadRoomMeta() async {
+    try {
+      final results = await Future.wait([
+        _client.getLocalAliases(room.id).catchError((_) => <String>[]),
+        _client.getRoomVisibilityOnDirectory(room.id).catchError((_) => null),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _aliases = results[0] as List<String>;
+        _directoryVisibility = results[1] as Visibility?;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _addAlias() async {
+    final domain = _client.userID?.domain ?? '';
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.addAlias),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          autocorrect: false,
+          decoration: InputDecoration(
+            prefixText: '#',
+            suffixText: domain.isEmpty ? null : ':$domain',
+            hintText: context.l10n.aliasHint,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.l10n.addAlias),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (raw == null || raw.isEmpty) return;
+    final alias = raw.startsWith('#')
+        ? raw
+        : '#$raw${domain.isEmpty ? '' : ':$domain'}';
+    setState(() => _busy = true);
+    try {
+      await _client.setRoomAlias(alias, room.id);
+      await _loadRoomMeta();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.aliasAdded)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteAlias(String alias) async {
+    setState(() => _busy = true);
+    try {
+      await _client.deleteRoomAlias(alias);
+      if (room.canonicalAlias.toString() == alias &&
+          room.canChangeStateEvent(EventTypes.RoomCanonicalAlias)) {
+        await _client.setRoomStateWithKey(
+          room.id,
+          EventTypes.RoomCanonicalAlias,
+          '',
+          {'alias': ''},
+        );
+      }
+      await _loadRoomMeta();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.aliasRemoved)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setCanonicalAlias(String alias) async {
+    await _save(() async {
+      final alt = _aliases.where((a) => a != alias).toList();
+      await _client.setRoomStateWithKey(
+        room.id,
+        EventTypes.RoomCanonicalAlias,
+        '',
+        {'alias': alias, if (alt.isNotEmpty) 'alt_aliases': alt},
+      );
+      await _client.oneShotSync();
+    });
+  }
+
+  Future<void> _setDirectoryVisibility(bool published) async {
+    final next = published ? Visibility.public : Visibility.private;
+    await _save(() async {
+      await _client.setRoomVisibilityOnDirectory(room.id, visibility: next);
+      if (mounted) setState(() => _directoryVisibility = next);
+    });
   }
 
   Future<void> _save(Future<void> Function() action) async {
@@ -927,6 +1043,105 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                         ),
                         label: Text(context.l10n.enableEncryption),
                       ),
+                    ],
+                    if (room.canChangeStateEvent(
+                          EventTypes.RoomCanonicalAlias,
+                        ) ||
+                        _aliases.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: palette.line),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Text(
+                            context.l10n.roomAliases,
+                            style: textTheme.labelSmall,
+                          ),
+                          const Spacer(),
+                          if (room.canChangeStateEvent(
+                            EventTypes.RoomCanonicalAlias,
+                          ))
+                            TextButton.icon(
+                              onPressed: _busy ? null : _addAlias,
+                              icon: const Icon(Icons.add, size: 15),
+                              label: Text(context.l10n.addAlias),
+                            ),
+                        ],
+                      ),
+                      for (final alias in _aliases)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  alias,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: palette.text,
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                              ),
+                              if (room.canonicalAlias.toString() == alias)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.selected,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    context.l10n.primaryAlias,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: palette.accent,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                )
+                              else if (room.canChangeStateEvent(
+                                EventTypes.RoomCanonicalAlias,
+                              ))
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _setCanonicalAlias(alias),
+                                  child: Text(context.l10n.setCanonicalAlias),
+                                ),
+                              if (room.canChangeStateEvent(
+                                EventTypes.RoomCanonicalAlias,
+                              ))
+                                IconButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _deleteAlias(alias),
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 17,
+                                    color: palette.danger,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (room.canChangeStateEvent(
+                        EventTypes.RoomCanonicalAlias,
+                      ))
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            context.l10n.publishToDirectory,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: palette.text,
+                            ),
+                          ),
+                          value: _directoryVisibility == Visibility.public,
+                          onChanged: _busy ? null : _setDirectoryVisibility,
+                        ),
                     ],
                   ],
                 ),

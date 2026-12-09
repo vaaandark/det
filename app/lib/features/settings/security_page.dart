@@ -6,6 +6,7 @@ import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/format.dart';
@@ -619,6 +620,51 @@ class _SecurityPageState extends State<SecurityPage> {
             ..._devices(context, textTheme),
           ],
           const SizedBox(height: 24),
+          if (AppSettingsScope.maybeOf(context) case final settings?) ...[
+            Text(context.l10n.privacySettings, style: textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: context.det.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: context.det.line),
+              ),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    title: Text(context.l10n.sendTypingIndicators),
+                    subtitle: Text(
+                      context.l10n.sendTypingIndicatorsHint,
+                      style: textTheme.labelSmall,
+                    ),
+                    value: settings.sendTypingIndicators,
+                    onChanged: settings.setSendTypingIndicators,
+                  ),
+                  Divider(height: 1, color: context.det.line),
+                  SwitchListTile(
+                    title: Text(context.l10n.sendPublicReceipts),
+                    subtitle: Text(
+                      context.l10n.sendPublicReceiptsHint,
+                      style: textTheme.labelSmall,
+                    ),
+                    value: settings.sendPublicReceipts,
+                    onChanged: settings.setSendPublicReceipts,
+                  ),
+                  Divider(height: 1, color: context.det.line),
+                  SwitchListTile(
+                    title: Text(context.l10n.hideMembershipEvents),
+                    subtitle: Text(
+                      context.l10n.hideMembershipEventsHint,
+                      style: textTheme.labelSmall,
+                    ),
+                    value: settings.hideMembershipEvents,
+                    onChanged: settings.setHideMembershipEvents,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
           Container(
             decoration: BoxDecoration(
               color: context.det.surface,

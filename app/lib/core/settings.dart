@@ -7,18 +7,24 @@ import '../ui/theme.dart';
 enum ChatLayout { bubble, stream }
 
 /// User preferences that affect the whole app: palette, brightness, chat
-/// layout, and locale.
+/// layout, privacy controls, and locale.
 class AppSettings extends ChangeNotifier {
   AppSettings({
     required this.themeId,
     required this.themeMode,
     required this.locale,
     this.chatLayout = ChatLayout.bubble,
+    this.sendTypingIndicators = true,
+    this.sendPublicReceipts = true,
+    this.hideMembershipEvents = false,
   });
 
   DetThemeId themeId;
   ThemeMode themeMode;
   ChatLayout chatLayout;
+  bool sendTypingIndicators;
+  bool sendPublicReceipts;
+  bool hideMembershipEvents;
 
   /// `null` means "follow the system locale".
   Locale? locale;
@@ -27,11 +33,17 @@ class AppSettings extends ChangeNotifier {
   static const String _modeKey = 'appearance.mode';
   static const String _localeKey = 'appearance.locale';
   static const String _layoutKey = 'appearance.chatLayout';
+  static const String _typingKey = 'privacy.typing';
+  static const String _publicReceiptsKey = 'privacy.publicReceipts';
+  static const String _hideMembershipKey = 'privacy.hideMembership';
 
   static Future<AppSettings> load() async {
     var themeId = DetThemeId.lime;
     var themeMode = ThemeMode.system;
     var chatLayout = ChatLayout.bubble;
+    var sendTyping = true;
+    var sendPublicReceipts = true;
+    var hideMembership = false;
     Locale? locale;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -48,6 +60,9 @@ class AppSettings extends ChangeNotifier {
         'stream' => ChatLayout.stream,
         _ => ChatLayout.bubble,
       };
+      sendTyping = prefs.getBool(_typingKey) ?? true;
+      sendPublicReceipts = prefs.getBool(_publicReceiptsKey) ?? true;
+      hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
       locale = switch (prefs.getString(_localeKey)) {
         'zh' => const Locale('zh'),
         'en' => const Locale('en'),
@@ -61,6 +76,9 @@ class AppSettings extends ChangeNotifier {
       themeMode: themeMode,
       locale: locale,
       chatLayout: chatLayout,
+      sendTypingIndicators: sendTyping,
+      sendPublicReceipts: sendPublicReceipts,
+      hideMembershipEvents: hideMembership,
     );
   }
 
@@ -85,6 +103,27 @@ class AppSettings extends ChangeNotifier {
     await _write(_layoutKey, value.name);
   }
 
+  Future<void> setSendTypingIndicators(bool value) async {
+    if (sendTypingIndicators == value) return;
+    sendTypingIndicators = value;
+    notifyListeners();
+    await _writeBool(_typingKey, value);
+  }
+
+  Future<void> setSendPublicReceipts(bool value) async {
+    if (sendPublicReceipts == value) return;
+    sendPublicReceipts = value;
+    notifyListeners();
+    await _writeBool(_publicReceiptsKey, value);
+  }
+
+  Future<void> setHideMembershipEvents(bool value) async {
+    if (hideMembershipEvents == value) return;
+    hideMembershipEvents = value;
+    notifyListeners();
+    await _writeBool(_hideMembershipKey, value);
+  }
+
   Future<void> setLocale(Locale? value) async {
     if (locale?.languageCode == value?.languageCode) return;
     locale = value;
@@ -96,6 +135,15 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(key, value);
+    } catch (_) {
+      // In-memory value still applies.
+    }
+  }
+
+  Future<void> _writeBool(String key, bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(key, value);
     } catch (_) {
       // In-memory value still applies.
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
@@ -26,6 +27,7 @@ import 'emoji_picker.dart';
 import 'image_packs.dart';
 import 'location_card.dart';
 import 'media_players.dart';
+import 'members_drawer.dart';
 import 'poll_card.dart';
 import 'reaction_picker.dart';
 import 'slash_commands.dart';
@@ -54,6 +56,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _loadingHistory = false;
   bool _sending = false;
   bool _showScrollDown = false;
+  bool _showMembersDrawer = false;
   bool _markingRead = false;
   Event? _replyTo;
   Event? _editing;
@@ -314,10 +317,18 @@ class _ChatPageState extends State<ChatPage> {
 
     _markingRead = true;
     final targetId = latest.eventId;
+    final sendPublic = mounted
+        ? (AppSettingsScope.maybeOf(context)?.sendPublicReceipts ?? true)
+        : true;
     try {
       // Pass mRead as well as mFullyRead so the homeserver clears
       // unread_notifications.notification_count (m.fully_read alone does not).
-      await widget.room.setReadMarker(targetId, mRead: targetId, public: true);
+      // When sendPublic is false, matrix SDK still sends m.read.private!
+      await widget.room.setReadMarker(
+        targetId,
+        mRead: targetId,
+        public: sendPublic,
+      );
       if (widget.room.markedUnread) {
         await widget.room.markUnread(false);
       }
@@ -357,7 +368,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onInputChanged(String text) {
-    if (text.trim().isEmpty) {
+    final allowTyping =
+        AppSettingsScope.maybeOf(context)?.sendTypingIndicators ?? true;
+    if (!allowTyping || text.trim().isEmpty) {
       _stopTyping();
       return;
     }
@@ -901,7 +914,10 @@ class _ChatPageState extends State<ChatPage> {
     final room = widget.room;
     final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
-    final layout = AppSettingsScope.chatLayoutOf(context);
+    final settings = AppSettingsScope.maybeOf(context);
+    final layout = settings?.chatLayout ?? ChatLayout.bubble;
+    final hideMembership = settings?.hideMembershipEvents ?? false;
+    final canInlineMembers = MediaQuery.sizeOf(context).width >= 1100;
     final needsKeys =
         room.encrypted &&
         (_timeline?.events.any((event) => event.isUnableToDecrypt) ?? false);
@@ -936,6 +952,36 @@ class _ChatPageState extends State<ChatPage> {
             tooltip: context.l10n.search,
             icon: const Icon(Icons.search, size: 20),
             color: palette.textDim,
+          ),
+          IconButton(
+            onPressed: () {
+              if (canInlineMembers) {
+                setState(() => _showMembersDrawer = !_showMembersDrawer);
+              } else {
+                showModalBottomSheet<void>(
+                  context: context,
+                  backgroundColor: palette.sidebar,
+                  isScrollControlled: true,
+                  builder: (sheet) => SizedBox(
+                    height: MediaQuery.sizeOf(sheet).height * 0.72,
+                    child: MembersDrawer(
+                      room: room,
+                      onClose: () => Navigator.pop(sheet),
+                    ),
+                  ),
+                );
+              }
+            },
+            tooltip: context.l10n.membersDrawer,
+            icon: Icon(
+              canInlineMembers && _showMembersDrawer
+                  ? Icons.people
+                  : Icons.people_outline,
+              size: 20,
+            ),
+            color: canInlineMembers && _showMembersDrawer
+                ? palette.accent
+                : palette.textDim,
           ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
@@ -997,206 +1043,232 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
-      body: Column(
+      body: Row(
         children: [
-          if (room
-                  .getState(EventTypes.RoomTombstone)
-                  ?.content['replacement_room']
-              case final String replacement)
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                border: Border(bottom: BorderSide(color: palette.line)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.upgrade, size: 16, color: palette.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.l10n.roomUpgraded,
-                      style: textTheme.bodySmall,
+          Expanded(
+            child: Column(
+              children: [
+                if (room
+                        .getState(EventTypes.RoomTombstone)
+                        ?.content['replacement_room']
+                    case final String replacement)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      border: Border(bottom: BorderSide(color: palette.line)),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        DetNotifications.onOpenRoom?.call(replacement),
-                    child: Text(context.l10n.roomUpgradeOpen),
-                  ),
-                ],
-              ),
-            ),
-          if (room.pinnedEventIds.isNotEmpty)
-            InkWell(
-              onTap: _showPinnedMessagesSheet,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  border: Border(bottom: BorderSide(color: palette.line)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.push_pin_outlined,
-                      size: 15,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.l10n.pinnedCount(room.pinnedEventIds.length),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: palette.text,
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, size: 17, color: palette.textDim),
-                  ],
-                ),
-              ),
-            ),
-          if (needsKeys)
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-              decoration: BoxDecoration(
-                color: palette.danger.withValues(alpha: 0.08),
-                border: Border(
-                  bottom: BorderSide(
-                    color: palette.danger.withValues(alpha: 0.25),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_outline, size: 18, color: palette.danger),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: [
-                        Text(
-                          context.l10n.encryptedNoKeysTitle,
-                          style: textTheme.labelLarge,
+                        Icon(Icons.upgrade, size: 16, color: palette.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.l10n.roomUpgraded,
+                            style: textTheme.bodySmall,
+                          ),
                         ),
-                        Text(
-                          context.l10n.encryptedNoKeysBody,
-                          style: textTheme.labelSmall,
+                        TextButton(
+                          onPressed: () =>
+                              DetNotifications.onOpenRoom?.call(replacement),
+                          child: Text(context.l10n.roomUpgradeOpen),
                         ),
                       ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => SecurityPage(client: _client),
+                if (room.pinnedEventIds.isNotEmpty)
+                  InkWell(
+                    onTap: _showPinnedMessagesSheet,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        border: Border(bottom: BorderSide(color: palette.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.push_pin_outlined,
+                            size: 15,
+                            color: palette.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              context.l10n.pinnedCount(
+                                room.pinnedEventIds.length,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: palette.text,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 17,
+                            color: palette.textDim,
+                          ),
+                        ],
                       ),
                     ),
-                    child: Text(context.l10n.openSecurity),
                   ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: Stack(
-              children: [
-                _buildTimeline(layout),
-                if (_showScrollDown)
-                  Positioned(
-                    right: 16,
-                    bottom: 12,
-                    child: Tooltip(
-                      message: context.l10n.scrollToBottom,
-                      child: Material(
-                        color: palette.surface,
-                        elevation: 4,
-                        shape: CircleBorder(
-                          side: BorderSide(color: palette.line),
+                if (needsKeys)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                    decoration: BoxDecoration(
+                      color: palette.danger.withValues(alpha: 0.08),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: palette.danger.withValues(alpha: 0.25),
                         ),
-                        child: InkWell(
-                          onTap: _scrollToBottom,
-                          customBorder: const CircleBorder(),
-                          child: SizedBox(
-                            width: 38,
-                            height: 38,
-                            child: Icon(
-                              Icons.arrow_downward,
-                              size: 18,
-                              color: palette.text,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_outline,
+                          size: 18,
+                          color: palette.danger,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.l10n.encryptedNoKeysTitle,
+                                style: textTheme.labelLarge,
+                              ),
+                              Text(
+                                context.l10n.encryptedNoKeysBody,
+                                style: textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SecurityPage(client: _client),
+                            ),
+                          ),
+                          child: Text(context.l10n.openSecurity),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      _buildTimeline(layout, hideMembership: hideMembership),
+                      if (_showScrollDown)
+                        Positioned(
+                          right: 16,
+                          bottom: 12,
+                          child: Tooltip(
+                            message: context.l10n.scrollToBottom,
+                            child: Material(
+                              color: palette.surface,
+                              elevation: 4,
+                              shape: CircleBorder(
+                                side: BorderSide(color: palette.line),
+                              ),
+                              child: InkWell(
+                                onTap: _scrollToBottom,
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: 38,
+                                  height: 38,
+                                  child: Icon(
+                                    Icons.arrow_downward,
+                                    size: 18,
+                                    color: palette.text,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
+                ),
+                Builder(
+                  builder: (context) {
+                    final trigger = _autocompleteDismissed
+                        ? null
+                        : _autocompleteTrigger;
+                    final suggestions = trigger == null
+                        ? const <AutocompleteItem>[]
+                        : buildAutocompleteItems(
+                            trigger: trigger,
+                            room: room,
+                            packs: _packs,
+                            catalog: _emojiCatalog,
+                            palette: palette,
+                          );
+                    final clampedIndex = suggestions.isEmpty
+                        ? 0
+                        : _autocompleteIndex.clamp(0, suggestions.length - 1);
+                    return _Composer(
+                      controller: _input,
+                      focusNode: _focus,
+                      enabled: !_sending,
+                      onSend: _send,
+                      onEmoji: _openEmojiPicker,
+                      onMore: _showComposeMenu,
+                      onPaste: () => _pasteFromClipboard(fallbackToText: true),
+                      emojiBoard: _emojiBoard,
+                      banner: _composerBanner(context),
+                      pendingAttachments: _pendingAttachments,
+                      onRemoveAttachment: (index) {
+                        setState(() => _pendingAttachments.removeAt(index));
+                      },
+                      onClearAttachments: () {
+                        setState(() => _pendingAttachments.clear());
+                      },
+                      autocompleteItems: suggestions,
+                      autocompleteIndex: clampedIndex,
+                      onAutocompleteMove: (delta) {
+                        if (suggestions.isEmpty) return;
+                        setState(() {
+                          _autocompleteIndex =
+                              (clampedIndex + delta) % suggestions.length;
+                          if (_autocompleteIndex < 0) {
+                            _autocompleteIndex += suggestions.length;
+                          }
+                        });
+                      },
+                      onAutocompleteSelect: _applyAutocompleteItem,
+                      onAutocompleteHover: (index) {
+                        setState(() => _autocompleteIndex = index);
+                      },
+                      onAutocompleteDismiss: () {
+                        setState(() => _autocompleteDismissed = true);
+                      },
+                      onCancelBanner: (_replyTo != null || _editing != null)
+                          ? _cancelReply
+                          : null,
+                      onEditLast: _editLatestOwnMessage,
+                      typing: _typingText(context),
+                      onChanged: _onInputChanged,
+                    );
+                  },
+                ),
               ],
             ),
           ),
-          Builder(
-            builder: (context) {
-              final trigger = _autocompleteDismissed
-                  ? null
-                  : _autocompleteTrigger;
-              final suggestions = trigger == null
-                  ? const <AutocompleteItem>[]
-                  : buildAutocompleteItems(
-                      trigger: trigger,
-                      room: room,
-                      packs: _packs,
-                      catalog: _emojiCatalog,
-                      palette: palette,
-                    );
-              final clampedIndex = suggestions.isEmpty
-                  ? 0
-                  : _autocompleteIndex.clamp(0, suggestions.length - 1);
-              return _Composer(
-                controller: _input,
-                focusNode: _focus,
-                enabled: !_sending,
-                onSend: _send,
-                onEmoji: _openEmojiPicker,
-                onMore: _showComposeMenu,
-                onPaste: () => _pasteFromClipboard(fallbackToText: true),
-                emojiBoard: _emojiBoard,
-                banner: _composerBanner(context),
-                pendingAttachments: _pendingAttachments,
-                onRemoveAttachment: (index) {
-                  setState(() => _pendingAttachments.removeAt(index));
-                },
-                onClearAttachments: () {
-                  setState(() => _pendingAttachments.clear());
-                },
-                autocompleteItems: suggestions,
-                autocompleteIndex: clampedIndex,
-                onAutocompleteMove: (delta) {
-                  if (suggestions.isEmpty) return;
-                  setState(() {
-                    _autocompleteIndex =
-                        (clampedIndex + delta) % suggestions.length;
-                    if (_autocompleteIndex < 0) {
-                      _autocompleteIndex += suggestions.length;
-                    }
-                  });
-                },
-                onAutocompleteSelect: _applyAutocompleteItem,
-                onAutocompleteHover: (index) {
-                  setState(() => _autocompleteIndex = index);
-                },
-                onAutocompleteDismiss: () {
-                  setState(() => _autocompleteDismissed = true);
-                },
-                onCancelBanner: (_replyTo != null || _editing != null)
-                    ? _cancelReply
-                    : null,
-                onEditLast: _editLatestOwnMessage,
-                typing: _typingText(context),
-                onChanged: _onInputChanged,
-              );
-            },
-          ),
+          if (canInlineMembers && _showMembersDrawer) ...[
+            VerticalDivider(width: 1, color: palette.line),
+            SizedBox(
+              width: 248,
+              child: MembersDrawer(
+                room: room,
+                onClose: () => setState(() => _showMembersDrawer = false),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1216,7 +1288,7 @@ class _ChatPageState extends State<ChatPage> {
         event.relationshipType == RelationshipTypes.thread;
   }
 
-  Widget _buildTimeline(ChatLayout layout) {
+  Widget _buildTimeline(ChatLayout layout, {required bool hideMembership}) {
     if (_error != null) {
       return _CenteredMessage(
         title: context.l10n.loadMessagesFailed,
@@ -1243,7 +1315,9 @@ class _ChatPageState extends State<ChatPage> {
     final visibleEvents = timeline.events
         .where(
           (event) =>
-              !_isHiddenEvent(event) && !ignored.contains(event.senderId),
+              !_isHiddenEvent(event) &&
+              !ignored.contains(event.senderId) &&
+              (!hideMembership || event.type != EventTypes.RoomMember),
         )
         .toList();
     if (visibleEvents.isEmpty) {
@@ -2059,6 +2133,32 @@ class _EventRowState extends State<_EventRow> {
                   widget.onTogglePin(event);
                 },
               ),
+            ListTile(
+              leading: Icon(Icons.link, color: sheet.det.accent),
+              title: Text(sheet.l10n.copyPermalink),
+              onTap: () async {
+                Navigator.pop(sheet);
+                final target = room.canonicalAlias.isValid
+                    ? room.canonicalAlias.toString()
+                    : room.id;
+                final link =
+                    'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
+                await Clipboard.setData(ClipboardData(text: link));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+                }
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.code, color: sheet.det.accent),
+              title: Text(sheet.l10n.viewSource),
+              onTap: () {
+                Navigator.pop(sheet);
+                _showEventSource(context);
+              },
+            ),
             if (canDelete)
               ListTile(
                 leading: Icon(Icons.delete_outline, color: sheet.det.danger),
@@ -2074,6 +2174,50 @@ class _EventRowState extends State<_EventRow> {
             const SizedBox(height: 8),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showEventSource(BuildContext context) {
+    final pretty = const JsonEncoder.withIndent('  ').convert(event.toJson());
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.l10n.eventSource),
+        content: SizedBox(
+          width: 520,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                pretty,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: pretty));
+              if (dialogContext.mounted) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  SnackBar(content: Text(dialogContext.l10n.copied)),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: Text(dialogContext.l10n.copy),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.l10n.close),
+          ),
+        ],
       ),
     );
   }

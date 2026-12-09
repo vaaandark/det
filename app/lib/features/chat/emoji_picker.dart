@@ -129,8 +129,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
       final mime = picked.mimeType ?? 'image/png';
       if (!mime.startsWith('image/')) throw Exception(imagesOnlyMessage);
       if (!mounted) return;
-      final shortcode = await _askShortcode(bytes, picked.name, importTitle);
-      if (shortcode == null || !mounted) return;
+      final choice = await _askShortcode(bytes, picked.name, importTitle);
+      if (choice == null || !mounted) return;
 
       setState(() => _adding = true);
       ui.Image? decoded;
@@ -143,10 +143,11 @@ class _EmojiBoardState extends State<EmojiBoard> {
       }
       await ImagePacks.addImage(
         client: widget.room.client,
+        room: choice.toRoom ? widget.room : null,
         bytes: bytes,
         filename: picked.name,
         mimeType: mime,
-        shortcode: shortcode,
+        shortcode: choice.shortcode,
         width: decoded?.width,
         height: decoded?.height,
       );
@@ -176,29 +177,119 @@ class _EmojiBoardState extends State<EmojiBoard> {
     }
   }
 
-  Future<String?> _askShortcode(
+  Future<({String shortcode, bool toRoom})?> _askShortcode(
     Uint8List bytes,
     String filename,
     String title,
   ) async {
     final suggested = ImagePacks.sanitizeShortcode(filename);
     final controller = TextEditingController(text: suggested);
-    final value = await showDialog<String>(
+    final canRoomPack = widget.room.canChangeStateEvent(kRoomEmotesType);
+    var toRoom = false;
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(bytes, height: 120, fit: BoxFit.contain),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(bytes, height: 120, fit: BoxFit.contain),
+                ),
               ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: dialogContext.l10n.emojiNameLabel,
+                  hintText: dialogContext.l10n.emojiNameHint,
+                ),
+              ),
+              if (canRoomPack) ...[
+                const SizedBox(height: 12),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: Text(dialogContext.l10n.packTargetPersonal),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: Text(dialogContext.l10n.packTargetRoom),
+                    ),
+                  ],
+                  selected: {toRoom},
+                  onSelectionChanged: (v) =>
+                      setDialogState(() => toRoom = v.first),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(dialogContext.l10n.cancel),
             ),
-            const SizedBox(height: 14),
-            TextField(
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(dialogContext.l10n.importAction),
+            ),
+          ],
+        ),
+      ),
+    );
+    final value = controller.text.trim();
+    disposeControllerLater(controller);
+    if (confirmed != true || value.isEmpty) return null;
+    return (shortcode: value, toRoom: toRoom);
+  }
+
+  Future<void> _manageImage(EmoteImage item) async {
+    final canEdit =
+        item.fromUserPack || widget.room.canChangeStateEvent(kRoomEmotesType);
+    if (!canEdit) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
+              title: Text(sheet.l10n.renameEmoji),
+              subtitle: Text(':${item.shortcode}:'),
+              onTap: () => Navigator.pop(sheet, 'rename'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: sheet.det.danger),
+              title: Text(
+                sheet.l10n.deleteEmoji,
+                style: TextStyle(color: sheet.det.danger),
+              ),
+              onTap: () => Navigator.pop(sheet, 'delete'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    try {
+      if (action == 'rename') {
+        final controller = TextEditingController(text: item.shortcode);
+        final next = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(dialogContext.l10n.renameEmoji),
+            content: TextField(
               controller: controller,
               autofocus: true,
               decoration: InputDecoration(
@@ -206,24 +297,58 @@ class _EmojiBoardState extends State<EmojiBoard> {
                 hintText: dialogContext.l10n.emojiNameHint,
               ),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(dialogContext.l10n.cancel),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, controller.text.trim()),
+                child: Text(dialogContext.l10n.save),
+              ),
+            ],
+          ),
+        );
+        disposeControllerLater(controller);
+        if (next == null || next.isEmpty || !mounted) return;
+        await ImagePacks.renameImage(
+          client: widget.room.client,
+          room: item.fromUserPack ? null : widget.room,
+          image: item,
+          newShortcode: next,
+        );
+      } else if (action == 'delete') {
+        await ImagePacks.removeImage(
+          client: widget.room.client,
+          room: item.fromUserPack ? null : widget.room,
+          image: item,
+        );
+      }
+      try {
+        await widget.room.client.oneShotSync(
+          timeout: const Duration(seconds: 10),
+        );
+      } catch (_) {}
+      final packs = await ImagePacks.load(widget.room.client, widget.room);
+      if (!mounted) return;
+      setState(() => _packs = packs);
+      widget.onPacksChanged(packs);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            action == 'delete'
+                ? context.l10n.emojiRemoved
+                : context.l10n.emojiRenamed,
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(dialogContext.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: Text(dialogContext.l10n.importAction),
-          ),
-        ],
-      ),
-    );
-    disposeControllerLater(controller);
-    if (value == null || value.trim().isEmpty) return null;
-    return value.trim();
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
   }
 
   @override
@@ -481,6 +606,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
         final item = items[index];
         return InkWell(
           borderRadius: BorderRadius.circular(12),
+          onLongPress: () => _manageImage(item),
+          onSecondaryTap: () => _manageImage(item),
           onTap: () {
             if (_tab == _Tab.sticker) {
               widget.onDismiss();

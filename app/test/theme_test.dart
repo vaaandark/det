@@ -43,5 +43,13 @@ void main() {
     await settings.setChatLayout(ChatLayout.stream);
     expect(settings.chatLayout, ChatLayout.stream);
     expect(notified, 1);
+
+    await settings.setSendTypingIndicators(false);
+    await settings.setSendPublicReceipts(false);
+    await settings.setHideMembershipEvents(true);
+    expect(settings.sendTypingIndicators, isFalse);
+    expect(settings.sendPublicReceipts, isFalse);
+    expect(settings.hideMembershipEvents, isTrue);
+    expect(notified, 4);
   });
 }

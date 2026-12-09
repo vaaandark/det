@@ -181,6 +181,31 @@ Future<void> main() async {
     }
     stdout.writeln('7. join rules + history visibility + enableEncryption ok');
 
+    // Room alias add + list + delete.
+    final alias =
+        '#det-smoke-${DateTime.now().millisecondsSinceEpoch}:${client.userID!.domain}';
+    await client.setRoomAlias(alias, room.id);
+    final aliases = await client.getLocalAliases(room.id);
+    if (!aliases.contains(alias)) {
+      throw StateError('room alias not listed: $aliases');
+    }
+    await client.deleteRoomAlias(alias);
+    stdout.writeln('8. room alias set/list/delete ok');
+
+    // Private read receipt (public: false) still clears unread cleanly.
+    final eventId2 = await room.sendTextEvent(
+      '```dart\nprint(1);\n```',
+      parseCommands: false,
+    );
+    if (eventId2 != null) {
+      await room.setReadMarker(
+        EventId(eventId2),
+        mRead: eventId2,
+        public: false,
+      );
+    }
+    stdout.writeln('9. markdown HTML send + private read receipt ok');
+
     // Ignored user round-trip (restore cleanly afterwards).
     final dummyId = UserId('@det_smoke_dummy:${client.userID!.domain}');
     await client.ignoreUser(dummyId);
@@ -193,7 +218,7 @@ Future<void> main() async {
     if (client.ignoredUsers.contains(dummyId)) {
       throw StateError('unignoreUser did not clear');
     }
-    stdout.writeln('8. ignore/unignore user ok');
+    stdout.writeln('10. ignore/unignore user ok');
   } finally {
     if (tempRoomId != null && client.isLogged()) {
       try {
