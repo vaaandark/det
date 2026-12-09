@@ -616,5 +616,7 @@
   "packTargetPersonal": "Personal pack",
   "packTargetRoom": "Room pack",
   "emojiRemoved": "Removed from pack",
-  "emojiRenamed": "Shortcode updated"
+  "emojiRenamed": "Shortcode updated",
+  "sendPhotos": "Photos",
+  "sendFile": "File"
 }

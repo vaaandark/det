@@ -452,5 +452,7 @@
   "packTargetPersonal": "个人表情包",
   "packTargetRoom": "当前房间表情包",
   "emojiRemoved": "已从表情包移除",
-  "emojiRenamed": "短码已更新"
+  "emojiRenamed": "短码已更新",
+  "sendPhotos": "图片",
+  "sendFile": "文件"
 }

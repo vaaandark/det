@@ -1,24 +1,68 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import 'attachments.dart';
 import 'clipboard_paste.dart';
 
-/// Uploads a single [PastedAttachment] to [room] as an image or file event.
-Future<void> sendPastedAttachment(Room room, PastedAttachment item) async {
-  final file = item.isImage
-      ? await MatrixImageFile.create(
-          bytes: item.bytes,
-          name: item.name,
-          mimeType: item.mimeType,
-        )
-      : MatrixFile.fromMimeType(
-          bytes: item.bytes,
-          name: item.name,
-          mimeType: item.mimeType,
-        );
-  await room.sendFileEvent(file);
+/// Uploads an image or generic file to [room] **without re-encoding or
+/// downscaling** the original bytes, while decoding exact `width` and `height`
+/// metadata for images and priming the in-memory preview cache so the sent
+/// image renders immediately at 0ms.
+Future<void> sendOriginalAttachment(
+  Room room, {
+  required Uint8List bytes,
+  required String name,
+  String? mimeType,
+}) async {
+  final mime = (mimeType != null && mimeType.isNotEmpty)
+      ? mimeType
+      : inferMimeType(name);
+  final MatrixFile file;
+  if (mime.startsWith('image/')) {
+    int? width;
+    int? height;
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      width = frame.image.width;
+      height = frame.image.height;
+      frame.image.dispose();
+      codec.dispose();
+    } catch (_) {
+      // Proceed with original bytes even if dimension decoding fails.
+    }
+    file = MatrixImageFile(
+      bytes: bytes,
+      name: name,
+      mimeType: mime,
+      width: width,
+      height: height,
+    );
+  } else {
+    file = MatrixFile.fromMimeType(bytes: bytes, name: name, mimeType: mime);
+  }
+
+  final txid = room.client.generateUniqueTransactionId();
+  primeAttachmentCache(txid, file);
+  final eventId = await room.sendFileEvent(file, txid: txid);
+  if (eventId != null) {
+    primeAttachmentCache(eventId, file);
+  }
+}
+
+/// Uploads a single [PastedAttachment] to [room] at full original quality.
+Future<void> sendPastedAttachment(Room room, PastedAttachment item) {
+  return sendOriginalAttachment(
+    room,
+    bytes: item.bytes,
+    name: item.name,
+    mimeType: item.mimeType,
+  );
 }
 
 /// Horizontal preview strip shown above the composer when images or files

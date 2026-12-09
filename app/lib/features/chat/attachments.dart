@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -7,21 +9,78 @@ import '../../l10n/l10n.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
 
-/// Thumbnails are shared across rebuilds so scrolling does not re-download.
-final Map<String, Future<MatrixFile>> _thumbnails = {};
+/// Full-resolution attachments cached in memory across rebuilds so scrolling
+/// does not re-download, and newly sent images render instantaneously without
+/// waiting for the server round-trip.
 final Map<String, Future<MatrixFile>> _originals = {};
 
-Future<MatrixFile> _load(Event event, {required bool thumbnail}) {
-  final cache = thumbnail ? _thumbnails : _originals;
-  return cache.putIfAbsent(
-    event.eventId,
-    () => event.downloadAndDecryptAttachment(getThumbnail: thumbnail),
-  );
+/// Synchronously available copies of already-loaded or locally sent files so
+/// `FutureBuilder` renders on frame 1 with zero loading-spinner flicker.
+final Map<String, MatrixFile> _resolved = {};
+
+/// Primes the in-memory cache with locally sent bytes (keyed by `txid` and
+/// later by the server `eventId`) so sent images appear immediately at full
+/// quality with zero broken-image flicker.
+void primeAttachmentCache(String key, MatrixFile file) {
+  if (key.isEmpty) return;
+  _resolved[key] = file;
+  _originals[key] = Future<MatrixFile>.value(file);
+}
+
+MatrixFile? _peekOriginal(Event event) {
+  final txid = event.unsigned?['transaction_id'] as String?;
+  if (txid != null) {
+    final byTx = _resolved[txid];
+    if (byTx != null) {
+      _resolved.putIfAbsent(event.eventId, () => byTx);
+      return byTx;
+    }
+  }
+  return _resolved[event.eventId];
+}
+
+Future<MatrixFile> _loadOriginal(Event event) {
+  final txid = event.unsigned?['transaction_id'] as String?;
+  if (txid != null && _originals.containsKey(txid)) {
+    final existing = _originals[txid]!;
+    _originals.putIfAbsent(event.eventId, () => existing);
+    final resolved = _resolved[txid];
+    if (resolved != null) {
+      _resolved.putIfAbsent(event.eventId, () => resolved);
+    }
+    return existing;
+  }
+
+  final cached = _originals[event.eventId];
+  if (cached != null) return cached;
+
+  final future = event.downloadAndDecryptAttachment(getThumbnail: false).then((
+    file,
+  ) {
+    _resolved[event.eventId] = file;
+    if (txid != null) _resolved[txid] = file;
+    return file;
+  });
+  _originals[event.eventId] = future;
+  // Never leave a failed future stuck in cache (for example if an upload was
+  // still in flight or the network blipped).
+  future.catchError((Object error, StackTrace stack) {
+    if (identical(_originals[event.eventId], future)) {
+      _originals.remove(event.eventId);
+    }
+    return Future<MatrixFile>.error(error, stack);
+  });
+  return future;
 }
 
 void _forget(Event event) {
-  _thumbnails.remove(event.eventId);
   _originals.remove(event.eventId);
+  _resolved.remove(event.eventId);
+  final txid = event.unsigned?['transaction_id'] as String?;
+  if (txid != null) {
+    _originals.remove(txid);
+    _resolved.remove(txid);
+  }
 }
 
 class AttachmentImage extends StatefulWidget {
@@ -29,7 +88,7 @@ class AttachmentImage extends StatefulWidget {
     super.key,
     required this.event,
     this.maxWidth = 320,
-    this.maxHeight = 300,
+    this.maxHeight = 360,
   });
 
   final Event event;
@@ -41,9 +100,28 @@ class AttachmentImage extends StatefulWidget {
 }
 
 class _AttachmentImageState extends State<AttachmentImage> {
+  Future<MatrixFile>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _loadOriginal(widget.event);
+  }
+
+  @override
+  void didUpdateWidget(covariant AttachmentImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.event.eventId != widget.event.eventId ||
+        oldWidget.event.status != widget.event.status) {
+      _future = _loadOriginal(widget.event);
+    }
+  }
+
   void _retry() {
     _forget(widget.event);
-    setState(() {});
+    setState(() {
+      _future = _loadOriginal(widget.event);
+    });
   }
 
   @override
@@ -51,56 +129,126 @@ class _AttachmentImageState extends State<AttachmentImage> {
     final info = widget.event.infoMap;
     final width = (info['w'] as num?)?.toDouble();
     final height = (info['h'] as num?)?.toDouble();
-    final ratio = width != null && height != null && height > 0
-        ? width / height
-        : 4 / 3;
-    final boxWidth = widget.maxWidth;
-    final boxHeight = (boxWidth / ratio)
-        .clamp(120.0, widget.maxHeight)
-        .toDouble();
+    final hasDimensions =
+        width != null && height != null && width > 0 && height > 0;
+    final sending = widget.event.status == EventStatus.sending;
+    final initial = _peekOriginal(widget.event);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: boxWidth,
-        height: boxHeight,
-        child: FutureBuilder<MatrixFile>(
-          future: _load(widget.event, thumbnail: true),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _AttachmentError(onRetry: _retry);
-            }
-            final file = snapshot.data;
-            if (file == null) {
-              return ColoredBox(
-                color: context.det.surfaceHigh,
-                child: Center(
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
-            }
-            return GestureDetector(
-              onTap: () => _openViewer(context, file),
-              child: Image.memory(
-                file.bytes,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (context, _, _) =>
-                    _AttachmentError(onRetry: _retry),
-              ),
-            );
-          },
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveMaxWidth = constraints.maxWidth.isFinite
+            ? math.min(widget.maxWidth, constraints.maxWidth)
+            : widget.maxWidth;
+        final effectiveMaxHeight = widget.maxHeight;
+
+        double? boxWidth;
+        double? boxHeight;
+        var cropped = false;
+        if (hasDimensions) {
+          final scale = math.min(
+            1.0,
+            math.min(effectiveMaxWidth / width, effectiveMaxHeight / height),
+          );
+          final scaledW = width * scale;
+          final scaledH = height * scale;
+          final minSide = math.min(72.0, effectiveMaxWidth);
+          boxWidth = scaledW.clamp(minSide, effectiveMaxWidth).toDouble();
+          boxHeight = scaledH.clamp(minSide, effectiveMaxHeight).toDouble();
+          cropped =
+              (boxWidth - scaledW).abs() > 1 || (boxHeight - scaledH).abs() > 1;
+        }
+
+        final fallbackW = math.min(effectiveMaxWidth, 240.0);
+        final fallbackH = math.min(effectiveMaxHeight, 200.0);
+
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: boxWidth ?? effectiveMaxWidth,
+              maxHeight: boxHeight ?? effectiveMaxHeight,
+              minWidth: boxWidth ?? math.min(120.0, effectiveMaxWidth),
+              minHeight: boxHeight ?? math.min(96.0, effectiveMaxHeight),
+            ),
+            child: FutureBuilder<MatrixFile>(
+              future: _future,
+              initialData: initial,
+              builder: (context, snapshot) {
+                if (snapshot.hasError && snapshot.data == null) {
+                  return SizedBox(
+                    width: boxWidth ?? fallbackW,
+                    height: boxHeight ?? fallbackH,
+                    child: _AttachmentError(onRetry: _retry),
+                  );
+                }
+                final file = snapshot.data;
+                if (file == null) {
+                  return SizedBox(
+                    width: boxWidth ?? fallbackW,
+                    height: boxHeight ?? fallbackH,
+                    child: ColoredBox(
+                      color: context.det.surfaceHigh,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return Stack(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _openViewer(context, file),
+                      child: Image.memory(
+                        file.bytes,
+                        width: boxWidth,
+                        height: boxHeight,
+                        fit: (hasDimensions && !cropped)
+                            ? BoxFit.cover
+                            : BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
+                        errorBuilder: (context, _, _) => SizedBox(
+                          width: boxWidth ?? fallbackW,
+                          height: boxHeight ?? fallbackH,
+                          child: _AttachmentError(onRetry: _retry),
+                        ),
+                      ),
+                    ),
+                    if (sending)
+                      Positioned(
+                        right: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
-  void _openViewer(BuildContext context, MatrixFile thumbnail) {
-    final originalFuture = _load(widget.event, thumbnail: false);
+  void _openViewer(BuildContext context, MatrixFile file) {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     showDialog<void>(
@@ -109,81 +257,70 @@ class _AttachmentImageState extends State<AttachmentImage> {
       builder: (dialogContext) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(12),
-        child: FutureBuilder<MatrixFile>(
-          future: originalFuture,
-          builder: (context, snapshot) {
-            final shown = snapshot.data ?? thumbnail;
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: InteractiveViewer(
-                    minScale: 0.8,
-                    maxScale: 5,
-                    child: Image.memory(
-                      shown.bytes,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 6,
+                child: Image.memory(
+                  file.bytes,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.high,
+                  gaplessPlayback: true,
+                ),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: dialogContext.l10n.download,
+                    onPressed: () async {
+                      try {
+                        final rawName = widget.event.body.trim();
+                        final name = rawName.isEmpty ? 'image.png' : rawName;
+                        final result = await saveAttachment(name, file.bytes);
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              kIsWeb
+                                  ? l10n.downloadStarted(name)
+                                  : l10n.savedTo(result),
+                            ),
+                          ),
+                        );
+                      } catch (error) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.downloadFailed('$error')),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.download_outlined,
+                      color: Colors.white,
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.55),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: dialogContext.l10n.download,
-                        onPressed: () async {
-                          try {
-                            final full = await originalFuture;
-                            final rawName = widget.event.body.trim();
-                            final name = rawName.isEmpty
-                                ? 'image.png'
-                                : rawName;
-                            final result = await saveAttachment(
-                              name,
-                              full.bytes,
-                            );
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  kIsWeb
-                                      ? l10n.downloadStarted(name)
-                                      : l10n.savedTo(result),
-                                ),
-                              ),
-                            );
-                          } catch (error) {
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(l10n.downloadFailed('$error')),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(
-                          Icons.download_outlined,
-                          color: Colors.white,
-                        ),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.55),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        icon: const Icon(Icons.close, color: Colors.white),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.55),
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: 6),
+                  IconButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.55),
+                    ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -208,7 +345,7 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     try {
-      final file = await _load(widget.event, thumbnail: false);
+      final file = await _loadOriginal(widget.event);
       final name = widget.event.body.isEmpty
           ? l10n.attachment
           : widget.event.body;

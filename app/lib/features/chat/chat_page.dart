@@ -28,6 +28,7 @@ import 'image_packs.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'members_drawer.dart';
+import 'photo_picker.dart';
 import 'poll_card.dart';
 import 'reaction_picker.dart';
 import 'slash_commands.dart';
@@ -706,8 +707,16 @@ class _ChatPageState extends State<ChatPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.image_outlined, color: context.det.accent),
-              title: Text(sheet.l10n.attach),
+              leading: Icon(
+                Icons.photo_library_outlined,
+                color: context.det.accent,
+              ),
+              title: Text(sheet.l10n.sendPhotos),
+              onTap: () => Navigator.pop(sheet, 'photos'),
+            ),
+            ListTile(
+              leading: Icon(Icons.attach_file, color: context.det.accent),
+              title: Text(sheet.l10n.sendFile),
               onTap: () => Navigator.pop(sheet, 'attach'),
             ),
             ListTile(
@@ -730,6 +739,8 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case 'photos':
+        await _pickImages();
       case 'attach':
         await _pickAttachment();
       case 'poll':
@@ -843,6 +854,42 @@ class _ChatPageState extends State<ChatPage> {
         .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
+  Future<void> _pickImages() async {
+    if (_sending) return;
+    List<PickedPhoto> picked;
+    try {
+      picked = await pickPhotos();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
+        );
+      }
+      return;
+    }
+    if (picked.isEmpty || !mounted) return;
+
+    setState(() => _sending = true);
+    try {
+      for (final photo in picked) {
+        await sendOriginalAttachment(
+          widget.room,
+          bytes: photo.bytes,
+          name: photo.name,
+          mimeType: photo.mimeType,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _pickAttachment() async {
     if (_sending) return;
     XFile? picked;
@@ -858,19 +905,15 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (picked == null || !mounted) return;
 
-    final name = picked.name;
     setState(() => _sending = true);
     try {
       final bytes = await picked.readAsBytes();
-      final mime = picked.mimeType ?? inferMimeType(name);
-      final file = mime.startsWith('image/')
-          ? await MatrixImageFile.create(
-              bytes: bytes,
-              name: name,
-              mimeType: mime,
-            )
-          : MatrixFile.fromMimeType(bytes: bytes, name: name, mimeType: mime);
-      await widget.room.sendFileEvent(file);
+      await sendOriginalAttachment(
+        widget.room,
+        bytes: bytes,
+        name: picked.name,
+        mimeType: picked.mimeType,
+      );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1217,6 +1260,7 @@ class _ChatPageState extends State<ChatPage> {
                       enabled: !_sending,
                       onSend: _send,
                       onEmoji: _openEmojiPicker,
+                      onPhotos: _pickImages,
                       onMore: _showComposeMenu,
                       onPaste: () => _pasteFromClipboard(fallbackToText: true),
                       emojiBoard: _emojiBoard,
@@ -2522,6 +2566,7 @@ class _Composer extends StatefulWidget {
     required this.enabled,
     required this.onSend,
     required this.onEmoji,
+    required this.onPhotos,
     required this.onMore,
     required this.onPaste,
     required this.emojiBoard,
@@ -2546,6 +2591,7 @@ class _Composer extends StatefulWidget {
   final bool enabled;
   final VoidCallback onSend;
   final VoidCallback onEmoji;
+  final VoidCallback onPhotos;
   final VoidCallback onMore;
   final VoidCallback onPaste;
   final Widget Function(VoidCallback close) emojiBoard;
@@ -2726,7 +2772,30 @@ class _ComposerState extends State<_Composer> {
                                     : null,
                                 tooltip: context.l10n.attach,
                                 visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.add_circle_outline),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                icon: const Icon(
+                                  Icons.add_circle_outline,
+                                  size: 21,
+                                ),
+                                color: palette.textDim,
+                              ),
+                              IconButton(
+                                onPressed: widget.enabled
+                                    ? widget.onPhotos
+                                    : null,
+                                tooltip: context.l10n.sendPhotos,
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                icon: const Icon(
+                                  Icons.photo_outlined,
+                                  size: 21,
+                                ),
                                 color: palette.textDim,
                               ),
                               Expanded(child: inputWidget),

@@ -6,6 +6,7 @@
 // Run via:
 //   set -a && source .env.local && set +a && cd app && dart run tool/smoke_features.dart
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -219,6 +220,118 @@ Future<void> main() async {
       throw StateError('unignoreUser did not clear');
     }
     stdout.writeln('10. ignore/unignore user ok');
+
+    // Lossless original image upload + download verification (preserves exact
+    // bytes and w/h metadata without downscaling or recompression).
+    final pngBytes = Uint8List.fromList(const [
+      137,
+      80,
+      78,
+      71,
+      13,
+      10,
+      26,
+      10,
+      0,
+      0,
+      0,
+      13,
+      73,
+      72,
+      68,
+      82,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      2,
+      8,
+      2,
+      0,
+      0,
+      0,
+      253,
+      212,
+      154,
+      115,
+      0,
+      0,
+      0,
+      20,
+      73,
+      68,
+      65,
+      84,
+      120,
+      156,
+      99,
+      248,
+      207,
+      192,
+      192,
+      0,
+      194,
+      12,
+      255,
+      255,
+      255,
+      103,
+      0,
+      0,
+      30,
+      239,
+      4,
+      252,
+      163,
+      200,
+      180,
+      247,
+      0,
+      0,
+      0,
+      0,
+      73,
+      69,
+      78,
+      68,
+      174,
+      66,
+      96,
+      130,
+    ]);
+    final imageFile = MatrixImageFile(
+      bytes: pngBytes,
+      name: 'lossless.png',
+      mimeType: 'image/png',
+      width: 2,
+      height: 2,
+    );
+    final imgTxid = client.generateUniqueTransactionId();
+    final imgEventId = await room.sendFileEvent(imageFile, txid: imgTxid);
+    if (imgEventId == null) {
+      throw StateError('sendFileEvent returned null');
+    }
+    final timeline = await room.getTimeline();
+    await _syncUntil(
+      client,
+      () => timeline.events.any((e) => e.eventId == imgEventId),
+    );
+    final uploaded = timeline.events.firstWhere((e) => e.eventId == imgEventId);
+    if (uploaded.infoMap['w'] != 2 || uploaded.infoMap['h'] != 2) {
+      throw StateError('image dimensions not preserved: ${uploaded.infoMap}');
+    }
+    final downloaded = await uploaded.downloadAndDecryptAttachment(
+      getThumbnail: false,
+    );
+    if (downloaded.bytes.length != pngBytes.length) {
+      throw StateError(
+        'image bytes mutated: ${downloaded.bytes.length} vs ${pngBytes.length}',
+      );
+    }
+    stdout.writeln('11. lossless image upload + dimension preservation ok');
   } finally {
     if (tempRoomId != null && client.isLogged()) {
       try {

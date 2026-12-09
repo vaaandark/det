@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
+import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/markdown_text.dart';
@@ -140,4 +143,156 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('det'), findsOneWidget);
   });
+
+  testWidgets(
+    'AttachmentImage renders primed local-echo image immediately without retry',
+    (tester) async {
+      final pngBytes = Uint8List.fromList(const [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        2,
+        8,
+        2,
+        0,
+        0,
+        0,
+        253,
+        212,
+        154,
+        115,
+        0,
+        0,
+        0,
+        20,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        207,
+        192,
+        192,
+        0,
+        194,
+        12,
+        255,
+        255,
+        255,
+        103,
+        0,
+        0,
+        30,
+        239,
+        4,
+        252,
+        163,
+        200,
+        180,
+        247,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130,
+      ]);
+
+      final client = (await tester.runAsync(() => _makeClient('det_ux_img')))!;
+      final room = Room(id: RoomId('!img:example.org'), client: client);
+      const txid = 'm_local_tx_1';
+      final file = MatrixImageFile(
+        bytes: pngBytes,
+        name: 'shot.png',
+        mimeType: 'image/png',
+        width: 1080,
+        height: 2400,
+      );
+      primeAttachmentCache(txid, file);
+
+      final sendingEvent = Event(
+        type: EventTypes.Message,
+        eventId: EventId(txid),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: DateTime.now(),
+        room: room,
+        status: EventStatus.sending,
+        content: {
+          'msgtype': MessageTypes.Image,
+          'body': 'shot.png',
+          'info': {'w': 1080, 'h': 2400, 'mimetype': 'image/png'},
+        },
+        unsigned: {'transaction_id': txid},
+      );
+
+      Widget wrap(Event event) => MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: SizedBox(width: 300, child: AttachmentImage(event: event)),
+        ),
+      );
+
+      await tester.pumpWidget(wrap(sendingEvent));
+      // Frame 1: must already render the image without showing error or retry.
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+      expect(find.text('重试'), findsNothing);
+      // Upload progress badge is shown while EventStatus.sending.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      // Transition to server-synced event sharing transaction_id.
+      final syncedEvent = Event(
+        type: EventTypes.Message,
+        eventId: EventId(r'$server_event_1'),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: DateTime.now(),
+        room: room,
+        status: EventStatus.synced,
+        content: {
+          'msgtype': MessageTypes.Image,
+          'body': 'shot.png',
+          'url': 'mxc://example.org/abc',
+          'info': {'w': 1080, 'h': 2400, 'mimetype': 'image/png'},
+        },
+        unsigned: {'transaction_id': txid},
+      );
+
+      await tester.pumpWidget(wrap(syncedEvent));
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    },
+  );
 }
