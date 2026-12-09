@@ -35,4 +35,12 @@ class PickedPhoto {
 /// Opens the platform's native photo/gallery picker (Android Photo Picker on
 /// Android 11+/13+, image-filtered multi-file dialog on desktop and Web) and
 /// returns full unmodified bytes for each selected image.
-Future<List<PickedPhoto>> pickPhotos() => impl.pickPhotosImpl();
+Future<List<PickedPhoto>> pickPhotos({bool allowMultiple = true}) =>
+    impl.pickPhotosImpl(allowMultiple: allowMultiple);
+
+/// Opens the native photo picker in single-selection mode (for avatars and
+/// custom emoji/sticker imports).
+Future<PickedPhoto?> pickSinglePhoto() async {
+  final list = await pickPhotos(allowMultiple: false);
+  return list.isEmpty ? null : list.first;
+}

@@ -1,15 +1,16 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import 'clipboard_paste.dart';
 import 'emoji_data.dart';
 import 'image_packs.dart';
+import 'photo_picker.dart';
 
 enum _Tab { emoji, sticker, custom }
 
@@ -107,9 +108,9 @@ class _EmojiBoardState extends State<EmojiBoard> {
 
   Future<void> _addImage() async {
     if (_adding) return;
-    XFile? picked;
+    PickedPhoto? picked;
     try {
-      picked = await openFile();
+      picked = await pickSinglePhoto();
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -123,10 +124,11 @@ class _EmojiBoardState extends State<EmojiBoard> {
     final importTitle = _tab == _Tab.sticker
         ? context.l10n.importSticker
         : context.l10n.importEmoji;
-    Uint8List? bytes;
+    final bytes = picked.bytes;
     try {
-      bytes = await picked.readAsBytes();
-      final mime = picked.mimeType ?? 'image/png';
+      final mime = (picked.mimeType != null && picked.mimeType!.isNotEmpty)
+          ? picked.mimeType!
+          : inferMimeType(picked.name);
       if (!mime.startsWith('image/')) throw Exception(imagesOnlyMessage);
       if (!mounted) return;
       final choice = await _askShortcode(bytes, picked.name, importTitle);

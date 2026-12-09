@@ -16,6 +16,7 @@ import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../rooms/room_info_page.dart';
+import '../rooms/room_media_page.dart';
 import '../search/search_page.dart';
 import '../settings/security_page.dart';
 import 'attachments.dart';
@@ -35,13 +36,21 @@ import 'slash_commands.dart';
 import 'thread_page.dart';
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.room, this.embedded = false});
+  const ChatPage({
+    super.key,
+    required this.room,
+    this.embedded = false,
+    this.initialEventId,
+  });
 
   final Room room;
 
   /// When true the page is rendered inside a split view and gets no back
   /// button; navigation is owned by the surrounding layout.
   final bool embedded;
+
+  /// Optional event ID to scroll to and highlight once the timeline loads.
+  final String? initialEventId;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -74,6 +83,9 @@ class _ChatPageState extends State<ChatPage> {
   AutocompleteTrigger? _autocompleteTrigger;
   int _autocompleteIndex = 0;
   bool _autocompleteDismissed = false;
+  String? _highlightedEventId;
+  Timer? _highlightTimer;
+  final Map<String, GlobalKey> _eventKeys = {};
 
   Client get _client => widget.room.client;
 
@@ -113,6 +125,7 @@ class _ChatPageState extends State<ChatPage> {
       DetNotifications.activeRoomId.value = null;
     }
     _typingTimer?.cancel();
+    _highlightTimer?.cancel();
     if (_typingSent) {
       widget.room.setTyping(false).catchError((_) {});
     }
@@ -241,6 +254,12 @@ class _ChatPageState extends State<ChatPage> {
       setState(() => _timeline = timeline);
       _markRead();
       _probeThreads(timeline);
+      final target = widget.initialEventId;
+      if (target != null && target.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _jumpToEvent(target);
+        });
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
@@ -276,6 +295,90 @@ class _ChatPageState extends State<ChatPage> {
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
     );
+  }
+
+  List<Event> _computeVisibleEvents(
+    Timeline timeline, {
+    required bool hideMembership,
+  }) {
+    final ignored = _client.ignoredUsers.toSet();
+    return timeline.events
+        .where(
+          (event) =>
+              !_isHiddenEvent(event) &&
+              !ignored.contains(event.senderId) &&
+              (!hideMembership || event.type != EventTypes.RoomMember),
+        )
+        .toList();
+  }
+
+  Future<void> _jumpToEvent(String targetId) async {
+    final timeline = _timeline;
+    if (timeline == null || !mounted) return;
+    final hideMembership =
+        AppSettingsScope.maybeOf(context)?.hideMembershipEvents ?? false;
+
+    int findIndex() {
+      final list = _computeVisibleEvents(
+        timeline,
+        hideMembership: hideMembership,
+      );
+      return list.indexWhere((e) => e.eventId == targetId);
+    }
+
+    var index = findIndex();
+    var attempts = 0;
+    while (index < 0 && timeline.canRequestHistory && attempts < 6) {
+      attempts++;
+      try {
+        await timeline.requestHistory(historyCount: 50);
+      } catch (_) {
+        break;
+      }
+      if (!mounted) return;
+      index = findIndex();
+    }
+
+    if (index < 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.messageNotFound)));
+      }
+      return;
+    }
+
+    _highlightTimer?.cancel();
+    setState(() => _highlightedEventId = targetId);
+    _highlightTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted && _highlightedEventId == targetId) {
+        setState(() => _highlightedEventId = null);
+      }
+    });
+
+    Future<bool> revealIfMounted() async {
+      final ctx = _eventKeys[targetId]?.currentContext;
+      if (ctx == null || !ctx.mounted) return false;
+      await Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.45,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
+      return true;
+    }
+
+    if (await revealIfMounted()) return;
+    if (!_scroll.hasClients) return;
+
+    final estimated = (index * 76.0).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    _scroll.jumpTo(estimated);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await revealIfMounted();
   }
 
   void _editLatestOwnMessage() {
@@ -531,64 +634,71 @@ class _ChatPageState extends State<ChatPage> {
                                   )
                                 : matched.getDisplayEvent(timeline!).body)
                           : eventId;
-                      return Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: palette.inkSoft,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: palette.line),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.push_pin_outlined,
-                              size: 16,
-                              color: palette.accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    sender,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: palette.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    body,
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: palette.text,
-                                    ),
-                                  ),
-                                ],
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          Navigator.pop(sheet);
+                          _jumpToEvent(eventId);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: palette.inkSoft,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: palette.line),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.push_pin_outlined,
+                                size: 16,
+                                color: palette.accent,
                               ),
-                            ),
-                            if (canPin)
-                              IconButton(
-                                tooltip: sheet.l10n.unpinMessage,
-                                icon: Icon(
-                                  Icons.close,
-                                  size: 17,
-                                  color: palette.textDim,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sender,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      body,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: palette.text,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                onPressed: () async {
-                                  Navigator.pop(sheet);
-                                  final next = List<EventId>.from(
-                                    widget.room.pinnedEventIds,
-                                  )..remove(eventId);
-                                  try {
-                                    await widget.room.setPinnedEvents(next);
-                                    if (mounted) setState(() {});
-                                  } catch (_) {}
-                                },
                               ),
-                          ],
+                              if (canPin)
+                                IconButton(
+                                  tooltip: sheet.l10n.unpinMessage,
+                                  icon: Icon(
+                                    Icons.close,
+                                    size: 17,
+                                    color: palette.textDim,
+                                  ),
+                                  onPressed: () async {
+                                    Navigator.pop(sheet);
+                                    final next = List<EventId>.from(
+                                      widget.room.pinnedEventIds,
+                                    )..remove(eventId);
+                                    try {
+                                      await widget.room.setPinnedEvents(next);
+                                      if (mounted) setState(() {});
+                                    } catch (_) {}
+                                  },
+                                ),
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -892,9 +1002,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _pickAttachment() async {
     if (_sending) return;
-    XFile? picked;
+    List<XFile> picked;
     try {
-      picked = await openFile();
+      picked = await openFiles();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -903,17 +1013,20 @@ class _ChatPageState extends State<ChatPage> {
       }
       return;
     }
-    if (picked == null || !mounted) return;
+    if (picked.isEmpty || !mounted) return;
 
     setState(() => _sending = true);
     try {
-      final bytes = await picked.readAsBytes();
-      await sendOriginalAttachment(
-        widget.room,
-        bytes: bytes,
-        name: picked.name,
-        mimeType: picked.mimeType,
-      );
+      for (final item in picked) {
+        final bytes = await item.readAsBytes();
+        if (bytes.isEmpty) continue;
+        await sendOriginalAttachment(
+          widget.room,
+          bytes: bytes,
+          name: item.name,
+          mimeType: item.mimeType,
+        );
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -987,15 +1100,31 @@ class _ChatPageState extends State<ChatPage> {
         ),
         actions: [
           IconButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => SearchPage(client: _client, room: room),
-              ),
-            ),
+            onPressed: () async {
+              final targetId = await Navigator.of(context).push<String>(
+                MaterialPageRoute<String>(
+                  builder: (_) => SearchPage(client: _client, room: room),
+                ),
+              );
+              if (targetId != null && targetId.isNotEmpty && mounted) {
+                await _jumpToEvent(targetId);
+              }
+            },
             tooltip: context.l10n.search,
             icon: const Icon(Icons.search, size: 20),
             color: palette.textDim,
           ),
+          if (MediaQuery.sizeOf(context).width >= 520)
+            IconButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RoomMediaPage(room: room),
+                ),
+              ),
+              tooltip: context.l10n.mediaGallery,
+              icon: const Icon(Icons.perm_media_outlined, size: 19),
+              color: palette.textDim,
+            ),
           IconButton(
             onPressed: () {
               if (canInlineMembers) {
@@ -1355,15 +1484,10 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
-    final ignored = _client.ignoredUsers.toSet();
-    final visibleEvents = timeline.events
-        .where(
-          (event) =>
-              !_isHiddenEvent(event) &&
-              !ignored.contains(event.senderId) &&
-              (!hideMembership || event.type != EventTypes.RoomMember),
-        )
-        .toList();
+    final visibleEvents = _computeVisibleEvents(
+      timeline,
+      hideMembership: hideMembership,
+    );
     if (visibleEvents.isEmpty) {
       return _CenteredMessage(
         title: context.l10n.noMessages,
@@ -1407,21 +1531,27 @@ class _ChatPageState extends State<ChatPage> {
             older.type != event.type ||
             !closeInTime;
 
-        final row = _EventRow(
-          event: event,
-          room: widget.room,
-          timeline: timeline,
-          layout: layout,
-          own: event.senderId == _client.userID,
-          showHeader: showHeader,
-          maxBubbleWidth: maxBubbleWidth,
-          packs: _packs,
-          onReply: _startReply,
-          onEdit: _startEdit,
-          onDelete: _deleteEvent,
-          onCopy: _copyEvent,
-          onOpenThread: _openThread,
-          onTogglePin: _togglePin,
+        final eventKey = _eventKeys.putIfAbsent(event.eventId, GlobalKey.new);
+        final row = KeyedSubtree(
+          key: eventKey,
+          child: _EventRow(
+            event: event,
+            room: widget.room,
+            timeline: timeline,
+            layout: layout,
+            own: event.senderId == _client.userID,
+            showHeader: showHeader,
+            highlighted: _highlightedEventId == event.eventId,
+            maxBubbleWidth: maxBubbleWidth,
+            packs: _packs,
+            onReply: _startReply,
+            onEdit: _startEdit,
+            onDelete: _deleteEvent,
+            onCopy: _copyEvent,
+            onOpenThread: _openThread,
+            onTogglePin: _togglePin,
+            onJumpToEvent: _jumpToEvent,
+          ),
         );
 
         if (!showDayDivider) return row;
@@ -1519,6 +1649,7 @@ class _EventRow extends StatefulWidget {
     required this.layout,
     required this.own,
     required this.showHeader,
+    required this.highlighted,
     required this.maxBubbleWidth,
     required this.packs,
     required this.onReply,
@@ -1527,6 +1658,7 @@ class _EventRow extends StatefulWidget {
     required this.onCopy,
     required this.onOpenThread,
     required this.onTogglePin,
+    required this.onJumpToEvent,
   });
 
   final Event event;
@@ -1535,6 +1667,7 @@ class _EventRow extends StatefulWidget {
   final ChatLayout layout;
   final bool own;
   final bool showHeader;
+  final bool highlighted;
   final double maxBubbleWidth;
   final ImagePacks packs;
   final void Function(Event event) onReply;
@@ -1543,6 +1676,7 @@ class _EventRow extends StatefulWidget {
   final void Function(Event event) onCopy;
   final void Function(Event event) onOpenThread;
   final void Function(Event event) onTogglePin;
+  final ValueChanged<String> onJumpToEvent;
 
   @override
   State<_EventRow> createState() => _EventRowState();
@@ -1640,25 +1774,35 @@ class _EventRowState extends State<_EventRow> {
         : _buildBubbleRow(context, isPoll: isPoll);
 
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final palette = context.det;
     return MouseRegion(
       onEnter: compact ? null : (_) => setState(() => _hovered = true),
       onExit: compact ? null : (_) => setState(() => _hovered = false),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          bodyWidget,
-          if (!compact && _hovered)
-            Positioned(
-              top: 0,
-              right: 4,
-              child: _HoverActionBar(
-                onReact: () => _showPicker(context),
-                onReply: () => widget.onReply(event),
-                onThread: () => widget.onOpenThread(event),
-                onMore: () => _showActions(context),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 280),
+        decoration: BoxDecoration(
+          color: widget.highlighted
+              ? palette.accent.withValues(alpha: 0.14)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            bodyWidget,
+            if (!compact && _hovered)
+              Positioned(
+                top: 0,
+                right: 4,
+                child: _HoverActionBar(
+                  onReact: () => _showPicker(context),
+                  onReply: () => widget.onReply(event),
+                  onThread: () => widget.onOpenThread(event),
+                  onMore: () => _showActions(context),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2083,24 +2227,30 @@ class _EventRowState extends State<_EventRow> {
       quoteText = fallbackLines;
     }
     final palette = context.det;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.fromLTRB(9, 5, 10, 5),
-      decoration: BoxDecoration(
-        color: palette.inkSoft,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: InkWell(
         borderRadius: BorderRadius.circular(9),
-        border: Border(
-          left: BorderSide(color: palette.accent, width: 2.5),
-          top: BorderSide(color: palette.line),
-          right: BorderSide(color: palette.line),
-          bottom: BorderSide(color: palette.line),
+        onTap: () => widget.onJumpToEvent(parentId),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(9, 5, 10, 5),
+          decoration: BoxDecoration(
+            color: palette.inkSoft,
+            borderRadius: BorderRadius.circular(9),
+            border: Border(
+              left: BorderSide(color: palette.accent, width: 2.5),
+              top: BorderSide(color: palette.line),
+              right: BorderSide(color: palette.line),
+              bottom: BorderSide(color: palette.line),
+            ),
+          ),
+          child: Text(
+            quoteText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
         ),
-      ),
-      child: Text(
-        quoteText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelSmall,
       ),
     );
   }

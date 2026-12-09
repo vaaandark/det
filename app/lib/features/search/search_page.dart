@@ -151,10 +151,17 @@ class _SearchPageState extends State<SearchPage> {
   void _open(MatrixEvent event) {
     final id = event.roomId;
     if (id == null) return;
+    if (widget.room != null && widget.room!.id == id) {
+      Navigator.of(context).pop<String>(event.eventId);
+      return;
+    }
     final room = widget.client.getRoomById(RoomId(id));
     if (room == null) return;
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatPage(room: room, initialEventId: event.eventId),
+      ),
+    );
   }
 
   @override

@@ -618,5 +618,44 @@
   "emojiRemoved": "Removed from pack",
   "emojiRenamed": "Shortcode updated",
   "sendPhotos": "Photos",
-  "sendFile": "File"
+  "sendFile": "File",
+  "mediaGallery": "Media & files",
+  "mediaTabImages": "Photos & video",
+  "mediaTabFiles": "Files",
+  "mediaTabAudio": "Audio",
+  "noMediaFound": "No items found",
+  "jumpToMessage": "Jump to message",
+  "messageNotFound": "Message could not be loaded",
+  "keywordNotifications": "Keyword alerts",
+  "keywordNotificationsHint": "Get notified and highlighted whenever a message matches any of these words.",
+  "addKeyword": "Add keyword",
+  "keywordHint": "Keyword or phrase",
+  "noKeywords": "No notification keywords yet",
+  "keywordAdded": "Keyword added",
+  "keywordRemoved": "Keyword removed",
+  "changePassword": "Change password",
+  "currentPassword": "Current password",
+  "newPassword": "New password",
+  "confirmPassword": "Confirm new password",
+  "passwordsDoNotMatch": "Passwords do not match",
+  "logoutOtherDevices": "Sign out other devices",
+  "passwordChanged": "Password updated",
+  "passwordChangeFailed": "Failed to change password: {error}",
+  "@passwordChangeFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "devTools": "Developer tools",
+  "roomStateEvents": "Room state",
+  "accountData": "Account data",
+  "sendStateEvent": "Send state event",
+  "eventType": "Event type",
+  "stateKey": "State key (optional)",
+  "eventContentJson": "Content (JSON)",
+  "invalidJson": "Content must be a valid JSON object",
+  "stateEventSent": "State event sent",
+  "filterEvents": "Filter events…"
 }

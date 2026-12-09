@@ -33,8 +33,9 @@ class MainActivity : FlutterActivity() {
                             result.error("BUSY", "Image picker already active", null)
                             return@setMethodCallHandler
                         }
+                        val allowMultiple = call.argument<Boolean>("allowMultiple") ?: true
                         pendingPickResult = result
-                        launchPhotoPicker()
+                        launchPhotoPicker(allowMultiple)
                     }
                     else -> result.notImplemented()
                 }
@@ -47,17 +48,19 @@ class MainActivity : FlutterActivity() {
                 SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)
     }
 
-    private fun launchPhotoPicker() {
+    private fun launchPhotoPicker(allowMultiple: Boolean) {
         val intent = if (supportsPhotoPicker()) {
             Intent(MediaStore.ACTION_PICK_IMAGES).apply {
                 type = "image/*"
-                val maxLimit = try {
-                    minOf(MAX_PICK_IMAGES, MediaStore.getPickImagesMaxLimit())
-                } catch (_: Throwable) {
-                    MAX_PICK_IMAGES
-                }
-                if (maxLimit > 1) {
-                    putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, maxLimit)
+                if (allowMultiple) {
+                    val maxLimit = try {
+                        minOf(MAX_PICK_IMAGES, MediaStore.getPickImagesMaxLimit())
+                    } catch (_: Throwable) {
+                        MAX_PICK_IMAGES
+                    }
+                    if (maxLimit > 1) {
+                        putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, maxLimit)
+                    }
                 }
             }
         } else {
@@ -69,7 +72,9 @@ class MainActivity : FlutterActivity() {
         } else {
             Intent(Intent.ACTION_GET_CONTENT).apply {
                 type = "image/*"
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                if (allowMultiple) {
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
         }

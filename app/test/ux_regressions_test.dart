@@ -4,6 +4,8 @@ import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/rooms/room_list_page.dart';
+import 'package:det/features/rooms/room_media_page.dart';
+import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/theme.dart';
@@ -295,4 +297,60 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
     },
   );
+
+  testWidgets('DevToolsPage renders room account data and filters entries', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_dev')))!;
+    final room = Room(
+      id: RoomId('!dev:example.org'),
+      client: client,
+      roomAccountData: {
+        'm.tag': BasicEvent(
+          type: 'm.tag',
+          content: {
+            'tags': {'m.favourite': {}},
+          },
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: DevToolsPage(client: client, room: room),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    // Switch to Account data tab and verify filtering works cleanly.
+    await tester.tap(find.byType(Tab).last);
+    await tester.pumpAndSettle();
+    expect(find.text('m.tag'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'nonexistent');
+    await tester.pump();
+    expect(find.text('m.tag'), findsNothing);
+  });
+
+  testWidgets('RoomMediaPage renders three tabs cleanly', (tester) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_media')))!;
+    final room = Room(id: RoomId('!media:example.org'), client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: RoomMediaPage(room: room),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TabBar), findsOneWidget);
+  });
 }

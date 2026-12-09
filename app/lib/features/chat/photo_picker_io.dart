@@ -7,10 +7,12 @@ import 'photo_picker.dart';
 
 const _channel = MethodChannel('top.vaaandark.det/media_picker');
 
-Future<List<PickedPhoto>> pickPhotosImpl() async {
+Future<List<PickedPhoto>> pickPhotosImpl({bool allowMultiple = true}) async {
   if (Platform.isAndroid) {
     try {
-      final raw = await _channel.invokeListMethod<dynamic>('pickImages');
+      final raw = await _channel.invokeListMethod<dynamic>('pickImages', {
+        'allowMultiple': allowMultiple,
+      });
       if (raw == null || raw.isEmpty) return const [];
       final photos = <PickedPhoto>[];
       for (final entry in raw) {
@@ -41,7 +43,11 @@ Future<List<PickedPhoto>> pickPhotosImpl() async {
     }
   }
 
-  final picked = await openFiles(acceptedTypeGroups: const [kImageTypeGroup]);
+  final picked = allowMultiple
+      ? await openFiles(acceptedTypeGroups: const [kImageTypeGroup])
+      : [
+          ?await openFile(acceptedTypeGroups: const [kImageTypeGroup]),
+        ];
   if (picked.isEmpty) return const [];
   final photos = <PickedPhoto>[];
   for (final file in picked) {

@@ -1,14 +1,16 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/controllers.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
-import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import '../chat/photo_picker.dart';
+import '../settings/dev_tools_page.dart';
 import 'permissions_page.dart';
+import 'room_media_page.dart';
 
 class RoomInfoPage extends StatefulWidget {
   const RoomInfoPage({super.key, required this.room});
@@ -261,16 +263,15 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   }
 
   Future<void> _changeAvatar() async {
-    final XFile? picked;
+    final PickedPhoto? picked;
     try {
-      picked = await openFile();
+      picked = await pickSinglePhoto();
     } catch (_) {
       return;
     }
     if (picked == null) return;
-    final bytes = await picked.readAsBytes();
-    final file = await MatrixImageFile.create(
-      bytes: bytes,
+    final file = MatrixImageFile(
+      bytes: picked.bytes,
       name: picked.name,
       mimeType: picked.mimeType,
     );
@@ -864,6 +865,31 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                             ),
                             label: Text(context.l10n.permissions),
                           ),
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => RoomMediaPage(room: room),
+                                  ),
+                                ),
+                          icon: const Icon(Icons.perm_media_outlined, size: 16),
+                          label: Text(context.l10n.mediaGallery),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => DevToolsPage(
+                                      client: _client,
+                                      room: room,
+                                    ),
+                                  ),
+                                ),
+                          icon: const Icon(Icons.code, size: 16),
+                          label: Text(context.l10n.devTools),
+                        ),
                         if (room.canChangeStateEvent(EventTypes.RoomTombstone))
                           OutlinedButton.icon(
                             onPressed: _busy ? null : _upgradeRoom,

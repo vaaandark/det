@@ -332,6 +332,43 @@ Future<void> main() async {
       );
     }
     stdout.writeln('11. lossless image upload + dimension preservation ok');
+
+    // Keyword push rule round-trip (add, verify, toggle, delete).
+    final kw = 'det_smoke_kw_${DateTime.now().millisecondsSinceEpoch}';
+    await client.setPushRule(PushRuleKind.content, kw, [
+      'notify',
+      {'set_tweak': 'highlight'},
+    ], pattern: kw);
+    try {
+      final rules = await client.getPushRules();
+      final found = (rules.content ?? const <PushRule>[]).any(
+        (r) => r.ruleId == kw && r.pattern == kw,
+      );
+      if (!found) {
+        throw StateError('keyword push rule $kw not returned by getPushRules');
+      }
+      await client.setPushRuleEnabled(PushRuleKind.content, kw, false);
+    } finally {
+      await client.deletePushRule(PushRuleKind.content, kw);
+    }
+    stdout.writeln('12. keyword push rule add/list/toggle/delete ok');
+
+    // Custom state event round-trip (Developer Tools).
+    const customType = 'top.vaaandark.det.smoke';
+    await client.setRoomStateWithKey(room.id, customType, 'k1', {
+      'verified': true,
+    });
+    final fullState = await client.getRoomState(room.id);
+    final foundState = fullState.any(
+      (ev) =>
+          ev.type == customType &&
+          ev.stateKey == 'k1' &&
+          ev.content['verified'] == true,
+    );
+    if (!foundState) {
+      throw StateError('custom state event not returned by getRoomState');
+    }
+    stdout.writeln('13. custom state event (DevTools) round-trip ok');
   } finally {
     if (tempRoomId != null && client.isLogged()) {
       try {

@@ -2,8 +2,12 @@ import 'package:file_selector/file_selector.dart';
 
 import 'photo_picker.dart';
 
-Future<List<PickedPhoto>> pickPhotosImpl() async {
-  final picked = await openFiles(acceptedTypeGroups: const [kImageTypeGroup]);
+Future<List<PickedPhoto>> pickPhotosImpl({bool allowMultiple = true}) async {
+  final picked = allowMultiple
+      ? await openFiles(acceptedTypeGroups: const [kImageTypeGroup])
+      : [
+          ?await openFile(acceptedTypeGroups: const [kImageTypeGroup]),
+        ];
   if (picked.isEmpty) return const [];
   final photos = <PickedPhoto>[];
   for (final file in picked) {

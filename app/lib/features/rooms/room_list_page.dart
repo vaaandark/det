@@ -24,7 +24,9 @@ import 'command_palette.dart';
 import 'explore_page.dart';
 import 'room_info_page.dart';
 import 'start_dm_dialog.dart';
+import '../settings/dev_tools_page.dart';
 import '../settings/ignored_users_page.dart';
+import '../settings/keyword_rules_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
@@ -37,9 +39,11 @@ enum _MenuAction {
   appearance,
   language,
   notifications,
+  keywords,
   unifiedPush,
   security,
   ignoredUsers,
+  devTools,
   about,
   logout,
 }
@@ -1734,6 +1738,13 @@ class _RoomListPageState extends State<RoomListPage> {
                         _showLanguage();
                       case _MenuAction.notifications:
                         _toggleNotifications();
+                      case _MenuAction.keywords:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                KeywordRulesPage(client: widget.client),
+                          ),
+                        );
                       case _MenuAction.unifiedPush:
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
@@ -1751,6 +1762,12 @@ class _RoomListPageState extends State<RoomListPage> {
                           MaterialPageRoute<void>(
                             builder: (_) =>
                                 IgnoredUsersPage(client: widget.client),
+                          ),
+                        );
+                      case _MenuAction.devTools:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => DevToolsPage(client: widget.client),
                           ),
                         );
                       case _MenuAction.about:
@@ -1785,6 +1802,10 @@ class _RoomListPageState extends State<RoomListPage> {
                       ),
                     ),
                     PopupMenuItem(
+                      value: _MenuAction.keywords,
+                      child: Text(context.l10n.keywordNotifications),
+                    ),
+                    PopupMenuItem(
                       value: _MenuAction.unifiedPush,
                       child: Text(context.l10n.unifiedPush),
                     ),
@@ -1795,6 +1816,10 @@ class _RoomListPageState extends State<RoomListPage> {
                     PopupMenuItem(
                       value: _MenuAction.ignoredUsers,
                       child: Text(context.l10n.ignoredUsers),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.devTools,
+                      child: Text(context.l10n.devTools),
                     ),
                     PopupMenuItem(
                       value: _MenuAction.about,

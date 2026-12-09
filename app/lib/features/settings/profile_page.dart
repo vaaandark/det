@@ -1,4 +1,3 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -6,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../chat/photo_picker.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.client});
@@ -82,20 +82,125 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _changeAvatar() async {
-    final XFile? picked;
+    final PickedPhoto? picked;
     try {
-      picked = await openFile();
+      picked = await pickSinglePhoto();
     } catch (_) {
       return;
     }
     if (picked == null) return;
-    final bytes = await picked.readAsBytes();
-    final file = await MatrixImageFile.create(
-      bytes: bytes,
+    final file = MatrixImageFile(
+      bytes: picked.bytes,
       name: picked.name,
       mimeType: picked.mimeType,
     );
     await _save(() => _client.setAvatar(file));
+  }
+
+  Future<void> _changePassword() async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    var logoutOthers = false;
+    String? errorText;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(dialogContext.l10n.changePassword),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: current,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: dialogContext.l10n.currentPassword,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: next,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: dialogContext.l10n.newPassword,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirm,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: dialogContext.l10n.confirmPassword,
+                    errorText: errorText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: logoutOthers,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    dialogContext.l10n.logoutOtherDevices,
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                  onChanged: (v) =>
+                      setDialogState(() => logoutOthers = v ?? false),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(dialogContext.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (current.text.isEmpty || next.text.isEmpty) return;
+                if (next.text != confirm.text) {
+                  setDialogState(
+                    () => errorText = dialogContext.l10n.passwordsDoNotMatch,
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(dialogContext.l10n.save),
+            ),
+          ],
+        ),
+      ),
+    );
+    final oldPassword = current.text;
+    final newPassword = next.text;
+    disposeControllerLater(current);
+    disposeControllerLater(next);
+    disposeControllerLater(confirm);
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await _client.changePassword(
+        newPassword,
+        oldPassword: oldPassword,
+        logoutDevices: logoutOthers,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.passwordChanged)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.passwordChangeFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _save(Future<void> Function() action) async {
@@ -205,19 +310,37 @@ class _ProfilePageState extends State<ProfilePage> {
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: palette.line),
                       ),
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.badge_outlined,
-                          color: palette.accent,
-                        ),
-                        title: Text(context.l10n.displayName),
-                        subtitle: Text(_name),
-                        trailing: Icon(
-                          Icons.edit_outlined,
-                          size: 18,
-                          color: palette.textDim,
-                        ),
-                        onTap: _busy ? null : _editName,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: Icon(
+                              Icons.badge_outlined,
+                              color: palette.accent,
+                            ),
+                            title: Text(context.l10n.displayName),
+                            subtitle: Text(_name),
+                            trailing: Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: palette.textDim,
+                            ),
+                            onTap: _busy ? null : _editName,
+                          ),
+                          Divider(height: 1, color: palette.line),
+                          ListTile(
+                            leading: Icon(
+                              Icons.password_outlined,
+                              color: palette.accent,
+                            ),
+                            title: Text(context.l10n.changePassword),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: palette.textDim,
+                            ),
+                            onTap: _busy ? null : _changePassword,
+                          ),
+                        ],
                       ),
                     ),
                   ],
