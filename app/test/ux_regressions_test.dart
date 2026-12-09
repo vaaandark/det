@@ -23,6 +23,7 @@ import 'package:det/features/settings/update_dialog.dart';
 import 'package:det/features/settings/verification_page.dart';
 import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
+import 'package:det/ui/adaptive_overlay.dart';
 import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/theme.dart';
@@ -1405,6 +1406,34 @@ void main() {
       expect(segEmojiIdx, greaterThan(0));
       expect(symbolIdx, greaterThan(emojiIdx));
       expect(symbolIdx, greaterThan(segEmojiIdx));
+    },
+  );
+
+  testWidgets(
+    'menuPositionAt offsets away from cursor and flips near right edge',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      late RelativeRect leftRect;
+      late RelativeRect rightRect;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              leftRect = menuPositionAt(context, const Offset(300, 200));
+              rightRect = menuPositionAt(context, const Offset(1200, 200));
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      // Normal click shifts right & down so the pointer doesn't hover item 1.
+      expect(leftRect.left, greaterThan(300));
+      expect(leftRect.top, greaterThan(200));
+      // Near right edge flips left of the pointer instead of clamping under it.
+      expect(rightRect.left, lessThan(1200 - 150));
     },
   );
 

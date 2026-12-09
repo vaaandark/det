@@ -61,6 +61,7 @@ Future<void> applyDesktopUpdateAndRestart({
   required ExtractedDesktopUpdate extracted,
   String? executablePathOverride,
   String? scriptDirOverride,
+  int? targetPidOverride,
   bool relaunch = true,
   bool exitAfterLaunch = true,
 }) {

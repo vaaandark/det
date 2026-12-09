@@ -34,6 +34,7 @@ import 'image_packs.dart';
 import 'jitsi_call.dart';
 import 'location_card.dart';
 import 'media_players.dart';
+import 'member_profile_sheet.dart';
 import 'members_drawer.dart';
 import 'photo_picker.dart';
 import 'poll_card.dart';
@@ -155,9 +156,7 @@ class _ChatPageState extends State<ChatPage> {
       _loadPacks();
     });
     _disposeWebPaste = listenWebPaste(_stageAttachments);
-    if (!kIsWeb) {
-      HardwareKeyboard.instance.addHandler(_handlePagePasteKey);
-    }
+    HardwareKeyboard.instance.addHandler(_handlePageKey);
     _input.addListener(_updateAutocomplete);
     EmojiCatalog.load().then((catalog) {
       if (mounted) setState(() => _emojiCatalog = catalog);
@@ -166,6 +165,14 @@ class _ChatPageState extends State<ChatPage> {
     _loadTimeline();
     _loadPacks();
     _refreshCryptoState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !isDesktopUi(context)) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+      if (focusedWidget is! EditableText) {
+        _focus.requestFocus();
+      }
+    });
   }
 
   @override
@@ -173,9 +180,7 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _input.removeListener(_updateAutocomplete);
-    if (!kIsWeb) {
-      HardwareKeyboard.instance.removeHandler(_handlePagePasteKey);
-    }
+    HardwareKeyboard.instance.removeHandler(_handlePageKey);
     _disposeWebPaste?.call();
     if (DetNotifications.activeRoomId.value == widget.room.id) {
       DetNotifications.activeRoomId.value = null;
@@ -197,22 +202,40 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
-  /// Allows pasting images/files with Ctrl/Cmd+V even before the composer is
-  /// focused (for example right after selecting a room). Focused composer
-  /// pastes are handled by `_Composer`'s `PasteTextIntent` action so a single
-  /// Ctrl/Cmd+V never triggers twice.
-  bool _handlePagePasteKey(KeyEvent event) {
-    if (event is! KeyDownEvent || !mounted || _focus.hasFocus) return false;
+  Future<void> _openRoomSearch() async {
+    final targetId = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => SearchPage(client: _client, room: widget.room),
+      ),
+    );
+    if (targetId != null && targetId.isNotEmpty && mounted) {
+      await _jumpToEvent(targetId);
+    }
+  }
+
+  /// Handles page-level desktop shortcuts:
+  /// - Ctrl/Cmd+F opens in-room search
+  /// - Ctrl/Cmd+V (when no text field is focused) pastes clipboard images/files
+  bool _handlePageKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
     final keyboard = HardwareKeyboard.instance;
     final modifier = keyboard.isControlPressed || keyboard.isMetaPressed;
-    if (!modifier ||
-        keyboard.isAltPressed ||
-        event.logicalKey != LogicalKeyboardKey.keyV) {
-      return false;
-    }
+    if (!modifier || keyboard.isAltPressed) return false;
     // Only handle if this route is currently active (never steal from dialogs
     // or pushed pages).
     if (ModalRoute.of(context)?.isCurrent != true) return false;
+
+    if (event.logicalKey == LogicalKeyboardKey.keyF &&
+        !keyboard.isShiftPressed) {
+      _openRoomSearch();
+      return true;
+    }
+
+    if (kIsWeb ||
+        _focus.hasFocus ||
+        event.logicalKey != LogicalKeyboardKey.keyV) {
+      return false;
+    }
     // Never steal Ctrl/Cmd+V from another focused text field (such as the
     // room search input or members drawer filter).
     final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
@@ -1478,16 +1501,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         actions: [
           IconButton(
-            onPressed: () async {
-              final targetId = await Navigator.of(context).push<String>(
-                MaterialPageRoute<String>(
-                  builder: (_) => SearchPage(client: _client, room: room),
-                ),
-              );
-              if (targetId != null && targetId.isNotEmpty && mounted) {
-                await _jumpToEvent(targetId);
-              }
-            },
+            onPressed: _openRoomSearch,
             tooltip: context.l10n.search,
             icon: const Icon(Icons.search, size: 20),
             color: palette.textDim,
@@ -1915,109 +1929,135 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                   ),
                 Expanded(
-                  child: Stack(
-                    children: [
-                      _buildTimeline(layout, hideMembership: hideMembership),
-                      if (_showScrollDown)
-                        Positioned(
-                          right: 16,
-                          bottom: 12,
-                          child: Tooltip(
-                            message: context.l10n.scrollToBottom,
-                            child: Material(
-                              color: palette.surface,
-                              elevation: 4,
-                              shape: CircleBorder(
-                                side: BorderSide(color: palette.line),
-                              ),
-                              child: InkWell(
-                                onTap: _scrollToBottom,
-                                customBorder: const CircleBorder(),
-                                child: SizedBox(
-                                  width: 38,
-                                  height: 38,
-                                  child: Icon(
-                                    Icons.arrow_downward,
-                                    size: 18,
-                                    color: palette.text,
-                                  ),
+                  child: Builder(
+                    builder: (context) {
+                      final trigger = _autocompleteDismissed
+                          ? null
+                          : _autocompleteTrigger;
+                      final suggestions = trigger == null
+                          ? const <AutocompleteItem>[]
+                          : buildAutocompleteItems(
+                              trigger: trigger,
+                              room: room,
+                              packs: _packs,
+                              catalog: _emojiCatalog,
+                              palette: palette,
+                            );
+                      final clampedIndex = suggestions.isEmpty
+                          ? 0
+                          : _autocompleteIndex.clamp(0, suggestions.length - 1);
+                      return Column(
+                        children: [
+                          Expanded(
+                            child: Stack(
+                              children: [
+                                _buildTimeline(
+                                  layout,
+                                  hideMembership: hideMembership,
                                 ),
-                              ),
+                                if (_showScrollDown)
+                                  Positioned(
+                                    right: 16,
+                                    bottom: 12,
+                                    child: Tooltip(
+                                      message: context.l10n.scrollToBottom,
+                                      child: Material(
+                                        color: palette.surface,
+                                        elevation: 4,
+                                        shape: CircleBorder(
+                                          side: BorderSide(color: palette.line),
+                                        ),
+                                        child: InkWell(
+                                          onTap: _scrollToBottom,
+                                          customBorder: const CircleBorder(),
+                                          child: SizedBox(
+                                            width: 38,
+                                            height: 38,
+                                            child: Icon(
+                                              Icons.arrow_downward,
+                                              size: 18,
+                                              color: palette.text,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (suggestions.isNotEmpty)
+                                  Positioned(
+                                    left: 12,
+                                    right: 12,
+                                    bottom: 8,
+                                    child: ComposerAutocompleteBar(
+                                      items: suggestions,
+                                      selectedIndex: clampedIndex,
+                                      onSelect: _applyAutocompleteItem,
+                                      onHover: (index) {
+                                        setState(
+                                          () => _autocompleteIndex = index,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                    ],
+                          _Composer(
+                            controller: _input,
+                            focusNode: _focus,
+                            enabled: !_sending,
+                            editing: _editing != null,
+                            onSend: _send,
+                            onEmoji: _openEmojiPicker,
+                            onAttach: _pickAttachment,
+                            onPhotos: _pickImages,
+                            onMore: _showComposeMenu,
+                            onPaste: () =>
+                                _pasteFromClipboard(fallbackToText: true),
+                            recordingVoice: _recordingVoice,
+                            voiceElapsedSec: _voiceElapsedSec,
+                            onStartVoice: _startVoiceRecording,
+                            onCancelVoice: _cancelVoiceRecording,
+                            onSendVoice: _sendVoiceRecording,
+                            emojiBoard: _emojiBoard,
+                            banner: _composerBanner(context),
+                            pendingAttachments: _pendingAttachments,
+                            onRemoveAttachment: (index) {
+                              setState(
+                                () => _pendingAttachments.removeAt(index),
+                              );
+                            },
+                            onClearAttachments: () {
+                              setState(() => _pendingAttachments.clear());
+                            },
+                            autocompleteItems: suggestions,
+                            autocompleteIndex: clampedIndex,
+                            onAutocompleteMove: (delta) {
+                              if (suggestions.isEmpty) return;
+                              setState(() {
+                                _autocompleteIndex =
+                                    (clampedIndex + delta) % suggestions.length;
+                                if (_autocompleteIndex < 0) {
+                                  _autocompleteIndex += suggestions.length;
+                                }
+                              });
+                            },
+                            onAutocompleteSelect: _applyAutocompleteItem,
+                            onAutocompleteDismiss: () {
+                              setState(() => _autocompleteDismissed = true);
+                            },
+                            onCancelBanner:
+                                (_replyTo != null || _editing != null)
+                                ? _cancelReply
+                                : null,
+                            onEditLast: _editLatestOwnMessage,
+                            typing: _typingText(context),
+                            onChanged: _onInputChanged,
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                ),
-                Builder(
-                  builder: (context) {
-                    final trigger = _autocompleteDismissed
-                        ? null
-                        : _autocompleteTrigger;
-                    final suggestions = trigger == null
-                        ? const <AutocompleteItem>[]
-                        : buildAutocompleteItems(
-                            trigger: trigger,
-                            room: room,
-                            packs: _packs,
-                            catalog: _emojiCatalog,
-                            palette: palette,
-                          );
-                    final clampedIndex = suggestions.isEmpty
-                        ? 0
-                        : _autocompleteIndex.clamp(0, suggestions.length - 1);
-                    return _Composer(
-                      controller: _input,
-                      focusNode: _focus,
-                      enabled: !_sending,
-                      editing: _editing != null,
-                      onSend: _send,
-                      onEmoji: _openEmojiPicker,
-                      onAttach: _pickAttachment,
-                      onPhotos: _pickImages,
-                      onMore: _showComposeMenu,
-                      onPaste: () => _pasteFromClipboard(fallbackToText: true),
-                      recordingVoice: _recordingVoice,
-                      voiceElapsedSec: _voiceElapsedSec,
-                      onStartVoice: _startVoiceRecording,
-                      onCancelVoice: _cancelVoiceRecording,
-                      onSendVoice: _sendVoiceRecording,
-                      emojiBoard: _emojiBoard,
-                      banner: _composerBanner(context),
-                      pendingAttachments: _pendingAttachments,
-                      onRemoveAttachment: (index) {
-                        setState(() => _pendingAttachments.removeAt(index));
-                      },
-                      onClearAttachments: () {
-                        setState(() => _pendingAttachments.clear());
-                      },
-                      autocompleteItems: suggestions,
-                      autocompleteIndex: clampedIndex,
-                      onAutocompleteMove: (delta) {
-                        if (suggestions.isEmpty) return;
-                        setState(() {
-                          _autocompleteIndex =
-                              (clampedIndex + delta) % suggestions.length;
-                          if (_autocompleteIndex < 0) {
-                            _autocompleteIndex += suggestions.length;
-                          }
-                        });
-                      },
-                      onAutocompleteSelect: _applyAutocompleteItem,
-                      onAutocompleteHover: (index) {
-                        setState(() => _autocompleteIndex = index);
-                      },
-                      onAutocompleteDismiss: () {
-                        setState(() => _autocompleteDismissed = true);
-                      },
-                      onCancelBanner: (_replyTo != null || _editing != null)
-                          ? _cancelReply
-                          : null,
-                      onEditLast: _editLatestOwnMessage,
-                      typing: _typingText(context),
-                      onChanged: _onInputChanged,
-                    );
-                  },
                 ),
               ],
             ),
@@ -2493,7 +2533,8 @@ class _EventRowState extends State<_EventRow> {
           onLongPress: () => _openActionsFromTouch(context),
           onSecondaryTapUp: (details) =>
               _showActions(context, globalPosition: details.globalPosition),
-          onDoubleTap: _isMedia || isPoll || _isEncryptedFallback
+          onDoubleTap:
+              !_isTouchPlatform || _isMedia || isPoll || _isEncryptedFallback
               ? null
               : () => _react('❤️'),
           child: Row(
@@ -2504,13 +2545,23 @@ class _EventRowState extends State<_EventRow> {
                 child: widget.showHeader
                     ? Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: UserAvatar(
-                          client: room.client,
-                          userId: event.senderId,
-                          displayName: senderName,
-                          avatarUrl: sender.avatarUrl,
-                          size: 34,
-                          radius: 10,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => showMemberProfileSheet(
+                              context: context,
+                              room: room,
+                              member: sender,
+                            ),
+                            child: UserAvatar(
+                              client: room.client,
+                              userId: event.senderId,
+                              displayName: senderName,
+                              avatarUrl: sender.avatarUrl,
+                              size: 34,
+                              radius: 10,
+                            ),
+                          ),
                         ),
                       )
                     : Padding(
@@ -2535,12 +2586,22 @@ class _EventRowState extends State<_EventRow> {
                         child: Row(
                           children: [
                             Flexible(
-                              child: Text(
-                                senderName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.titleSmall?.copyWith(
-                                  color: nameColor,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: GestureDetector(
+                                  onTap: () => showMemberProfileSheet(
+                                    context: context,
+                                    room: room,
+                                    member: sender,
+                                  ),
+                                  child: Text(
+                                    senderName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleSmall?.copyWith(
+                                      color: nameColor,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -2634,11 +2695,21 @@ class _EventRowState extends State<_EventRow> {
           if (widget.showHeader && !widget.own)
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 4),
-              child: Text(
-                senderName,
-                style: textTheme.labelSmall?.copyWith(
-                  color: nameColor,
-                  fontWeight: FontWeight.w600,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => showMemberProfileSheet(
+                    context: context,
+                    room: room,
+                    member: sender,
+                  ),
+                  child: Text(
+                    senderName,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: nameColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -2650,7 +2721,11 @@ class _EventRowState extends State<_EventRow> {
               onLongPress: () => _openActionsFromTouch(context),
               onSecondaryTapUp: (details) =>
                   _showActions(context, globalPosition: details.globalPosition),
-              onDoubleTap: _isMedia || isPoll || _isEncryptedFallback
+              onDoubleTap:
+                  !_isTouchPlatform ||
+                      _isMedia ||
+                      isPoll ||
+                      _isEncryptedFallback
                   ? null
                   : () => _react('❤️'),
               child: isPoll
@@ -2712,13 +2787,23 @@ class _EventRowState extends State<_EventRow> {
                   child: widget.showHeader
                       ? Padding(
                           padding: const EdgeInsets.only(top: 18),
-                          child: UserAvatar(
-                            client: room.client,
-                            userId: event.senderId,
-                            displayName: senderName,
-                            avatarUrl: sender.avatarUrl,
-                            size: 30,
-                            radius: 9,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () => showMemberProfileSheet(
+                                context: context,
+                                room: room,
+                                member: sender,
+                              ),
+                              child: UserAvatar(
+                                client: room.client,
+                                userId: event.senderId,
+                                displayName: senderName,
+                                avatarUrl: sender.avatarUrl,
+                                size: 30,
+                                radius: 9,
+                              ),
+                            ),
                           ),
                         )
                       : null,
@@ -4007,7 +4092,6 @@ class _Composer extends StatefulWidget {
     required this.autocompleteIndex,
     required this.onAutocompleteMove,
     required this.onAutocompleteSelect,
-    required this.onAutocompleteHover,
     required this.onAutocompleteDismiss,
     this.onCancelBanner,
     this.onEditLast,
@@ -4039,7 +4123,6 @@ class _Composer extends StatefulWidget {
   final int autocompleteIndex;
   final ValueChanged<int> onAutocompleteMove;
   final ValueChanged<AutocompleteItem> onAutocompleteSelect;
-  final ValueChanged<int> onAutocompleteHover;
   final VoidCallback onAutocompleteDismiss;
   final VoidCallback? onCancelBanner;
   final VoidCallback? onEditLast;
@@ -4144,12 +4227,17 @@ class _ComposerState extends State<_Composer> {
             minLines: 1,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontSize: 14, height: 1.35),
+            textAlignVertical: TextAlignVertical.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontSize: 14,
+              height: 1.35,
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
             strutStyle: const StrutStyle(
               fontSize: 14,
               height: 1.35,
               forceStrutHeight: true,
+              leadingDistribution: TextLeadingDistribution.even,
             ),
             decoration: InputDecoration(
               isDense: true,
@@ -4162,7 +4250,7 @@ class _ComposerState extends State<_Composer> {
               focusedBorder: InputBorder.none,
               contentPadding: compact
                   ? const EdgeInsets.symmetric(horizontal: 6, vertical: 11)
-                  : const EdgeInsets.fromLTRB(6, 9, 6, 11),
+                  : const EdgeInsets.fromLTRB(6, 7.5, 6, 13.5),
             ),
           ),
         );
@@ -4237,12 +4325,6 @@ class _ComposerState extends State<_Composer> {
                       ),
                     ),
                   ?widget.banner,
-                  ComposerAutocompleteBar(
-                    items: widget.autocompleteItems,
-                    selectedIndex: widget.autocompleteIndex,
-                    onSelect: widget.onAutocompleteSelect,
-                    onHover: widget.onAutocompleteHover,
-                  ),
                   PendingAttachmentsBar(
                     attachments: widget.pendingAttachments,
                     onRemove: widget.onRemoveAttachment,
@@ -4434,7 +4516,7 @@ class _ComposerState extends State<_Composer> {
                                 ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(
-                                    compact ? 12 : 13,
+                                    compact ? 12 : 14,
                                   ),
                                 ),
                               ),

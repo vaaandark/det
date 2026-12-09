@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:det/core/app_updater_io.dart';
@@ -175,33 +174,26 @@ void main() {
       isTrue,
     );
 
-    // Step 2: Run our generated PowerShell replacer script (relaunch: false).
-    final scriptPath = p.join(tmp.path, 'apply_test.ps1');
-    final script = buildWindowsUpdaterScript(
-      targetPid: 99999999, // Already exited
-      stageRoot: extracted.payloadRoot,
-      stageDir: extracted.stageDir,
-      installDir: installDir.path,
-      exePath: exePath,
+    // Step 2: Exercise the real detached applyDesktopUpdateAndRestart() path
+    // (ProcessStartMode.detached via cmd.exe -> hidden powershell.exe).
+    await applyDesktopUpdateAndRestart(
       archivePath: zipPath,
+      extracted: extracted,
+      executablePathOverride: exePath,
+      scriptDirOverride: tmp.path,
+      targetPidOverride: 99999999, // Already exited
       relaunch: false,
+      exitAfterLaunch: false,
     );
-    await File(scriptPath).writeAsBytes(<int>[
-      0xEF,
-      0xBB,
-      0xBF,
-      ...utf8.encode(script),
-    ], flush: true);
 
-    final applyRes = await Process.run('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      scriptPath,
-    ]);
-    expect(applyRes.exitCode, 0, reason: '${applyRes.stderr}');
+    // Poll until the detached updater finishes copying and cleans up stageDir.
+    for (var i = 0; i < 60; i++) {
+      if (!await Directory(extracted.stageDir).exists() &&
+          await File(exePath).readAsString() == 'new-binary-v2') {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
 
     // Verify updated files, added files, preserved user file, and temp cleanup.
     expect(await File(exePath).readAsString(), 'new-binary-v2');
@@ -213,6 +205,10 @@ void main() {
     expect(await File(userFile).readAsString(), 'do-not-delete');
     expect(await Directory(extracted.stageDir).exists(), isFalse);
     expect(await File(zipPath).exists(), isFalse);
-    expect(await File(scriptPath).exists(), isFalse);
+    final remainingScripts = await tmp
+        .list()
+        .where((e) => e.path.endsWith('.ps1'))
+        .toList();
+    expect(remainingScripts, isEmpty);
   }, skip: !Platform.isWindows);
 }
