@@ -54,10 +54,7 @@ Future<void> forwardEventToRoom(Event event, Room target) async {
   if (body.isEmpty) return;
 
   if (msgtype == MessageTypes.Emote) {
-    await target.sendEvent({
-      'msgtype': MessageTypes.Emote,
-      'body': body,
-    });
+    await target.sendEvent({'msgtype': MessageTypes.Emote, 'body': body});
     return;
   }
 
@@ -159,11 +156,7 @@ Future<void> showShareTargetSheet({
 }
 
 class _ForwardRoomPicker extends StatefulWidget {
-  const _ForwardRoomPicker({
-    required this.client,
-    this.title,
-    this.subtitle,
-  });
+  const _ForwardRoomPicker({required this.client, this.title, this.subtitle});
 
   final Client client;
   final String? title;

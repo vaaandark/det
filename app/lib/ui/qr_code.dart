@@ -113,12 +113,7 @@ Future<void> showQrCodeSheet({
       return SafeArea(
         top: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            isDesktopUi(sheet) ? 16 : 4,
-            20,
-            22,
-          ),
+          padding: EdgeInsets.fromLTRB(20, isDesktopUi(sheet) ? 16 : 4, 20, 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

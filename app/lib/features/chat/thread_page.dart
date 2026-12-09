@@ -176,198 +176,198 @@ class _ThreadPageState extends State<ThreadPage> {
         },
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(context.l10n.thread),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.det.line),
-        ),
-        actions: [
-          IconButton(
-            onPressed: _loading ? null : _load,
-            tooltip: context.l10n.refresh,
-            icon: const Icon(Icons.refresh, size: 20),
+        appBar: AppBar(
+          title: Text(context.l10n.thread),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Divider(height: 1, color: context.det.line),
           ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  children: [
-                    _RootCard(
-                      room: room,
-                      user: rootUser,
-                      time: formatStamp(
-                        root.originServerTs,
-                        Localizations.localeOf(context).toString(),
-                      ),
-                      body: _rootBody(),
-                    ),
-                    const SizedBox(height: 12),
-                    Divider(color: context.det.line),
-                    const SizedBox(height: 6),
-                    if (_loading)
-                      const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(20),
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      )
-                    else if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          context.l10n.searchFailed('$_error'),
-                          style: TextStyle(color: context.det.danger),
-                        ),
-                      )
-                    else if (_replies.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: Text(
-                            context.l10n.noThreadReplies,
-                            style: textTheme.bodySmall,
-                          ),
-                        ),
-                      )
-                    else
-                      for (final reply in _replies)
-                        _ReplyTile(
-                          room: room,
-                          reply: reply,
-                          user: _userOf(reply.senderId),
-                        ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                decoration: BoxDecoration(
-                  color: context.det.ink,
-                  border: Border(top: BorderSide(color: context.det.line)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+          actions: [
+            IconButton(
+              onPressed: _loading ? null : _load,
+              tooltip: context.l10n.refresh,
+              icon: const Icon(Icons.refresh, size: 20),
+            ),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                     children: [
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: context.det.inkSoft,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: context.det.line),
+                      _RootCard(
+                        room: room,
+                        user: rootUser,
+                        time: formatStamp(
+                          root.originServerTs,
+                          Localizations.localeOf(context).toString(),
+                        ),
+                        body: _rootBody(),
+                      ),
+                      const SizedBox(height: 12),
+                      Divider(color: context.det.line),
+                      const SizedBox(height: 6),
+                      if (_loading)
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(20),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
                           ),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: CallbackShortcuts(
-                            bindings: {
-                              const SingleActivator(
-                                LogicalKeyboardKey.enter,
-                              ): () {
-                                final composing = _input.value.composing;
-                                if (composing.isValid &&
-                                    !composing.isCollapsed) {
-                                  return;
-                                }
-                                if (!_sending) _send();
+                        )
+                      else if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            context.l10n.searchFailed('$_error'),
+                            style: TextStyle(color: context.det.danger),
+                          ),
+                        )
+                      else if (_replies.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: Text(
+                              context.l10n.noThreadReplies,
+                              style: textTheme.bodySmall,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final reply in _replies)
+                          _ReplyTile(
+                            room: room,
+                            reply: reply,
+                            user: _userOf(reply.senderId),
+                          ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  decoration: BoxDecoration(
+                    color: context.det.ink,
+                    border: Border(top: BorderSide(color: context.det.line)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: context.det.inkSoft,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: context.det.line),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: CallbackShortcuts(
+                              bindings: {
+                                const SingleActivator(
+                                  LogicalKeyboardKey.enter,
+                                ): () {
+                                  final composing = _input.value.composing;
+                                  if (composing.isValid &&
+                                      !composing.isCollapsed) {
+                                    return;
+                                  }
+                                  if (!_sending) _send();
+                                },
+                                const SingleActivator(
+                                  LogicalKeyboardKey.numpadEnter,
+                                ): () {
+                                  final composing = _input.value.composing;
+                                  if (composing.isValid &&
+                                      !composing.isCollapsed) {
+                                    return;
+                                  }
+                                  if (!_sending) _send();
+                                },
                               },
-                              const SingleActivator(
-                                LogicalKeyboardKey.numpadEnter,
-                              ): () {
-                                final composing = _input.value.composing;
-                                if (composing.isValid &&
-                                    !composing.isCollapsed) {
-                                  return;
-                                }
-                                if (!_sending) _send();
-                              },
-                            },
-                            child: TextField(
-                              controller: _input,
-                              focusNode: _focus,
-                              enabled: !_sending,
-                              minLines: 1,
-                              maxLines: 5,
-                              textAlignVertical: TextAlignVertical.center,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
-                                    height: 1.32,
-                                    leadingDistribution:
-                                        TextLeadingDistribution.even,
-                                  ),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                filled: false,
-                                hintText: context.l10n.messageHint,
-                                hintStyle: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
+                              child: TextField(
+                                controller: _input,
+                                focusNode: _focus,
+                                enabled: !_sending,
+                                minLines: 1,
+                                maxLines: 5,
+                                textAlignVertical: TextAlignVertical.center,
+                                style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
-                                      color: context.det.textDim,
                                       height: 1.32,
                                       leadingDistribution:
                                           TextLeadingDistribution.even,
                                     ),
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.fromLTRB(
-                                  0,
-                                  9.5,
-                                  0,
-                                  12.5,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: false,
+                                  hintText: context.l10n.messageHint,
+                                  hintStyle: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(
+                                        color: context.det.textDim,
+                                        height: 1.32,
+                                        leadingDistribution:
+                                            TextLeadingDistribution.even,
+                                      ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.fromLTRB(
+                                    0,
+                                    9.5,
+                                    0,
+                                    12.5,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _input,
-                        builder: (context, value, _) {
-                          final canSend =
-                              !_sending && value.text.trim().isNotEmpty;
-                          final palette = context.det;
-                          return IconButton.filled(
-                            onPressed: canSend ? _send : null,
-                            tooltip: context.l10n.send,
-                            icon: const Icon(Icons.arrow_upward, size: 20),
-                            style: IconButton.styleFrom(
-                              backgroundColor: palette.accent,
-                              foregroundColor: palette.accentInk,
-                              disabledBackgroundColor: palette.surfaceHigh,
-                              disabledForegroundColor: palette.textDim
-                                  .withValues(alpha: 0.45),
-                              minimumSize: const Size(44, 44),
-                              maximumSize: const Size(44, 44),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _input,
+                          builder: (context, value, _) {
+                            final canSend =
+                                !_sending && value.text.trim().isNotEmpty;
+                            final palette = context.det;
+                            return IconButton.filled(
+                              onPressed: canSend ? _send : null,
+                              tooltip: context.l10n.send,
+                              icon: const Icon(Icons.arrow_upward, size: 20),
+                              style: IconButton.styleFrom(
+                                backgroundColor: palette.accent,
+                                foregroundColor: palette.accentInk,
+                                disabledBackgroundColor: palette.surfaceHigh,
+                                disabledForegroundColor: palette.textDim
+                                    .withValues(alpha: 0.45),
+                                minimumSize: const Size(44, 44),
+                                maximumSize: const Size(44, 44),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 }

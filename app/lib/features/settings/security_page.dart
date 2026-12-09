@@ -920,9 +920,7 @@ class _SecurityPageState extends State<SecurityPage> {
                     ),
                     child: ListTile(
                       leading: Icon(
-                        enabled
-                            ? Icons.lock_outline
-                            : Icons.lock_open_outlined,
+                        enabled ? Icons.lock_outline : Icons.lock_open_outlined,
                         color: context.det.accent,
                       ),
                       title: Text(context.l10n.appLock),

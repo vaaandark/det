@@ -304,7 +304,11 @@ class _RoomListPageState extends State<RoomListPage> {
           if (room.isUnread || room.notificationCount > 0)
             row('mark_read', Icons.done_all, l10n.markAsRead)
           else
-            row('mark_unread', Icons.mark_chat_unread_outlined, l10n.markAsUnread),
+            row(
+              'mark_unread',
+              Icons.mark_chat_unread_outlined,
+              l10n.markAsUnread,
+            ),
           row(
             'favorite',
             room.isFavourite ? Icons.star : Icons.star_border,
@@ -1786,7 +1790,11 @@ class _RoomListPageState extends State<RoomListPage> {
     final palette = context.det;
     final unreadRooms = _unreadRoomCount(space);
     final items = <(_RoomFilter, String, int?)>[
-      (_RoomFilter.unread, context.l10n.filterUnread, unreadRooms > 0 ? unreadRooms : null),
+      (
+        _RoomFilter.unread,
+        context.l10n.filterUnread,
+        unreadRooms > 0 ? unreadRooms : null,
+      ),
       (_RoomFilter.favorites, context.l10n.filterFavorites, null),
       (_RoomFilter.people, context.l10n.filterPeople, null),
       (_RoomFilter.rooms, context.l10n.filterRooms, null),
@@ -1830,7 +1838,9 @@ class _RoomListPageState extends State<RoomListPage> {
                         label,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontSize: 12,
-                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                           color: active ? palette.accent : palette.textDim,
                         ),
                       ),
