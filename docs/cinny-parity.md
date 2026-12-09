@@ -67,7 +67,7 @@
 | 消息全文搜索 | ✅ | 全局 + 房间内 /search，结果带上下文与命中高亮 |
 | 未读 / 通知计数 | ✅ | |
 | 系统通知 | ✅ | 桌面/Android/Web |
-| 推送（UnifiedPush） | 🟡 | Android 设置页、ntfy 分发器检测、端点获取与 Matrix pusher 注册已验证；推送接收待验证 |
+| 推送（UnifiedPush） | ✅ | Android 设置、ntfy 分发器、Matrix pusher 注册；后台收到真实 Matrix 推送并弹出 det 通知已验证 |
 
 ## 界面
 
@@ -86,5 +86,5 @@
 
 1. 有效 registration token 的成功注册验证
 2. SSO 成功登录验证（需支持 SSO 的账号）
-3. UnifiedPush 推送接收验证（端点已注册，需实际投递测试）
+3. Windows 播放的人工点击验证
 4. Windows 播放的人工点击验证
