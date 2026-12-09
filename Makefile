@@ -2,7 +2,7 @@ SHELL := /bin/bash
 APP := app
 
 .PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto smoke-features seed-demo \
-	build-linux win-build win-run win-shot build-web apk fonts check-secrets hooks clean
+	build-linux win-build win-run win-shot build-web apk verify-apk fonts check-secrets hooks clean
 
 help:
 	@echo "det — Matrix 客户端"
@@ -93,7 +93,12 @@ build-web:
 	cd $(APP) && flutter build web --release
 
 apk:
-	cd $(APP) && flutter build apk --release
+	@build_num=$$(git rev-list --count HEAD); \
+	cd $(APP) && ORG_GRADLE_PROJECT_requireReleaseSigning=true flutter build apk --release --build-number=$$build_num
+	./scripts/verify-apk-signing.sh
+
+verify-apk:
+	./scripts/verify-apk-signing.sh
 
 fonts:
 	./tool/fetch_fonts.sh

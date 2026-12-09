@@ -12,6 +12,12 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+val requireReleaseSigning = project.hasProperty("requireReleaseSigning")
+if (requireReleaseSigning && !keystorePropertiesFile.exists()) {
+    throw GradleException(
+        "Release signing is required (requireReleaseSigning) but android/key.properties is missing."
+    )
+}
 
 android {
     namespace = "top.vaaandark.det"
@@ -50,9 +56,13 @@ android {
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {
+                val ksFile = file(keystoreProperties["storeFile"] as String)
+                if (!ksFile.exists()) {
+                    throw GradleException("Release keystore file not found: ${ksFile.absolutePath}")
+                }
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = file(keystoreProperties["storeFile"] as String)
+                storeFile = ksFile
                 storePassword = keystoreProperties["storePassword"] as String
             }
         }

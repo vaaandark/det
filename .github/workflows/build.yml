@@ -126,6 +126,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -154,6 +156,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          IS_OFFICIAL_PUBLISH: ${{ github.repository == 'vaaandark/det' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/release.jks
@@ -163,14 +166,33 @@ jobs:
           keyAlias=${KEY_ALIAS:-det}
           storeFile=$GITHUB_WORKSPACE/app/android/release.jks
           EOF
+            echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
+          elif [ "$IS_OFFICIAL_PUBLISH" = "true" ]; then
+            echo "error: ANDROID_KEYSTORE_BASE64 secret is missing on official publish build" >&2
+            exit 1
+          else
+            echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
           fi
       - name: Build
         working-directory: app
         run: |
+          BUILD_NUMBER=$(git rev-list --count HEAD)
+          EXTRA_ARGS=(--build-number="$BUILD_NUMBER")
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            EXTRA_ARGS+=(--build-name="${GITHUB_REF_NAME#v}")
+          fi
           flutter pub get
-          flutter build apk --release
-      - name: Rename
-        run: cp app/build/app/outputs/flutter-apk/app-release.apk det-android.apk
+          if [ "${RELEASE_SIGNED:-false}" = "true" ]; then
+            ORG_GRADLE_PROJECT_requireReleaseSigning=true flutter build apk --release "${EXTRA_ARGS[@]}"
+          else
+            flutter build apk --release "${EXTRA_ARGS[@]}"
+          fi
+      - name: Rename & verify signing
+        run: |
+          cp app/build/app/outputs/flutter-apk/app-release.apk det-android.apk
+          if [ "${RELEASE_SIGNED:-false}" = "true" ]; then
+            ./scripts/verify-apk-signing.sh det-android.apk
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: det-android
