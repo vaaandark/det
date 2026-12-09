@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -256,78 +257,315 @@ class _AttachmentImageState extends State<AttachmentImage> {
   }
 
   void _openViewer(BuildContext context, MatrixFile file) {
+    final info = widget.event.infoMap;
+    final w = (info['w'] as num?)?.toInt();
+    final h = (info['h'] as num?)?.toInt();
+    final rawName = widget.event.body.trim();
+    final name = rawName.isEmpty ? 'image.png' : rawName;
+    final dimensions = (w != null && h != null && w > 0 && h > 0)
+        ? '$w × $h'
+        : null;
+
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: true,
+        barrierColor: Colors.black,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (_, _, _) => ImageLightboxPage(
+          bytes: file.bytes,
+          fileName: name,
+          dimensions: dimensions,
+        ),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
+    );
+  }
+}
+
+/// Full-screen opaque black image viewer with pinch-to-zoom, double-tap zoom,
+/// tap-to-toggle chrome, swipe-down dismiss, and one-tap save.
+class ImageLightboxPage extends StatefulWidget {
+  const ImageLightboxPage({
+    super.key,
+    required this.bytes,
+    required this.fileName,
+    this.dimensions,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String? dimensions;
+
+  @override
+  State<ImageLightboxPage> createState() => _ImageLightboxPageState();
+}
+
+class _ImageLightboxPageState extends State<ImageLightboxPage>
+    with SingleTickerProviderStateMixin {
+  final TransformationController _transform = TransformationController();
+  late final AnimationController _zoomAnim;
+  Animation<Matrix4>? _matrixTween;
+  bool _showChrome = true;
+  Offset? _doubleTapPos;
+  double _dragDy = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _zoomAnim =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+        )..addListener(() {
+          final value = _matrixTween?.value;
+          if (value != null) _transform.value = value;
+        });
+  }
+
+  @override
+  void dispose() {
+    _zoomAnim.dispose();
+    _transform.dispose();
+    super.dispose();
+  }
+
+  bool get _isZoomed => _transform.value.getMaxScaleOnAxis() > 1.05;
+
+  void _handleDoubleTap() {
+    final target = Matrix4.identity();
+    if (!_isZoomed) {
+      final pos = _doubleTapPos;
+      const scale = 2.6;
+      if (pos != null) {
+        final dx = -pos.dx * (scale - 1);
+        final dy = -pos.dy * (scale - 1);
+        target.translateByDouble(dx, dy, 0, 1);
+      }
+      target.scaleByDouble(scale, scale, 1, 1);
+    }
+    _matrixTween = Matrix4Tween(
+      begin: _transform.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: _zoomAnim, curve: Curves.easeOutCubic));
+    _zoomAnim.forward(from: 0);
+  }
+
+  Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.92),
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(12),
-        child: Stack(
-          children: [
-            Positioned.fill(
+    try {
+      final result = await saveAttachment(widget.fileName, widget.bytes);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            kIsWeb
+                ? l10n.downloadStarted(widget.fileName)
+                : l10n.savedTo(result),
+          ),
+        ),
+      );
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.downloadFailed('$error'))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final opacity = (1.0 - (_dragDy.abs() / 320.0)).clamp(0.35, 1.0);
+    return Scaffold(
+      backgroundColor: Colors.black.withValues(alpha: opacity),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            onTap: () => setState(() => _showChrome = !_showChrome),
+            onDoubleTapDown: (details) => _doubleTapPos = details.localPosition,
+            onDoubleTap: _handleDoubleTap,
+            onVerticalDragUpdate: (details) {
+              if (_isZoomed) return;
+              setState(() => _dragDy += details.delta.dy);
+            },
+            onVerticalDragEnd: (details) {
+              if (_isZoomed) return;
+              final velocity = details.primaryVelocity ?? 0;
+              if (_dragDy.abs() > 110 || velocity.abs() > 750) {
+                Navigator.of(context).pop();
+              } else {
+                setState(() => _dragDy = 0);
+              }
+            },
+            child: Transform.translate(
+              offset: Offset(0, _dragDy),
               child: InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 6,
-                child: Image.memory(
-                  file.bytes,
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.high,
-                  gaplessPlayback: true,
+                transformationController: _transform,
+                minScale: 1.0,
+                maxScale: 6.0,
+                child: Center(
+                  child: Image.memory(
+                    widget.bytes,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    gaplessPlayback: true,
+                  ),
                 ),
               ),
             ),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: dialogContext.l10n.download,
-                    onPressed: () async {
-                      try {
-                        final rawName = widget.event.body.trim();
-                        final name = rawName.isEmpty ? 'image.png' : rawName;
-                        final result = await saveAttachment(name, file.bytes);
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              kIsWeb
-                                  ? l10n.downloadStarted(name)
-                                  : l10n.savedTo(result),
+          ),
+          IgnorePointer(
+            ignoring: !_showChrome,
+            child: AnimatedOpacity(
+              opacity: _showChrome ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 160),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.72),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: context.l10n.close,
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(
+                              Icons.arrow_back,
+                              color: Colors.white,
                             ),
                           ),
-                        );
-                      } catch (error) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(l10n.downloadFailed('$error')),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.fileName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (widget.dimensions != null)
+                                  Text(
+                                    widget.dimensions!,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        );
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.download_outlined,
-                      color: Colors.white,
-                    ),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.black.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.black.withValues(alpha: 0.55),
+                          IconButton(
+                            tooltip: context.l10n.download,
+                            onPressed: _save,
+                            icon: const Icon(
+                              Icons.download_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact square image thumbnail used inside reply quote bars.
+class ReplyImageThumb extends StatefulWidget {
+  const ReplyImageThumb({super.key, required this.event, this.size = 36});
+
+  final Event event;
+  final double size;
+
+  @override
+  State<ReplyImageThumb> createState() => _ReplyImageThumbState();
+}
+
+class _ReplyImageThumbState extends State<ReplyImageThumb> {
+  Future<MatrixFile>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _loadOriginal(widget.event);
+  }
+
+  @override
+  void didUpdateWidget(covariant ReplyImageThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.event.eventId != widget.event.eventId) {
+      _future = _loadOriginal(widget.event);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = _peekOriginal(widget.event);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: FutureBuilder<MatrixFile>(
+          future: _future,
+          initialData: initial,
+          builder: (context, snapshot) {
+            final file = snapshot.data;
+            if (file == null) {
+              return ColoredBox(
+                color: context.det.surfaceHigh,
+                child: Icon(
+                  Icons.image_outlined,
+                  size: 18,
+                  color: context.det.textDim,
+                ),
+              );
+            }
+            return Image.memory(
+              file.bytes,
+              width: widget.size,
+              height: widget.size,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: context.det.surfaceHigh,
+                child: Icon(
+                  Icons.image_outlined,
+                  size: 18,
+                  color: context.det.textDim,
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -794,7 +795,11 @@ class _ChatPageState extends State<ChatPage> {
       }
       for (var i = 0; i < attachments.length; i++) {
         try {
-          await sendPastedAttachment(widget.room, attachments[i]);
+          await sendPastedAttachment(
+            widget.room,
+            attachments[i],
+            inReplyTo: (i == 0 && text.isEmpty) ? replyTo : null,
+          );
         } catch (error) {
           failedAttachments.addAll(attachments.sublist(i));
           rethrow;
@@ -1166,18 +1171,25 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (picked.isEmpty || !mounted) return;
 
-    setState(() => _sending = true);
+    final replyTo = _replyTo;
+    setState(() {
+      _sending = true;
+      _replyTo = null;
+    });
     try {
-      for (final photo in picked) {
+      for (var i = 0; i < picked.length; i++) {
+        final photo = picked[i];
         await sendOriginalAttachment(
           widget.room,
           bytes: photo.bytes,
           name: photo.name,
           mimeType: photo.mimeType,
+          inReplyTo: i == 0 ? replyTo : null,
         );
       }
     } catch (error) {
       if (mounted) {
+        setState(() => _replyTo ??= replyTo);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
         );
@@ -1202,8 +1214,13 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (picked.isEmpty || !mounted) return;
 
-    setState(() => _sending = true);
+    final replyTo = _replyTo;
+    setState(() {
+      _sending = true;
+      _replyTo = null;
+    });
     try {
+      var replied = false;
       for (final item in picked) {
         final bytes = await item.readAsBytes();
         if (bytes.isEmpty) continue;
@@ -1212,10 +1229,13 @@ class _ChatPageState extends State<ChatPage> {
           bytes: bytes,
           name: item.name,
           mimeType: item.mimeType,
+          inReplyTo: replied ? null : replyTo,
         );
+        replied = true;
       }
     } catch (error) {
       if (mounted) {
+        setState(() => _replyTo ??= replyTo);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
         );
@@ -1243,9 +1263,21 @@ class _ChatPageState extends State<ChatPage> {
     }
     final reply = _replyTo;
     if (reply != null) {
+      final replyBody = switch (reply.messageType) {
+        MessageTypes.Image => context.l10n.image,
+        MessageTypes.Sticker => context.l10n.sticker,
+        MessageTypes.Video => context.l10n.video,
+        MessageTypes.Audio => context.l10n.audio,
+        MessageTypes.File => '${context.l10n.file}: ${reply.body}',
+        MessageTypes.Location => context.l10n.location,
+        _ =>
+          reply.inReplyToEventId() != null
+              ? stripReplyFallback(reply.body)
+              : reply.body,
+      };
       return _ComposerBanner(
         title: '${context.l10n.reply} ${eventSenderName(reply)}',
-        body: reply.body,
+        body: replyBody,
         onClose: _cancelReply,
       );
     }
@@ -2186,7 +2218,8 @@ class _EventRowState extends State<_EventRow> {
         onReply: () => widget.onReply(event),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onLongPress: () => _showActions(context),
+          onLongPress: () => _openActionsFromTouch(context),
+          onSecondaryTapUp: (_) => _showActions(context),
           onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2335,7 +2368,8 @@ class _EventRowState extends State<_EventRow> {
             enabled: MediaQuery.sizeOf(context).width < 700,
             onReply: () => widget.onReply(event),
             child: GestureDetector(
-              onLongPress: () => _showActions(context),
+              onLongPress: () => _openActionsFromTouch(context),
+              onSecondaryTapUp: (_) => _showActions(context),
               onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
               child: isPoll
                   ? PollCard(event: event, timeline: timeline)
@@ -2494,6 +2528,21 @@ class _EventRowState extends State<_EventRow> {
     );
   }
 
+  bool get _isTouchPlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  Widget _maybeSelectable(Widget child) =>
+      _isTouchPlatform ? child : SelectionArea(child: child);
+
+  void _openActionsFromTouch(BuildContext context) {
+    if (_isTouchPlatform) {
+      HapticFeedback.selectionClick();
+    }
+    _showActions(context);
+  }
+
   Widget _streamContent(
     BuildContext context,
     TextTheme textTheme,
@@ -2512,8 +2561,8 @@ class _EventRowState extends State<_EventRow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        SelectionArea(
-          child: MarkdownText(
+        _maybeSelectable(
+          MarkdownText(
             text: emote ? '${eventSenderName(event)} $body' : body,
             style: textTheme.bodyMedium?.copyWith(
               color: palette.text,
@@ -2546,8 +2595,8 @@ class _EventRowState extends State<_EventRow> {
     if (framelessEmoji) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: SelectionArea(
-          child: MarkdownText(
+        child: _maybeSelectable(
+          MarkdownText(
             text: body,
             style: textTheme.bodyMedium?.copyWith(color: palette.text),
             linkColor: own ? palette.accent : palette.secondary,
@@ -2580,8 +2629,8 @@ class _EventRowState extends State<_EventRow> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SelectionArea(
-            child: MarkdownText(
+          _maybeSelectable(
+            MarkdownText(
               text: emote ? '${eventSenderName(event)} $body' : body,
               style: textTheme.bodyMedium?.copyWith(
                 color: own ? palette.bubbleOwnText : palette.text,
@@ -2608,164 +2657,351 @@ class _EventRowState extends State<_EventRow> {
         break;
       }
     }
-    String quoteText;
+    final l10n = context.l10n;
+    String? senderLabel;
+    String snippet;
+    IconData? mediaIcon;
+    Event? thumbEvent;
     if (parent != null) {
+      senderLabel = eventSenderName(parent);
       final parentDisplay = parent.getDisplayEvent(timeline);
-      final parentBody = parent.inReplyToEventId() != null
-          ? stripReplyFallback(parentDisplay.body)
-          : parentDisplay.body;
-      quoteText = '${eventSenderName(parent)}: $parentBody';
+      if (parentDisplay.redacted) {
+        snippet = l10n.messageDeleted;
+      } else if (parentDisplay.messageType == MessageTypes.Image ||
+          parentDisplay.messageType == MessageTypes.Sticker) {
+        thumbEvent = parentDisplay;
+        mediaIcon = Icons.image_outlined;
+        snippet = parentDisplay.messageType == MessageTypes.Sticker
+            ? l10n.sticker
+            : l10n.image;
+      } else if (parentDisplay.messageType == MessageTypes.Video) {
+        mediaIcon = Icons.videocam_outlined;
+        snippet = l10n.video;
+      } else if (parentDisplay.messageType == MessageTypes.Audio) {
+        mediaIcon = Icons.mic_none_outlined;
+        snippet = l10n.audio;
+      } else if (parentDisplay.messageType == MessageTypes.File) {
+        mediaIcon = Icons.attach_file;
+        snippet = parentDisplay.body.trim().isEmpty
+            ? l10n.file
+            : parentDisplay.body.trim();
+      } else if (parentDisplay.messageType == MessageTypes.Location) {
+        mediaIcon = Icons.location_on_outlined;
+        snippet = l10n.location;
+      } else {
+        final rawBody = parent.inReplyToEventId() != null
+            ? stripReplyFallback(parentDisplay.body)
+            : parentDisplay.body;
+        final url = extractPreviewUrl(rawBody);
+        if (url != null) {
+          mediaIcon = Icons.link;
+          final cached = UrlPreviewService.peek(url);
+          final title = cached?.title?.trim();
+          snippet = (title != null && title.isNotEmpty)
+              ? title
+              : rawBody.replaceAll(RegExp(r'\s+'), ' ').trim();
+        } else {
+          snippet = rawBody.replaceAll(RegExp(r'\s+'), ' ').trim();
+        }
+      }
     } else {
       final fallbackLines = event.body
           .split('\n')
           .takeWhile((line) => line.startsWith('>'))
           .map((line) => line.replaceFirst(RegExp(r'^>\s?'), ''))
           .where((line) => line.trim().isNotEmpty)
-          .join(' ');
+          .join(' ')
+          .trim();
       if (fallbackLines.isEmpty) return null;
-      quoteText = fallbackLines;
+      final userMatch = RegExp(r'^<([^>]+)>\s*(.*)$').firstMatch(fallbackLines);
+      if (userMatch != null) {
+        senderLabel = userMatch.group(1);
+        snippet = userMatch.group(2)?.trim() ?? '';
+      } else {
+        snippet = fallbackLines;
+      }
+      if (snippet.isEmpty) snippet = fallbackLines;
     }
+
     final palette = context.det;
+    final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 5),
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(10),
         onTap: () => widget.onJumpToEvent(parentId),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(9, 5, 10, 5),
+          padding: const EdgeInsets.fromLTRB(9, 6, 10, 6),
           decoration: BoxDecoration(
             color: palette.inkSoft,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(10),
             border: Border(
-              left: BorderSide(color: palette.accent, width: 2.5),
+              left: BorderSide(color: palette.accent, width: 3),
               top: BorderSide(color: palette.line),
               right: BorderSide(color: palette.line),
               bottom: BorderSide(color: palette.line),
             ),
           ),
-          child: Text(
-            quoteText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelSmall,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (thumbEvent != null) ...[
+                ReplyImageThumb(event: thumbEvent, size: 36),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (senderLabel != null && senderLabel.isNotEmpty)
+                      Text(
+                        senderLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: palette.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (mediaIcon != null && thumbEvent == null) ...[
+                          Icon(mediaIcon, size: 13, color: palette.textDim),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          child: Text(
+                            snippet,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.textDim,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
+  void _showSelectTextDialog(BuildContext context) {
+    final display = event.getDisplayEvent(timeline);
+    final raw = event.inReplyToEventId() != null
+        ? stripReplyFallback(display.body)
+        : display.body;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: dialogContext.det.surface,
+        title: Text(dialogContext.l10n.selectText),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420, maxHeight: 340),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              raw,
+              style: Theme.of(dialogContext).textTheme.bodyMedium
+                  ?.copyWith(height: 1.5),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: raw));
+              Navigator.pop(dialogContext);
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+            },
+            child: Text(dialogContext.l10n.copyMessage),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.l10n.close),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showActions(BuildContext context) {
     final canEdit = widget.own && event.messageType == MessageTypes.Text;
-    final canDelete =
-        widget.own || room.canChangeStateEvent(EventTypes.RoomPowerLevels);
+    final canDelete = widget.own || room.canRedact;
     final canPin = room.canChangeStateEvent(EventTypes.RoomPinnedEvents);
     final pinned = room.pinnedEventIds.contains(event.eventId);
+    final isText = event.messageType == MessageTypes.Text;
+    const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
       showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.reply, color: sheet.det.accent),
-              title: Text(sheet.l10n.reply),
-              onTap: () {
-                Navigator.pop(sheet);
-                widget.onReply(event);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.copy, color: sheet.det.accent),
-              title: Text(sheet.l10n.copyMessage),
-              onTap: () {
-                Navigator.pop(sheet);
-                widget.onCopy(event);
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.add_reaction_outlined,
-                color: sheet.det.accent,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sheet.det.inkSoft,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: sheet.det.line),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      for (final emoji in quickEmojis)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            _react(emoji);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 22),
+                            ),
+                          ),
+                        ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          Navigator.pop(sheet);
+                          _showPicker(context);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.add_reaction_outlined,
+                            size: 21,
+                            color: sheet.det.textDim,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              title: Text(sheet.l10n.react),
-              onTap: () {
-                Navigator.pop(sheet);
-                _showPicker(context);
-              },
-            ),
-            if (canEdit)
               ListTile(
-                leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
-                title: Text(sheet.l10n.editMessage),
+                leading: Icon(Icons.reply, color: sheet.det.accent),
+                title: Text(sheet.l10n.reply),
                 onTap: () {
                   Navigator.pop(sheet);
-                  widget.onEdit(event);
+                  widget.onReply(event);
                 },
               ),
-            ListTile(
-              leading: Icon(Icons.forum_outlined, color: sheet.det.accent),
-              title: Text(sheet.l10n.replyInThread),
-              onTap: () {
-                Navigator.pop(sheet);
-                widget.onOpenThread(event);
-              },
-            ),
-            if (canPin)
+              if (isText)
+                ListTile(
+                  leading: Icon(Icons.copy, color: sheet.det.accent),
+                  title: Text(sheet.l10n.copyMessage),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    widget.onCopy(event);
+                  },
+                ),
+              if (isText && _isTouchPlatform)
+                ListTile(
+                  leading: Icon(Icons.select_all, color: sheet.det.accent),
+                  title: Text(sheet.l10n.selectText),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    _showSelectTextDialog(context);
+                  },
+                ),
+              if (canEdit)
+                ListTile(
+                  leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
+                  title: Text(sheet.l10n.editMessage),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    widget.onEdit(event);
+                  },
+                ),
               ListTile(
-                leading: Icon(
-                  pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  color: sheet.det.accent,
-                ),
-                title: Text(
-                  pinned ? sheet.l10n.unpinMessage : sheet.l10n.pinMessage,
-                ),
+                leading: Icon(Icons.forum_outlined, color: sheet.det.accent),
+                title: Text(sheet.l10n.replyInThread),
                 onTap: () {
                   Navigator.pop(sheet);
-                  widget.onTogglePin(event);
+                  widget.onOpenThread(event);
                 },
               ),
-            ListTile(
-              leading: Icon(Icons.link, color: sheet.det.accent),
-              title: Text(sheet.l10n.copyPermalink),
-              onTap: () async {
-                Navigator.pop(sheet);
-                final target = room.canonicalAlias.isValid
-                    ? room.canonicalAlias.toString()
-                    : room.id;
-                final link =
-                    'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
-                await Clipboard.setData(ClipboardData(text: link));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(context.l10n.copied)));
-                }
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.code, color: sheet.det.accent),
-              title: Text(sheet.l10n.viewSource),
-              onTap: () {
-                Navigator.pop(sheet);
-                _showEventSource(context);
-              },
-            ),
-            if (canDelete)
-              ListTile(
-                leading: Icon(Icons.delete_outline, color: sheet.det.danger),
-                title: Text(
-                  sheet.l10n.deleteMessage,
-                  style: TextStyle(color: sheet.det.danger),
+              if (canPin)
+                ListTile(
+                  leading: Icon(
+                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    color: sheet.det.accent,
+                  ),
+                  title: Text(
+                    pinned ? sheet.l10n.unpinMessage : sheet.l10n.pinMessage,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    widget.onTogglePin(event);
+                  },
                 ),
+              ListTile(
+                leading: Icon(Icons.link, color: sheet.det.accent),
+                title: Text(sheet.l10n.copyPermalink),
+                onTap: () async {
+                  Navigator.pop(sheet);
+                  final target = room.canonicalAlias.isValid
+                      ? room.canonicalAlias.toString()
+                      : room.id;
+                  final link =
+                      'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
+                  await Clipboard.setData(ClipboardData(text: link));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(context.l10n.copied)),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.code, color: sheet.det.accent),
+                title: Text(sheet.l10n.viewSource),
                 onTap: () {
                   Navigator.pop(sheet);
-                  widget.onDelete(event);
+                  _showEventSource(context);
                 },
               ),
-            const SizedBox(height: 8),
-          ],
+              if (canDelete)
+                ListTile(
+                  leading: Icon(Icons.undo_rounded, color: sheet.det.danger),
+                  title: Text(
+                    sheet.l10n.deleteMessage,
+                    style: TextStyle(
+                      color: sheet.det.danger,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    widget.onDelete(event);
+                  },
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

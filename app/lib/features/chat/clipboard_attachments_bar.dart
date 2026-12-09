@@ -18,6 +18,7 @@ Future<void> sendOriginalAttachment(
   required Uint8List bytes,
   required String name,
   String? mimeType,
+  Event? inReplyTo,
 }) async {
   final mime = (mimeType != null && mimeType.isNotEmpty)
       ? mimeType
@@ -49,19 +50,28 @@ Future<void> sendOriginalAttachment(
 
   final txid = room.client.generateUniqueTransactionId();
   primeAttachmentCache(txid, file);
-  final eventId = await room.sendFileEvent(file, txid: txid);
+  final eventId = await room.sendFileEvent(
+    file,
+    txid: txid,
+    inReplyTo: inReplyTo,
+  );
   if (eventId != null) {
     primeAttachmentCache(eventId, file);
   }
 }
 
 /// Uploads a single [PastedAttachment] to [room] at full original quality.
-Future<void> sendPastedAttachment(Room room, PastedAttachment item) {
+Future<void> sendPastedAttachment(
+  Room room,
+  PastedAttachment item, {
+  Event? inReplyTo,
+}) {
   return sendOriginalAttachment(
     room,
     bytes: item.bytes,
     name: item.name,
     mimeType: item.mimeType,
+    inReplyTo: inReplyTo,
   );
 }
 
