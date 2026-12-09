@@ -66,7 +66,7 @@ class AppUpdateInfo {
 }
 
 /// GitHub Releases self-updater for `det` (Android in-app APK install +
-/// desktop verified download + Web version check).
+/// Windows/Linux verified self-replace & restart + Web version check).
 class AppUpdater {
   AppUpdater._();
 
@@ -247,10 +247,35 @@ class AppUpdater {
     await _androidChannel.invokeMethod<void>('installApk', {'path': filePath});
   }
 
+  /// Returns true on Windows/Linux when the running `det` bundle directory is
+  /// writable so the app can extract, replace itself, and relaunch in one click.
+  static Future<bool> canSelfUpdateDesktop() => canSelfUpdateDesktopImpl();
+
+  /// Extracts a verified desktop archive, launches the detached OS replacer
+  /// helper, and exits so the new version replaces the bundle and restarts.
+  static Future<void> installDesktopUpdateAndRestart(
+    String archivePath, {
+    void Function()? onExtracting,
+    void Function()? onRestarting,
+  }) async {
+    onExtracting?.call();
+    final extracted = await extractDesktopUpdate(archivePath: archivePath);
+    onRestarting?.call();
+    await applyDesktopUpdateAndRestart(
+      archivePath: archivePath,
+      extracted: extracted,
+    );
+  }
+
+  /// Reveals a manually downloaded update package in the system file manager.
+  static Future<void> revealDownloadedFile(String filePath) =>
+      revealFileInManager(filePath);
+
   /// Downloads [info.platformAsset], verifies it against `SHA256SUMS` when
-  /// present, and on Android launches the system PackageInstaller.
+  /// present, and returns the local file metadata.
   static Future<DownloadedUpdate> downloadAndVerify(
     AppUpdateInfo info, {
+    bool useTempDir = false,
     void Function(int received, int total)? onProgress,
     void Function()? onVerifying,
     bool Function()? isCancelled,
@@ -271,6 +296,7 @@ class AppUpdater {
       url: asset.downloadUrl,
       fileName: isAndroid ? 'det-${info.latestTag}.apk' : asset.name,
       isAndroid: isAndroid,
+      useTempDir: useTempDir,
       onProgress: onProgress,
       isCancelled: isCancelled,
     );

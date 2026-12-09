@@ -19,6 +19,17 @@ class DownloadedUpdate {
   final int bytes;
 }
 
+/// Result of extracting a desktop release archive into a temporary staging dir.
+class ExtractedDesktopUpdate {
+  const ExtractedDesktopUpdate({
+    required this.stageDir,
+    required this.payloadRoot,
+  });
+
+  final String stageDir;
+  final String payloadRoot;
+}
+
 class _DigestSink implements Sink<Digest> {
   Digest? value;
 
@@ -82,17 +93,18 @@ Future<String?> fetchTextDirect(Uri url) async {
 }
 
 /// Streams a release artifact to disk while computing its SHA-256 digest in a
-/// single pass (constant memory even for large APKs).
+/// single pass (constant memory even for large packages).
 Future<DownloadedUpdate> downloadUpdateAsset({
   required Uri url,
   required String fileName,
   required bool isAndroid,
+  bool useTempDir = false,
   void Function(int received, int total)? onProgress,
   bool Function()? isCancelled,
 }) async {
   final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   Directory targetDir;
-  if (isAndroid) {
+  if (isAndroid || useTempDir) {
     final tempDir = await getTemporaryDirectory();
     targetDir = Directory(p.join(tempDir.path, 'updates'));
   } else {
@@ -105,10 +117,13 @@ Future<DownloadedUpdate> downloadUpdateAsset({
     await targetDir.create(recursive: true);
   }
 
-  // Clean stale cached APKs on Android before downloading the new release.
-  if (isAndroid) {
+  // Clean stale cached packages in temp dir before downloading the new release.
+  if (isAndroid || useTempDir) {
     await for (final entity in targetDir.list()) {
-      if (entity is File && entity.path.endsWith('.apk')) {
+      if (entity is File &&
+          (entity.path.endsWith('.apk') ||
+              entity.path.endsWith('.zip') ||
+              entity.path.endsWith('.tar.gz'))) {
         try {
           await entity.delete();
         } catch (_) {}
@@ -175,6 +190,367 @@ Future<void> deleteFileQuietly(String path) async {
     final file = File(path);
     if (await file.exists()) {
       await file.delete();
+    }
+  } catch (_) {}
+}
+
+Future<void> deleteDirQuietly(String path) async {
+  try {
+    final dir = Directory(path);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  } catch (_) {}
+}
+
+/// Returns true when running as a standalone Windows (`det.exe`) or Linux
+/// (`det`) desktop bundle whose installation directory is writable in-place.
+Future<bool> canSelfUpdateDesktopImpl({
+  String? executablePathOverride,
+  bool? isWindowsOverride,
+  bool? isLinuxOverride,
+}) async {
+  final isWin = isWindowsOverride ?? Platform.isWindows;
+  final isLin = isLinuxOverride ?? Platform.isLinux;
+  if (!isWin && !isLin) return false;
+
+  final exePath = executablePathOverride ?? Platform.resolvedExecutable;
+  if (exePath.isEmpty) return false;
+  final exeName = p.basename(exePath).toLowerCase();
+  if (isWin && exeName != 'det.exe') return false;
+  if (isLin && exeName != 'det') return false;
+
+  final installDir = p.dirname(exePath);
+  if (isLin) {
+    // AppImage mounts, Flatpak sandboxes, and snaps are read-only bundles.
+    if (installDir.startsWith('/tmp/.mount_') ||
+        installDir.startsWith('/app/') ||
+        installDir == '/app' ||
+        installDir.startsWith('/snap/')) {
+      return false;
+    }
+  }
+
+  return _isDirectoryWritable(installDir);
+}
+
+Future<bool> _isDirectoryWritable(String dirPath) async {
+  final dir = Directory(dirPath);
+  if (!await dir.exists()) return false;
+  final probe = File(
+    p.join(
+      dirPath,
+      '.det-update-probe-$pid-${DateTime.now().microsecondsSinceEpoch}',
+    ),
+  );
+  try {
+    await probe.writeAsString('ok', flush: true);
+    await probe.delete();
+    return true;
+  } catch (_) {
+    try {
+      if (await probe.exists()) await probe.delete();
+    } catch (_) {}
+    return false;
+  }
+}
+
+/// Locates the directory containing the desktop executable inside an extracted
+/// staging directory (either at root or inside a single wrapper subdirectory).
+Future<String?> resolveExtractedPayloadDir(
+  String stageDir, {
+  required bool isWindows,
+}) async {
+  final expectedExe = isWindows ? 'det.exe' : 'det';
+  if (await File(p.join(stageDir, expectedExe)).exists()) {
+    return stageDir;
+  }
+  final root = Directory(stageDir);
+  if (!await root.exists()) return null;
+  final children = await root.list(followLinks: false).toList();
+  final dirs = children.whereType<Directory>().toList();
+  final files = children.whereType<File>().toList();
+  if (dirs.length == 1 && files.isEmpty) {
+    final nested = dirs.first.path;
+    if (await File(p.join(nested, expectedExe)).exists()) {
+      return nested;
+    }
+  }
+  return null;
+}
+
+/// Extracts a verified desktop archive (`.zip` on Windows, `.tar.gz` on Linux)
+/// into a fresh temporary staging directory and validates that the executable
+/// is present before touching the current installation.
+Future<ExtractedDesktopUpdate> extractDesktopUpdate({
+  required String archivePath,
+  String? stageParentDir,
+}) async {
+  if (!Platform.isWindows && !Platform.isLinux) {
+    throw UnsupportedError(
+      'Desktop self-update is only supported on Windows and Linux',
+    );
+  }
+  final baseDir = stageParentDir ?? (await getTemporaryDirectory()).path;
+  final stageDir = p.join(
+    baseDir,
+    'det-update-stage-${DateTime.now().microsecondsSinceEpoch}',
+  );
+  await Directory(stageDir).create(recursive: true);
+
+  try {
+    final ProcessResult res;
+    if (Platform.isWindows) {
+      res = await Process.run(
+        'powershell.exe',
+        const [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          r'Expand-Archive -LiteralPath $env:DET_UPDATE_ARCHIVE -DestinationPath $env:DET_UPDATE_STAGE -Force',
+        ],
+        environment: {
+          'DET_UPDATE_ARCHIVE': archivePath,
+          'DET_UPDATE_STAGE': stageDir,
+        },
+      );
+    } else {
+      res = await Process.run('tar', ['-xzf', archivePath, '-C', stageDir]);
+    }
+    if (res.exitCode != 0) {
+      final err = '${res.stderr}'.trim();
+      throw ProcessException(
+        Platform.isWindows ? 'powershell.exe' : 'tar',
+        const [],
+        err.isEmpty ? 'Extraction failed (exit ${res.exitCode})' : err,
+        res.exitCode,
+      );
+    }
+
+    final payloadRoot = await resolveExtractedPayloadDir(
+      stageDir,
+      isWindows: Platform.isWindows,
+    );
+    if (payloadRoot == null) {
+      throw const FormatException(
+        'Update archive is missing the det executable',
+      );
+    }
+    return ExtractedDesktopUpdate(stageDir: stageDir, payloadRoot: payloadRoot);
+  } catch (_) {
+    await deleteDirQuietly(stageDir);
+    rethrow;
+  }
+}
+
+/// Single-quotes a literal string for PowerShell (zero variable expansion).
+String quotePowerShellLiteral(String value) =>
+    "'${value.replaceAll("'", "''")}'";
+
+/// Single-quotes a literal string for POSIX `/bin/sh` (zero expansion).
+String quotePosixShellLiteral(String value) =>
+    "'${value.replaceAll("'", "'\\''")}'";
+
+/// Generates the detached PowerShell helper script that waits for `det.exe`
+/// to exit, overlays the extracted release files onto [installDir] without
+/// deleting unrelated user files, cleans up temporary staging files, and
+/// relaunches [exePath].
+String buildWindowsUpdaterScript({
+  required int targetPid,
+  required String stageRoot,
+  required String stageDir,
+  required String installDir,
+  required String exePath,
+  required String archivePath,
+  bool relaunch = true,
+}) {
+  final qStageRoot = quotePowerShellLiteral(stageRoot);
+  final qStageDir = quotePowerShellLiteral(stageDir);
+  final qInstallDir = quotePowerShellLiteral(installDir);
+  final qExePath = quotePowerShellLiteral(exePath);
+  final qArchivePath = quotePowerShellLiteral(archivePath);
+
+  final relaunchBlock = relaunch
+      ? '''
+Start-Process -FilePath \$exePath -WorkingDirectory \$installDir
+'''
+      : '';
+
+  return '''
+\$ErrorActionPreference = 'SilentlyContinue'
+\$targetPid = $targetPid
+\$stageRoot = $qStageRoot
+\$stageDir = $qStageDir
+\$installDir = $qInstallDir
+\$exePath = $qExePath
+\$archivePath = $qArchivePath
+
+# Wait for the running det.exe process to exit so DLL/EXE handles are released.
+for (\$i = 0; \$i -lt 150; \$i++) {
+  if (-not (Get-Process -Id \$targetPid -ErrorAction SilentlyContinue)) {
+    break
+  }
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 250
+
+# Overlay updated bundle files without purging unrelated files in installDir.
+\$copied = \$false
+for (\$attempt = 0; \$attempt -lt 8; \$attempt++) {
+  & robocopy.exe \$stageRoot \$installDir /E /IS /IT /R:4 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  if (\$LASTEXITCODE -lt 8) {
+    \$copied = \$true
+    break
+  }
+  Start-Sleep -Milliseconds 400
+}
+
+if (\$copied) {
+  Remove-Item -LiteralPath \$stageDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath \$archivePath -Force -ErrorAction SilentlyContinue
+}
+$relaunchBlock
+Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+''';
+}
+
+/// Generates the detached POSIX shell helper script that waits for `det` to
+/// exit, copies the extracted release files into [installDir], restores the
+/// executable bit, cleans up staging files, and relaunches [exePath].
+String buildLinuxUpdaterScript({
+  required int targetPid,
+  required String stageRoot,
+  required String stageDir,
+  required String installDir,
+  required String exePath,
+  required String archivePath,
+  bool relaunch = true,
+}) {
+  final qStageRoot = quotePosixShellLiteral(stageRoot);
+  final qStageDir = quotePosixShellLiteral(stageDir);
+  final qInstallDir = quotePosixShellLiteral(installDir);
+  final qExePath = quotePosixShellLiteral(exePath);
+  final qArchivePath = quotePosixShellLiteral(archivePath);
+
+  final relaunchBlock = relaunch
+      ? '''
+cd "\$INSTALL_DIR" || true
+nohup "\$EXE_PATH" >/dev/null 2>&1 &
+'''
+      : '';
+
+  return '''#!/bin/sh
+TARGET_PID=$targetPid
+STAGE_ROOT=$qStageRoot
+STAGE_DIR=$qStageDir
+INSTALL_DIR=$qInstallDir
+EXE_PATH=$qExePath
+ARCHIVE_PATH=$qArchivePath
+
+i=0
+while [ "\$i" -lt 100 ]; do
+  if ! kill -0 "\$TARGET_PID" 2>/dev/null; then
+    break
+  fi
+  sleep 0.2
+  i=\$((i + 1))
+done
+sleep 0.2
+
+if cp -af "\$STAGE_ROOT"/. "\$INSTALL_DIR"/; then
+  chmod +x "\$EXE_PATH" 2>/dev/null || true
+  rm -rf "\$STAGE_DIR" "\$ARCHIVE_PATH" 2>/dev/null || true
+fi
+$relaunchBlock
+rm -f "\$0" 2>/dev/null || true
+''';
+}
+
+/// Spawns the detached OS helper to replace the current desktop installation
+/// with [extracted], then terminates this process so replacement can finish
+/// and relaunch the updated binary.
+Future<void> applyDesktopUpdateAndRestart({
+  required String archivePath,
+  required ExtractedDesktopUpdate extracted,
+  String? executablePathOverride,
+  String? scriptDirOverride,
+  bool relaunch = true,
+  bool exitAfterLaunch = true,
+}) async {
+  final exePath = executablePathOverride ?? Platform.resolvedExecutable;
+  final installDir = p.dirname(exePath);
+  final scriptDir = scriptDirOverride ?? (await getTemporaryDirectory()).path;
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+
+  if (Platform.isWindows) {
+    final scriptPath = p.join(scriptDir, 'det-apply-update-$stamp.ps1');
+    final script = buildWindowsUpdaterScript(
+      targetPid: pid,
+      stageRoot: extracted.payloadRoot,
+      stageDir: extracted.stageDir,
+      installDir: installDir,
+      exePath: exePath,
+      archivePath: archivePath,
+      relaunch: relaunch,
+    );
+    // Write UTF-8 with BOM so Windows PowerShell 5.1 decodes CJK paths cleanly.
+    final bytes = <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(script)];
+    await File(scriptPath).writeAsBytes(bytes, flush: true);
+    await Process.start('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      scriptPath,
+    ], mode: ProcessStartMode.detached);
+  } else if (Platform.isLinux) {
+    final scriptPath = p.join(scriptDir, 'det-apply-update-$stamp.sh');
+    final script = buildLinuxUpdaterScript(
+      targetPid: pid,
+      stageRoot: extracted.payloadRoot,
+      stageDir: extracted.stageDir,
+      installDir: installDir,
+      exePath: exePath,
+      archivePath: archivePath,
+      relaunch: relaunch,
+    );
+    await File(scriptPath).writeAsString(script, flush: true);
+    await Process.start('/bin/sh', [
+      scriptPath,
+    ], mode: ProcessStartMode.detached);
+  } else {
+    throw UnsupportedError('Unsupported desktop platform for self-update');
+  }
+
+  if (exitAfterLaunch) {
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    exit(0);
+  }
+}
+
+/// Opens the system file manager highlighting [filePath] (Windows) or its
+/// parent directory (Linux/macOS).
+Future<void> revealFileInManager(String filePath) async {
+  try {
+    if (Platform.isWindows) {
+      final winPath = filePath.replaceAll('/', r'\');
+      await Process.start('explorer.exe', [
+        '/select,$winPath',
+      ], mode: ProcessStartMode.detached);
+    } else if (Platform.isLinux) {
+      await Process.start('xdg-open', [
+        p.dirname(filePath),
+      ], mode: ProcessStartMode.detached);
+    } else if (Platform.isMacOS) {
+      await Process.start('open', [
+        '-R',
+        filePath,
+      ], mode: ProcessStartMode.detached);
     }
   } catch (_) {}
 }
