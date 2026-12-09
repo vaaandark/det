@@ -3,7 +3,10 @@ import 'dart:typed_data';
 import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/features/chat/attachments.dart';
+import 'package:det/features/chat/chat_page.dart';
 import 'package:det/features/chat/jitsi_call.dart';
+import 'package:det/features/chat/location_card.dart';
+import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/room_list_page.dart';
@@ -510,5 +513,119 @@ void main() {
     expect(url.path, '/$cid1');
     expect(url.fragment, contains('config.startWithVideoMuted=true'));
     expect(url.fragment, contains('userInfo.displayName='));
+  });
+
+  testWidgets(
+    'ChatPage composer fits 360px narrow phone and switches mic to send',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = (await tester.runAsync(
+        () => _makeClient('det_ux_chat360'),
+      ))!;
+      final room = Room(id: RoomId('!chat360:example.org'), client: client);
+      final settings = AppSettings(
+        themeId: DetThemeId.lime,
+        themeMode: ThemeMode.light,
+        locale: const Locale('zh'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          localizationsDelegates: detLocalizationsDelegates,
+          home: AppSettingsScope(
+            settings: settings,
+            child: ChatPage(room: room),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      // Empty input shows microphone button and photo button without overflow.
+      expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.mic_none_outlined), findsOneWidget);
+
+      // Typing text immediately switches the mic button into the send arrow.
+      await tester.enterText(find.byType(TextField), '你好');
+      await tester.pump();
+      expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
+      expect(find.byIcon(Icons.mic_none_outlined), findsNothing);
+      expect(tester.takeException(), isNull);
+      // Drain sqflite's internal 10s transaction timeout timer in FakeAsync.
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  testWidgets('Media cards fit 240px narrow mobile bubble without overflow', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(
+      () => _makeClient('det_ux_media240'),
+    ))!;
+    final room = Room(id: RoomId('!m240:example.org'), client: client);
+
+    final voiceEvent = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$voice_1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: {
+        'msgtype': MessageTypes.Audio,
+        'body': 'voice.m4a',
+        'info': {'duration': 4200, 'mimetype': 'audio/mp4'},
+        'org.matrix.msc3245.voice': <String, Object?>{},
+        'org.matrix.msc1767.audio': {
+          'duration': 4200,
+          'waveform': [120, 480, 900, 620, 300, 810, 450, 200],
+        },
+      },
+    );
+
+    final locationEvent = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$loc_1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: {
+        'msgtype': MessageTypes.Location,
+        'body': 'Beijing',
+        'geo_uri': 'geo:39.9042,116.4074',
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: SizedBox(
+            width: 240,
+            child: ListView(
+              children: [
+                AttachmentAudio(event: voiceEvent),
+                const SizedBox(height: 8),
+                LocationCard(event: locationEvent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    // Frame 1: renders waveform + metadata duration cleanly within 240px.
+    expect(find.text('0:00 / 0:04'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump();
+    // Even after async load fails offline, error card stays inside 240px with
+    // zero overflow and zero unhandled root-zone exceptions.
+    expect(tester.takeException(), isNull);
   });
 }

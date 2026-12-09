@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
 
+import 'attachments.dart';
 import 'voice_recorder_web.dart'
     if (dart.library.io) 'voice_recorder_io.dart'
     as impl;
@@ -53,8 +54,11 @@ Future<void> sendVoiceMessage(Room room, RecordedVoice voice) async {
     mimeType: voice.mimeType,
     duration: voice.durationMs,
   );
-  await room.sendFileEvent(
+  final txid = room.client.generateUniqueTransactionId();
+  primeAttachmentCache(txid, file);
+  final eventId = await room.sendFileEvent(
     file,
+    txid: txid,
     extraContent: {
       'org.matrix.msc3245.voice': <String, Object?>{},
       'org.matrix.msc1767.audio': {
@@ -63,4 +67,7 @@ Future<void> sendVoiceMessage(Room room, RecordedVoice voice) async {
       },
     },
   );
+  if (eventId != null) {
+    primeAttachmentCache(eventId, file);
+  }
 }

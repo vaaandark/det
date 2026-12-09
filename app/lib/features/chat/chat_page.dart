@@ -137,8 +137,10 @@ class _ChatPageState extends State<ChatPage> {
     if (_recordingVoice) {
       _voiceRecorder.cancel();
     }
-    if (_typingSent) {
-      widget.room.setTyping(false).catchError((_) {});
+    if (_typingSent && _client.isLogged()) {
+      try {
+        widget.room.setTyping(false).catchError((_) {});
+      } catch (_) {}
     }
     _syncSub?.cancel();
     _input.dispose();
@@ -202,8 +204,10 @@ class _ChatPageState extends State<ChatPage> {
   void _insertText(String value) {
     final text = _input.text;
     final selection = _input.selection;
-    final start = selection.start >= 0 ? selection.start : text.length;
-    final end = selection.end >= 0 ? selection.end : text.length;
+    final rawStart = selection.start >= 0 ? selection.start : text.length;
+    final rawEnd = selection.end >= 0 ? selection.end : text.length;
+    final start = rawStart.clamp(0, text.length);
+    final end = rawEnd.clamp(start, text.length);
     final next = text.replaceRange(start, end, value);
     _input.value = TextEditingValue(
       text: next,
@@ -448,6 +452,11 @@ class _ChatPageState extends State<ChatPage> {
         await widget.room.markUnread(false);
       }
       _lastReceipt = targetId;
+      if (needsClear) {
+        // Pull the cleared unread count immediately instead of waiting for the
+        // next long-poll sync window.
+        widget.room.client.oneShotSync().catchError((_) {});
+      }
     } catch (_) {
       // Retry on the next sync tick if the request failed.
     } finally {
@@ -485,13 +494,15 @@ class _ChatPageState extends State<ChatPage> {
   void _onInputChanged(String text) {
     final allowTyping =
         AppSettingsScope.maybeOf(context)?.sendTypingIndicators ?? true;
-    if (!allowTyping || text.trim().isEmpty) {
+    if (!allowTyping || text.trim().isEmpty || !_client.isLogged()) {
       _stopTyping();
       return;
     }
     if (!_typingSent) {
       _typingSent = true;
-      widget.room.setTyping(true, timeout: 15000).catchError((_) {});
+      try {
+        widget.room.setTyping(true, timeout: 15000).catchError((_) {});
+      } catch (_) {}
     }
     _typingTimer?.cancel();
     _typingTimer = Timer(const Duration(seconds: 6), _stopTyping);
@@ -502,7 +513,10 @@ class _ChatPageState extends State<ChatPage> {
     _typingTimer = null;
     if (!_typingSent) return;
     _typingSent = false;
-    widget.room.setTyping(false).catchError((_) {});
+    if (!_client.isLogged()) return;
+    try {
+      widget.room.setTyping(false).catchError((_) {});
+    } catch (_) {}
   }
 
   String? _typingText(BuildContext context) {

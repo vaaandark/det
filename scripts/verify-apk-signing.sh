@@ -11,10 +11,10 @@ if [ ! -f "$APK_PATH" ]; then
 fi
 
 APKSIGNER=""
-for dir in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" "/usr/lib/android-sdk"; do
+for dir in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" "/usr/local/lib/android/sdk" "/usr/lib/android-sdk"; do
   if [ -n "$dir" ] && [ -d "$dir/build-tools" ]; then
-    candidate=$(find "$dir/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
-    if [ -n "$candidate" ]; then
+    candidate=$(find "$dir/build-tools" -maxdepth 2 -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
       APKSIGNER="$candidate"
       break
     fi
@@ -30,13 +30,16 @@ if [ -z "$APKSIGNER" ]; then
   fi
 fi
 
-CERT_OUT=$("$APKSIGNER" verify --print-certs "$APK_PATH")
-ACTUAL_SHA256=$(printf '%s\n' "$CERT_OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]' | head -n 1)
+CERT_OUT=$("$APKSIGNER" verify --print-certs "$APK_PATH" 2>&1)
+ACTUAL_SHA256=$(printf '%s\n' "$CERT_OUT" | grep -i 'SHA-256' | tr -d ':' | grep -oE '[0-9a-fA-F]{64}' | tr '[:upper:]' '[:lower:]' | awk 'NR==1' || true)
 
 if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
   echo "error: APK signing certificate mismatch!" >&2
   echo "  expected SHA-256: $EXPECTED_SHA256" >&2
   echo "  actual   SHA-256: ${ACTUAL_SHA256:-<none>}" >&2
+  echo "  apksigner: $APKSIGNER" >&2
+  echo "  raw output:" >&2
+  printf '%s\n' "$CERT_OUT" >&2
   echo "Refusing to accept an APK that would break in-place upgrades and wipe user data." >&2
   exit 1
 fi

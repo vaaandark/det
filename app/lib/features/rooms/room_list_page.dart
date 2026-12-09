@@ -1645,7 +1645,10 @@ class _RoomListPageState extends State<RoomListPage> {
       return;
     }
     Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
+        .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)))
+        .then((_) {
+          if (mounted) setState(() {});
+        });
   }
 
   Widget _listPane(BuildContext context, {required bool wide}) {

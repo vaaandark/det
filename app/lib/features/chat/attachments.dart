@@ -39,6 +39,11 @@ MatrixFile? _peekOriginal(Event event) {
   return _resolved[event.eventId];
 }
 
+/// Loads the full-resolution / original decrypted bytes for [event], checking
+/// locally primed uploads first (by `transaction_id` or `eventId`) so newly
+/// sent media renders and plays instantaneously without waiting on the server.
+Future<MatrixFile> loadAttachmentBytes(Event event) => _loadOriginal(event);
+
 Future<MatrixFile> _loadOriginal(Event event) {
   final txid = event.unsigned?['transaction_id'] as String?;
   if (txid != null && _originals.containsKey(txid)) {
@@ -62,14 +67,16 @@ Future<MatrixFile> _loadOriginal(Event event) {
     return file;
   });
   _originals[event.eventId] = future;
-  // Never leave a failed future stuck in cache (for example if an upload was
-  // still in flight or the network blipped).
-  future.catchError((Object error, StackTrace stack) {
-    if (identical(_originals[event.eventId], future)) {
-      _originals.remove(event.eventId);
-    }
-    return Future<MatrixFile>.error(error, stack);
-  });
+  // Never leave a failed future stuck in cache, without spawning an unhandled
+  // error future into the root zone.
+  future.then<void>(
+    (_) {},
+    onError: (Object _) {
+      if (identical(_originals[event.eventId], future)) {
+        _originals.remove(event.eventId);
+      }
+    },
+  );
   return future;
 }
 
