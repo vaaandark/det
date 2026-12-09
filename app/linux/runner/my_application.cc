@@ -7,9 +7,66 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* clipboard_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// Reads copied files (text/uri-list) or images from the system clipboard.
+static void clipboard_method_call_cb(FlMethodChannel* channel,
+                                     FlMethodCall* method_call,
+                                     gpointer user_data) {
+  const gchar* method = fl_method_call_get_name(method_call);
+  if (strcmp(method, "readAttachments") != 0) {
+    fl_method_call_respond_not_implemented(method_call, nullptr);
+    return;
+  }
+
+  g_autoptr(FlValue) result = fl_value_new_map();
+  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+
+  gchar** uris = gtk_clipboard_wait_for_uris(clipboard);
+  if (uris != nullptr) {
+    g_autoptr(FlValue) files = fl_value_new_list();
+    for (gint i = 0; uris[i] != nullptr; ++i) {
+      gchar* path = g_filename_from_uri(uris[i], nullptr, nullptr);
+      if (path != nullptr) {
+        fl_value_append_take(files, fl_value_new_string(path));
+        g_free(path);
+      }
+    }
+    g_strfreev(uris);
+    if (fl_value_get_length(files) > 0) {
+      fl_value_set_string_take(result, "files", g_steal_pointer(&files));
+      g_autoptr(FlMethodResponse) response =
+          FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+      fl_method_call_respond(method_call, response, nullptr);
+      return;
+    }
+  }
+
+  GdkPixbuf* pixbuf = gtk_clipboard_wait_for_image(clipboard);
+  if (pixbuf != nullptr) {
+    gchar* buffer = nullptr;
+    gsize buffer_size = 0;
+    if (gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &buffer_size, "png", nullptr,
+                                  nullptr) &&
+        buffer != nullptr && buffer_size > 0) {
+      fl_value_set_string_take(
+          result, "image",
+          fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(buffer),
+                                  buffer_size));
+      fl_value_set_string_take(result, "mimeType",
+                               fl_value_new_string("image/png"));
+      g_free(buffer);
+    }
+    g_object_unref(pixbuf);
+  }
+
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  fl_method_call_respond(method_call, response, nullptr);
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -68,6 +125,13 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->clipboard_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "top.vaaandark.det/clipboard", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->clipboard_channel, clipboard_method_call_cb, nullptr, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -113,6 +177,7 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_object(&self->clipboard_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
