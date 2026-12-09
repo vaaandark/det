@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/notifications.dart';
 import '../../core/settings.dart';
+import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
@@ -21,6 +22,7 @@ import '../rooms/room_media_page.dart';
 import '../search/search_page.dart';
 import '../settings/security_page.dart';
 import 'attachments.dart';
+import 'call_page.dart';
 import 'clipboard_attachments_bar.dart';
 import 'clipboard_paste.dart';
 import 'composer_autocomplete.dart';
@@ -93,8 +95,21 @@ class _ChatPageState extends State<ChatPage> {
   bool _recordingVoice = false;
   int _voiceElapsedSec = 0;
   Timer? _voiceTimer;
+  bool _missingKeysBannerDismissedLocal = false;
 
   Client get _client => widget.room.client;
+
+  String get _missingKeysDeviceKey {
+    final user = _client.userID ?? '';
+    final device = _client.deviceID ?? '';
+    return '$user|$device';
+  }
+
+  void _dismissMissingKeysBanner() {
+    setState(() => _missingKeysBannerDismissedLocal = true);
+    AppSettingsScope.maybeOf(context)
+        ?.dismissMissingKeysBanner(_missingKeysDeviceKey);
+  }
 
   @override
   void initState() {
@@ -839,19 +854,39 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startOrJoinCall({required bool audioOnly}) async {
-    final active = findActiveJitsiCall(widget.room);
-    if (active != null) {
-      await _joinActiveCall(active, audioOnly: audioOnly);
+    final existing = DetVoip.instance.activeCall;
+    if (existing != null && existing.room.id == widget.room.id) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => CallPage(session: existing)),
+      );
       return;
     }
     try {
-      final call = await startJitsiCall(widget.room, audioOnly: audioOnly);
-      if (mounted) setState(() {});
-      await _joinActiveCall(call, audioOnly: audioOnly);
+      final session = await DetVoip.instance.startCall(
+        widget.room,
+        video: !audioOnly,
+      );
+      if (!mounted) return;
+      if (!DetVoip.instance.isCallUiOpen) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => CallPage(session: session)),
+        );
+      }
+    } on CallPermissionDeniedException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.callPermissionDenied)),
+      );
+    } on CallAlreadyActiveException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.callAlreadyActive)));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+        SnackBar(content: Text(context.l10n.callFailed('$error'))),
       );
     }
   }
@@ -1225,7 +1260,12 @@ class _ChatPageState extends State<ChatPage> {
     final layout = settings?.chatLayout ?? ChatLayout.bubble;
     final hideMembership = settings?.hideMembershipEvents ?? false;
     final canInlineMembers = MediaQuery.sizeOf(context).width >= 1100;
+    final bannerDismissed =
+        _missingKeysBannerDismissedLocal ||
+        (settings?.isMissingKeysBannerDismissed(_missingKeysDeviceKey) ??
+            false);
     final needsKeys =
+        !bannerDismissed &&
         room.encrypted &&
         (_timeline?.events.any((event) => event.isUnableToDecrypt) ?? false);
     final topic = room.topic.trim();
@@ -1265,50 +1305,47 @@ class _ChatPageState extends State<ChatPage> {
             icon: const Icon(Icons.search, size: 20),
             color: palette.textDim,
           ),
-          if (MediaQuery.sizeOf(context).width >= 520)
-            PopupMenuButton<bool>(
-              tooltip: context.l10n.startVideoCall,
-              icon: Icon(
-                Icons.videocam_outlined,
-                size: 20,
-                color: findActiveJitsiCall(room) != null
-                    ? palette.accent
-                    : palette.textDim,
-              ),
-              onSelected: (audioOnly) => _startOrJoinCall(audioOnly: audioOnly),
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.call_outlined,
-                        size: 17,
-                        color: palette.accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(context.l10n.startVoiceCall),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: false,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.videocam_outlined,
-                        size: 17,
-                        color: palette.accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(context.l10n.startVideoCall),
-                    ],
-                  ),
-                ),
-              ],
+          PopupMenuButton<bool>(
+            tooltip: context.l10n.startVideoCall,
+            icon: Icon(
+              Icons.call_outlined,
+              size: 20,
+              color:
+                  (DetVoip.instance.activeCall?.room.id == room.id ||
+                      findActiveJitsiCall(room) != null)
+                  ? palette.accent
+                  : palette.textDim,
             ),
+            onSelected: (audioOnly) => _startOrJoinCall(audioOnly: audioOnly),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.call_outlined, size: 17, color: palette.accent),
+                    const SizedBox(width: 10),
+                    Text(context.l10n.startVoiceCall),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: false,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.videocam_outlined,
+                      size: 17,
+                      color: palette.accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(context.l10n.startVideoCall),
+                  ],
+                ),
+              ),
+            ],
+          ),
           if (MediaQuery.sizeOf(context).width >= 520)
             IconButton(
               onPressed: () => Navigator.of(context).push(
@@ -1415,6 +1452,7 @@ class _ChatPageState extends State<ChatPage> {
           Expanded(
             child: Column(
               children: [
+                const ActiveNativeCallBar(),
                 if (room
                         .getState(EventTypes.RoomTombstone)
                         ?.content['replacement_room']
@@ -1535,7 +1573,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 if (needsKeys)
                   Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 8),
                     decoration: BoxDecoration(
                       color: palette.danger.withValues(alpha: 0.08),
                       border: Border(
@@ -1545,35 +1583,75 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.lock_outline,
-                          size: 18,
-                          color: palette.danger,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.lock_outline,
+                            size: 18,
+                            color: palette.danger,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                context.l10n.encryptedNoKeysTitle,
-                                style: textTheme.labelLarge,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      context.l10n.encryptedNoKeysTitle,
+                                      style: textTheme.labelLarge,
+                                    ),
+                                  ),
+                                  Tooltip(
+                                    message: context.l10n.close,
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                        'dismiss_missing_keys_banner',
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      onTap: _dismissMissingKeysBanner,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(4),
+                                        child: Icon(
+                                          Icons.close,
+                                          size: 16,
+                                          color: palette.textDim,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              const SizedBox(height: 2),
                               Text(
                                 context.l10n.encryptedNoKeysBody,
                                 style: textTheme.labelSmall,
                               ),
+                              const SizedBox(height: 4),
+                              TextButton(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        SecurityPage(client: _client),
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: Text(context.l10n.openSecurity),
+                              ),
                             ],
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SecurityPage(client: _client),
-                            ),
-                          ),
-                          child: Text(context.l10n.openSecurity),
                         ),
                       ],
                     ),
@@ -1709,6 +1787,12 @@ class _ChatPageState extends State<ChatPage> {
     return event.type == EventTypes.Reaction ||
         event.type == PollEventContent.responseType ||
         event.type == PollEventContent.endType ||
+        event.type == EventTypes.CallCandidates ||
+        event.type == EventTypes.CallAnswer ||
+        event.type == EventTypes.CallSelectAnswer ||
+        event.type == EventTypes.CallNegotiate ||
+        event.type == EventTypes.CallSDPStreamMetadataChanged ||
+        event.type == EventTypes.CallAssertedIdentity ||
         event.relationshipType == RelationshipTypes.edit ||
         event.relationshipType == RelationshipTypes.thread;
   }

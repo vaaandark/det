@@ -222,6 +222,13 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     EventTypes.Encryption => l10n.eventEncryptionEnabled,
     EventTypes.RoomTombstone => l10n.roomUpgraded,
     EventTypes.CallInvite => l10n.callInvite,
+    EventTypes.CallHangup || EventTypes.CallReject => l10n.callEnded,
+    EventTypes.CallAnswer ||
+    EventTypes.CallCandidates ||
+    EventTypes.CallSelectAnswer ||
+    EventTypes.CallNegotiate ||
+    EventTypes.CallSDPStreamMetadataChanged ||
+    EventTypes.CallAssertedIdentity => l10n.callInvite,
     EventTypes.RoomPowerLevels ||
     EventTypes.RoomJoinRules ||
     EventTypes.HistoryVisibility ||

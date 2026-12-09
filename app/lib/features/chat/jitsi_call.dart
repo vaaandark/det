@@ -89,6 +89,7 @@ Uri buildJitsiConferenceUrl(
       .replaceAll(RegExp(r'/+$'), '');
   final effectiveAudioOnly = audioOnly ?? call.audioOnly;
   final fragmentParts = <String>[
+    'config.disableDeepLinking=true',
     'config.startWithVideoMuted=${effectiveAudioOnly ? 'true' : 'false'}',
     'config.prejoinPageEnabled=true',
     if (displayName != null && displayName.trim().isNotEmpty)

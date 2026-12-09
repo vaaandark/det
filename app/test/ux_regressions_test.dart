@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
+import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
 import 'package:det/features/chat/jitsi_call.dart';
@@ -14,12 +15,15 @@ import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/features/settings/megolm_key_file.dart';
+import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
+import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Client> _makeClient(String dbName) async {
@@ -637,4 +641,95 @@ void main() {
     // zero overflow and zero unhandled root-zone exceptions.
     expect(tester.takeException(), isNull);
   });
+
+  test('DetVoip merges fallback STUN servers and formats durations', () {
+    final empty = DetVoip.mergeIceConfiguration({'iceServers': <dynamic>[]});
+    final emptyServers = empty['iceServers'] as List<dynamic>;
+    expect(emptyServers, isNotEmpty);
+    expect(
+      emptyServers.any(
+        (s) => ((s as Map)['urls'] as List).any(
+          (u) => (u as String).startsWith('stun:'),
+        ),
+      ),
+      isTrue,
+    );
+
+    final withTurnOnly = DetVoip.mergeIceConfiguration({
+      'iceServers': [
+        {
+          'urls': ['turn:turn.example.org:3478'],
+          'username': 'u',
+          'credential': 'p',
+        },
+      ],
+    });
+    final turnServers = withTurnOnly['iceServers'] as List<dynamic>;
+    expect(turnServers.length, 2);
+
+    final withStun = DetVoip.mergeIceConfiguration({
+      'iceServers': [
+        {'urls': 'stun:custom.example.org:3478'},
+      ],
+    });
+    expect((withStun['iceServers'] as List<dynamic>).length, 1);
+
+    expect(DetVoip.formatDuration(const Duration(seconds: 5)), '00:05');
+    expect(
+      DetVoip.formatDuration(const Duration(minutes: 3, seconds: 42)),
+      '03:42',
+    );
+    expect(
+      DetVoip.formatDuration(const Duration(hours: 1, minutes: 2, seconds: 9)),
+      '01:02:09',
+    );
+  });
+
+  test(
+    'Jitsi URL disables mobile deep-link prompt and call events format cleanly',
+    () async {
+      const info = JitsiCallInfo(
+        eventType: kMatrixWidgetEventType,
+        stateKey: 'jitsi_abc',
+        conferenceId: 'det_abc',
+        domain: 'meet.jit.si',
+        audioOnly: true,
+        name: 'Jitsi',
+      );
+      final url = buildJitsiConferenceUrl(info, displayName: 'Alice');
+      expect(url.fragment, contains('config.disableDeepLinking=true'));
+
+      final client = await _makeClient('det_ux_voip_labels');
+      final room = Room(id: RoomId('!voip:example.org'), client: client);
+      final l10n = AppLocalizationsZh();
+      final hangup = Event(
+        type: EventTypes.CallHangup,
+        eventId: EventId(r'$h1'),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: DateTime.now(),
+        room: room,
+        content: const {'call_id': 'c1'},
+      );
+      expect(systemEventLabel(hangup, l10n), l10n.callEnded);
+      await client.dispose();
+    },
+  );
+
+  test(
+    'AppSettings persists missing-keys banner dismissal per device',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final settings = await AppSettings.load();
+      expect(settings.isMissingKeysBannerDismissed('@u:e|DEV1'), isFalse);
+      await settings.dismissMissingKeysBanner('@u:e|DEV1');
+      expect(settings.isMissingKeysBannerDismissed('@u:e|DEV1'), isTrue);
+      expect(settings.isMissingKeysBannerDismissed('@u:e|DEV2'), isFalse);
+
+      // Reload from SharedPreferences to verify persistence across restarts.
+      final reloaded = await AppSettings.load();
+      expect(reloaded.isMissingKeysBannerDismissed('@u:e|DEV1'), isTrue);
+      expect(reloaded.isMissingKeysBannerDismissed('@u:e|DEV2'), isFalse);
+    },
+  );
 }

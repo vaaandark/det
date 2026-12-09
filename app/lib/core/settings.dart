@@ -17,7 +17,8 @@ class AppSettings extends ChangeNotifier {
     this.sendTypingIndicators = true,
     this.sendPublicReceipts = true,
     this.hideMembershipEvents = false,
-  });
+    Set<String>? dismissedMissingKeysDevices,
+  }) : dismissedMissingKeysDevices = {...?dismissedMissingKeysDevices};
 
   DetThemeId themeId;
   ThemeMode themeMode;
@@ -25,6 +26,7 @@ class AppSettings extends ChangeNotifier {
   bool sendTypingIndicators;
   bool sendPublicReceipts;
   bool hideMembershipEvents;
+  Set<String> dismissedMissingKeysDevices;
 
   /// `null` means "follow the system locale".
   Locale? locale;
@@ -36,6 +38,8 @@ class AppSettings extends ChangeNotifier {
   static const String _typingKey = 'privacy.typing';
   static const String _publicReceiptsKey = 'privacy.publicReceipts';
   static const String _hideMembershipKey = 'privacy.hideMembership';
+  static const String _dismissedMissingKeysKey =
+      'security.dismissedMissingKeysDevices';
 
   static Future<AppSettings> load() async {
     var themeId = DetThemeId.lime;
@@ -44,6 +48,7 @@ class AppSettings extends ChangeNotifier {
     var sendTyping = true;
     var sendPublicReceipts = true;
     var hideMembership = false;
+    var dismissedMissingKeys = <String>{};
     Locale? locale;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -63,6 +68,9 @@ class AppSettings extends ChangeNotifier {
       sendTyping = prefs.getBool(_typingKey) ?? true;
       sendPublicReceipts = prefs.getBool(_publicReceiptsKey) ?? true;
       hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
+      dismissedMissingKeys =
+          (prefs.getStringList(_dismissedMissingKeysKey) ?? const <String>[])
+              .toSet();
       locale = switch (prefs.getString(_localeKey)) {
         'zh' => const Locale('zh'),
         'en' => const Locale('en'),
@@ -79,6 +87,7 @@ class AppSettings extends ChangeNotifier {
       sendTypingIndicators: sendTyping,
       sendPublicReceipts: sendPublicReceipts,
       hideMembershipEvents: hideMembership,
+      dismissedMissingKeysDevices: dismissedMissingKeys,
     );
   }
 
@@ -129,6 +138,30 @@ class AppSettings extends ChangeNotifier {
     locale = value;
     notifyListeners();
     await _write(_localeKey, value?.languageCode ?? 'system');
+  }
+
+  bool isMissingKeysBannerDismissed(String deviceKey) =>
+      dismissedMissingKeysDevices.contains(deviceKey);
+
+  Future<void> dismissMissingKeysBanner(String deviceKey) async {
+    if (deviceKey.isEmpty || dismissedMissingKeysDevices.contains(deviceKey)) {
+      return;
+    }
+    dismissedMissingKeysDevices.add(deviceKey);
+    notifyListeners();
+    await _writeStringList(
+      _dismissedMissingKeysKey,
+      dismissedMissingKeysDevices.toList()..sort(),
+    );
+  }
+
+  Future<void> _writeStringList(String key, List<String> value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(key, value);
+    } catch (_) {
+      // In-memory value still applies.
+    }
   }
 
   Future<void> _write(String key, String value) async {

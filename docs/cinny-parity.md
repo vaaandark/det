@@ -76,9 +76,9 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 1:1 语音 / 视频通话（WebRTC） | ⬜ | |
+| 1:1 语音 / 视频通话（WebRTC） | ✅ | 应用内原生 Matrix WebRTC（`flutter_webrtc` + MSC2746 `m.call.*`），支持语音/视频发起与接听、摄像头开关与前后切换、扬声器/听筒切换、后台悬浮返回条与 STUN/TURN 穿透 |
 | 群组语音房（MatrixRTC / MSC4143） | ⬜ | Cinny v4 核心特性 |
-| Jitsi 群组通话 | ✅ | 房间内一键发起/加入/结束 Jitsi 语音或视频会议（标准 `im.vector.modular.widgets` 状态事件，与 Element / Cinny 互通） |
+| Jitsi 群组通话 | ✅ | 兼容房间内已有 Jitsi 外部会议状态事件（`im.vector.modular.widgets`）并禁用移动端强制跳转 App Store 拦截页 |
 
 ---
 

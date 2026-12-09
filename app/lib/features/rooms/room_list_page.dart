@@ -12,12 +12,14 @@ import '../../core/accounts.dart';
 import '../../core/notifications.dart';
 import '../../core/push_service.dart';
 import '../../core/settings.dart';
+import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import '../chat/call_page.dart';
 import '../chat/chat_page.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
@@ -76,6 +78,8 @@ class _RoomListPageState extends State<RoomListPage> {
     super.initState();
     DetNotifications.onOpenRoom = _openRoomById;
     PushService.attachClient(widget.client);
+    DetVoip.instance.attachClient(widget.client);
+    DetVoip.instance.onOpenCall = _openCallPage;
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
@@ -104,12 +108,23 @@ class _RoomListPageState extends State<RoomListPage> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     PushService.attachClient(null);
+    if (DetVoip.instance.onOpenCall == _openCallPage) {
+      DetVoip.instance.onOpenCall = null;
+    }
+    DetVoip.instance.attachClient(null);
     DetNotifications.onOpenRoom = null;
     DetNotifications.activeRoomId.value = null;
     _syncSub?.cancel();
     _verificationSub?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _openCallPage(CallSession session) {
+    if (!mounted || DetVoip.instance.isCallUiOpen) return;
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => CallPage(session: session)));
   }
 
   Future<void> _setRoomTag(
@@ -649,43 +664,123 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
-  Future<void> _showAddRoom() async {
-    final action = await showModalBottomSheet<_AddRoomAction>(
-      context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.person_add_alt_1_outlined,
-                color: context.det.accent,
-              ),
-              title: Text(context.l10n.startDirectChat),
-              onTap: () => Navigator.pop(context, _AddRoomAction.startDm),
-            ),
-            ListTile(
-              leading: Icon(Icons.add_box_outlined, color: context.det.accent),
-              title: Text(context.l10n.createRoom),
-              onTap: () => Navigator.pop(context, _AddRoomAction.create),
-            ),
-            ListTile(
-              leading: Icon(Icons.login, color: context.det.accent),
-              title: Text(context.l10n.joinRoom),
-              onTap: () => Navigator.pop(context, _AddRoomAction.join),
-            ),
-            ListTile(
-              leading: Icon(Icons.explore_outlined, color: context.det.accent),
-              title: Text(context.l10n.exploreRooms),
-              onTap: () => Navigator.pop(context, _AddRoomAction.explore),
-            ),
-            const SizedBox(height: 12),
-          ],
+  Future<void> _showAddRoom({bool wide = false}) async {
+    Widget buildSheet(BuildContext sheetContext, {required bool isDialog}) {
+      final palette = sheetContext.det;
+      final textTheme = Theme.of(sheetContext).textTheme;
+      final items = <(IconData, String, _AddRoomAction)>[
+        (
+          Icons.person_add_alt_1_outlined,
+          sheetContext.l10n.startDirectChat,
+          _AddRoomAction.startDm,
         ),
-      ),
-    );
+        (
+          Icons.add_box_outlined,
+          sheetContext.l10n.createRoom,
+          _AddRoomAction.create,
+        ),
+        (Icons.login, sheetContext.l10n.joinRoom, _AddRoomAction.join),
+        (
+          Icons.explore_outlined,
+          sheetContext.l10n.exploreRooms,
+          _AddRoomAction.explore,
+        ),
+      ];
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: isDialog ? 380 : double.infinity),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            isDialog ? 16 : 2,
+            16,
+            isDialog ? 18 : 24,
+          ),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: palette.line),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: 1, indent: 58, color: palette.line),
+                  InkWell(
+                    onTap: () => Navigator.pop(sheetContext, items[i].$3),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: palette.inkSoft,
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: palette.line),
+                            ),
+                            child: Icon(
+                              items[i].$1,
+                              size: 17,
+                              color: palette.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              items[i].$2,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: palette.text,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: palette.textDim,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final action = wide
+        ? await showDialog<_AddRoomAction>(
+            context: context,
+            builder: (dialogContext) => Dialog(
+              backgroundColor: dialogContext.det.ink,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: dialogContext.det.line),
+              ),
+              child: buildSheet(dialogContext, isDialog: true),
+            ),
+          )
+        : await showModalBottomSheet<_AddRoomAction>(
+            context: context,
+            backgroundColor: context.det.ink,
+            showDragHandle: true,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            ),
+            builder: (sheetContext) =>
+                SafeArea(child: buildSheet(sheetContext, isDialog: false)),
+          );
     switch (action) {
       case _AddRoomAction.startDm:
         await _startDm();
@@ -1840,11 +1935,6 @@ class _RoomListPageState extends State<RoomListPage> {
                       const SizedBox(height: 12),
                       groupCard([
                         menuRow(
-                          icon: Icons.explore_outlined,
-                          title: sheetContext.l10n.exploreRooms,
-                          onTap: () => runAfterClose(_openExplore),
-                        ),
-                        menuRow(
                           icon: Icons.palette_outlined,
                           title: sheetContext.l10n.appearance,
                           onTap: () => runAfterClose(_showAppearance),
@@ -2098,13 +2188,13 @@ class _RoomListPageState extends State<RoomListPage> {
                       builder: (_) => SearchPage(client: widget.client),
                     ),
                   ),
-                  icon: const Icon(Icons.search, size: 19),
+                  icon: const Icon(Icons.manage_search_rounded, size: 21),
                   color: palette.textDim,
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
                   tooltip: context.l10n.createRoom,
-                  onPressed: _showAddRoom,
+                  onPressed: () => _showAddRoom(wide: wide),
                   icon: const Icon(Icons.add, size: 20),
                   color: palette.textDim,
                   visualDensity: VisualDensity.compact,

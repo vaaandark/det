@@ -24,14 +24,17 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val MEDIA_CHANNEL = "top.vaaandark.det/media_picker"
         private const val VOICE_CHANNEL = "top.vaaandark.det/voice_recorder"
+        private const val CALL_CHANNEL = "top.vaaandark.det/call_permissions"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
+        private const val REQUEST_CALL_PERMISSIONS = 0x4447
         private const val MAX_PICK_IMAGES = 20
         private const val MAX_WAVEFORM_SAMPLES = 64
     }
 
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingVoiceStartResult: MethodChannel.Result? = null
+    private var pendingCallPermResult: MethodChannel.Result? = null
 
     private var mediaRecorder: MediaRecorder? = null
     private var voiceFile: File? = null
@@ -82,6 +85,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CALL_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "request" -> {
+                        val video = call.argument<Boolean>("video") ?: false
+                        handleCallPermissionsRequest(video, result)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onDestroy() {
@@ -104,6 +118,30 @@ class MainActivity : FlutterActivity() {
         startVoiceRecorderNow(result)
     }
 
+    private fun handleCallPermissionsRequest(video: Boolean, result: MethodChannel.Result) {
+        if (pendingCallPermResult != null) {
+            result.error("BUSY", "Permission request already in progress", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            result.success(true)
+            return
+        }
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (video && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA)
+        }
+        if (needed.isEmpty()) {
+            result.success(true)
+            return
+        }
+        pendingCallPermResult = result
+        requestPermissions(needed.toTypedArray(), REQUEST_CALL_PERMISSIONS)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -118,6 +156,14 @@ class MainActivity : FlutterActivity() {
             } else {
                 callback?.error("PERMISSION_DENIED", "Microphone permission denied", null)
             }
+            return
+        }
+        if (requestCode == REQUEST_CALL_PERMISSIONS) {
+            val callback = pendingCallPermResult
+            pendingCallPermResult = null
+            val allGranted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            callback?.success(allGranted)
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
