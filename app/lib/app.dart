@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import 'core/accounts.dart';
+import 'core/database/database.dart';
 import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
 import 'core/settings.dart';
@@ -140,17 +141,20 @@ class _DetRootState extends State<DetRoot> {
       final current = _account;
       if (current == null || !current.registered) return;
       widget.manager.remove(current.id);
-      _afterLogout();
+      _afterLogout(loggedOutId: current.id);
     }
   }
 
-  Future<void> _afterLogout() async {
+  Future<void> _afterLogout({String? loggedOutId}) async {
     final manager = widget.manager;
     if (manager.accounts.isEmpty) {
       await _open(Account(id: 'default', userId: '', homeserver: ''));
-      return;
+    } else {
+      await _open(_find(manager.activeId) ?? manager.accounts.last);
     }
-    await _open(_find(manager.activeId) ?? manager.accounts.last);
+    if (loggedOutId != null && loggedOutId != 'default') {
+      await deleteDetDatabase(DetClient.databaseNameFor(loggedOutId));
+    }
   }
 
   void _switchAccount(Account account) {
@@ -162,11 +166,19 @@ class _DetRootState extends State<DetRoot> {
     _open(Account(id: widget.manager.newId(), userId: '', homeserver: ''));
   }
 
-  void _cancelAdd() {
+  Future<void> _cancelAdd() async {
+    final cancelled = _account;
     final fallback =
         _find(widget.manager.activeId) ??
         (widget.manager.accounts.isEmpty ? null : widget.manager.accounts.last);
-    if (fallback != null) _open(fallback);
+    if (fallback != null) {
+      await _open(fallback);
+      if (cancelled != null &&
+          !cancelled.registered &&
+          cancelled.id != 'default') {
+        await deleteDetDatabase(DetClient.databaseNameFor(cancelled.id));
+      }
+    }
   }
 
   @override

@@ -14,11 +14,15 @@ abstract final class DetClient {
   static const String clientName = 'Det';
   static const String databaseName = 'det';
 
+  static String databaseNameFor(String accountId) =>
+      accountId == 'default' ? databaseName : '${databaseName}_$accountId';
+
   static Future<Client> create({String accountId = 'default'}) async {
     await initCrypto();
+    final dbName = databaseNameFor(accountId);
     final database = await MatrixSdkDatabase.init(
-      accountId == 'default' ? databaseName : '${databaseName}_$accountId',
-      database: await openDetDatabase(),
+      dbName,
+      database: await openDetDatabase(dbName),
     );
     return Client(
       clientName,

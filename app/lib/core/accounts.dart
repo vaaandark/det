@@ -51,10 +51,14 @@ class AccountManager {
           }
         }
       }
-      return AccountManager(
+      final manager = AccountManager(
         accounts: accounts,
         activeId: prefs.getString(_activeKey),
       );
+      if (manager._deduplicate()) {
+        await manager._persist();
+      }
+      return manager;
     } catch (_) {
       return AccountManager(accounts: []);
     }
@@ -79,7 +83,45 @@ class AccountManager {
       accounts[index] = account;
     }
     activeId = account.id;
+    _deduplicate(preferredId: account.id);
     _persist();
+  }
+
+  /// Collapses duplicate `(userId, homeserver)` entries that could have been
+  /// created by earlier builds sharing a single sqlite file, preserving
+  /// `'default'` (or [preferredId]) so the active session is never lost.
+  bool _deduplicate({String? preferredId}) {
+    final byIdentity = <String, List<Account>>{};
+    for (final account in accounts) {
+      if (!account.registered) continue;
+      final key =
+          '${account.userId.toLowerCase()}|${account.homeserver.toLowerCase()}';
+      byIdentity.putIfAbsent(key, () => <Account>[]).add(account);
+    }
+    final dropIds = <String>{};
+    final remapped = <String, String>{};
+    for (final group in byIdentity.values) {
+      if (group.length <= 1) continue;
+      final keeper = group.firstWhere(
+        (a) => a.id == 'default',
+        orElse: () => group.firstWhere(
+          (a) => a.id == preferredId,
+          orElse: () => group.first,
+        ),
+      );
+      for (final other in group) {
+        if (other.id != keeper.id) {
+          dropIds.add(other.id);
+          remapped[other.id] = keeper.id;
+        }
+      }
+    }
+    if (dropIds.isEmpty) return false;
+    accounts.removeWhere((a) => dropIds.contains(a.id));
+    if (activeId != null && remapped.containsKey(activeId)) {
+      activeId = remapped[activeId];
+    }
+    return true;
   }
 
   void remove(String id) {
