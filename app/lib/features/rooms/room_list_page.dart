@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app.dart';
 import '../../core/accounts.dart';
 import '../../core/notifications.dart';
+import '../../core/push_service.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
@@ -23,6 +24,7 @@ import 'command_palette.dart';
 import 'room_info_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
+import '../settings/unified_push_page.dart';
 import '../settings/verification_page.dart';
 
 enum _MenuAction {
@@ -31,6 +33,7 @@ enum _MenuAction {
   appearance,
   language,
   notifications,
+  unifiedPush,
   security,
   about,
   logout,
@@ -77,6 +80,7 @@ class _RoomListPageState extends State<RoomListPage> {
   void initState() {
     super.initState();
     DetNotifications.onOpenRoom = _openRoomById;
+    PushService.attachClient(widget.client);
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
@@ -104,6 +108,7 @@ class _RoomListPageState extends State<RoomListPage> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    PushService.attachClient(null);
     DetNotifications.onOpenRoom = null;
     DetNotifications.activeRoomId.value = null;
     _syncSub?.cancel();
@@ -1401,6 +1406,12 @@ class _RoomListPageState extends State<RoomListPage> {
                       _showLanguage();
                     case _MenuAction.notifications:
                       _toggleNotifications();
+                    case _MenuAction.unifiedPush:
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const UnifiedPushPage(),
+                        ),
+                      );
                     case _MenuAction.security:
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -1433,6 +1444,10 @@ class _RoomListPageState extends State<RoomListPage> {
                           ? context.l10n.turnOffNotifications
                           : context.l10n.turnOnNotifications,
                     ),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.unifiedPush,
+                    child: Text(context.l10n.unifiedPush),
                   ),
                   PopupMenuItem(
                     value: _MenuAction.security,

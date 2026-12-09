@@ -348,5 +348,18 @@
   "ssoUnavailable": "该 homeserver 未提供 SSO 登录",
   "ssoWaiting": "请在浏览器中完成登录，然后返回这里。",
   "ssoOpenBrowserFailed": "无法打开浏览器",
-  "ssoNoToken": "SSO 未返回登录令牌"
+  "ssoNoToken": "SSO 未返回登录令牌",
+  "unifiedPush": "统一推送",
+  "unifiedPushDescription": "通过 UnifiedPush 分发器（如 ntfy）接收 Matrix 通知，不依赖 Google 服务。",
+  "unifiedPushUnsupported": "统一推送目前仅在 Android 上实现。",
+  "unifiedPushNoDistributor": "未找到 UnifiedPush 分发器",
+  "unifiedPushNoDistributorHint": "请安装分发器应用（例如 ntfy），然后点刷新。",
+  "unifiedPushEnable": "启用统一推送",
+  "unifiedPushDisable": "停用统一推送",
+  "unifiedPushEnabled": "统一推送已启用",
+  "unifiedPushEndpoint": "端点",
+  "unifiedPushDistributor": "分发器",
+  "unifiedPushRefresh": "刷新",
+  "unifiedPushFailed": "统一推送失败：{error}",
+  "unifiedPushAndroidOnly": "仅在安装了 UnifiedPush 分发器的 Android 上可用。"
 }

@@ -470,5 +470,18 @@
   "ssoUnavailable": "This homeserver does not offer SSO login",
   "ssoWaiting": "Complete the login in your browser, then return here.",
   "ssoOpenBrowserFailed": "Could not open the browser",
-  "ssoNoToken": "SSO did not return a login token"
+  "ssoNoToken": "SSO did not return a login token",
+  "unifiedPush": "UnifiedPush",
+  "unifiedPushDescription": "Receive Matrix notifications through a UnifiedPush distributor such as ntfy, without Google services.",
+  "unifiedPushUnsupported": "UnifiedPush is currently implemented for Android only.",
+  "unifiedPushNoDistributor": "No UnifiedPush distributor found",
+  "unifiedPushNoDistributorHint": "Install a distributor app (for example ntfy), then tap refresh.",
+  "unifiedPushEnable": "Enable UnifiedPush",
+  "unifiedPushDisable": "Disable UnifiedPush",
+  "unifiedPushEnabled": "UnifiedPush is enabled",
+  "unifiedPushEndpoint": "Endpoint",
+  "unifiedPushDistributor": "Distributor",
+  "unifiedPushRefresh": "Refresh",
+  "unifiedPushFailed": "UnifiedPush failed: {error}",
+  "unifiedPushAndroidOnly": "Available on Android with a UnifiedPush distributor installed."
 }
