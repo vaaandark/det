@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app.dart';
 import '../../core/accounts.dart';
+import '../../core/app_updater.dart';
 import '../../core/notifications.dart';
 import '../../core/push_service.dart';
 import '../../core/settings.dart';
@@ -33,6 +34,7 @@ import '../settings/keyword_rules_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
+import '../settings/update_dialog.dart';
 import '../settings/verification_page.dart';
 
 enum _AddRoomAction { startDm, create, join, explore }
@@ -71,6 +73,9 @@ class _RoomListPageState extends State<RoomListPage> {
   bool _paletteOpen = false;
   bool _restoredLastRoom = false;
   bool _lowPriorityExpanded = false;
+  AppUpdateInfo? _availableUpdate;
+  bool _checkingUpdates = false;
+  static bool _startupUpdateChecked = false;
   static const _lastRoomPref = 'ui.lastRoom';
 
   @override
@@ -85,7 +90,10 @@ class _RoomListPageState extends State<RoomListPage> {
       if (!mounted) return;
       _handleSync();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastRoom());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreLastRoom();
+      _maybeCheckStartupUpdate();
+    });
     _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
       request,
     ) {
@@ -1639,6 +1647,67 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
+  Future<void> _maybeCheckStartupUpdate() async {
+    if (_startupUpdateChecked || !widget.client.isLogged()) return;
+    _startupUpdateChecked = true;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    try {
+      final info = await AppUpdater.checkForUpdate(widget.client);
+      if (!mounted) return;
+      if (info.hasUpdate) {
+        setState(() => _availableUpdate = info);
+        if (widget.settings.skippedUpdateTag != info.latestTag) {
+          await AppUpdateDialog.show(
+            context,
+            info: info,
+            settings: widget.settings,
+          );
+        }
+      }
+    } catch (_) {
+      // Silent startup check: never bother user on transient offline failures.
+    }
+  }
+
+  Future<void> _checkUpdatesManually() async {
+    if (_checkingUpdates) return;
+    setState(() => _checkingUpdates = true);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(context.l10n.checkingUpdates),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    try {
+      final info = await AppUpdater.checkForUpdate(widget.client);
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      if (info.hasUpdate) {
+        setState(() => _availableUpdate = info);
+        await AppUpdateDialog.show(
+          context,
+          info: info,
+          settings: widget.settings,
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text(context.l10n.upToDate(detVersion))),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(content: Text(context.l10n.updateCheckFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
+    }
+  }
+
   void _showAbout() {
     showDialog<void>(
       context: context,
@@ -1664,6 +1733,13 @@ class _RoomListPageState extends State<RoomListPage> {
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _checkUpdatesManually();
+            },
+            child: Text(context.l10n.checkForUpdates),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(context.l10n.ok),
@@ -2033,6 +2109,33 @@ class _RoomListPageState extends State<RoomListPage> {
                               ),
                             ),
                           ),
+                        ),
+                        menuRow(
+                          icon: Icons.system_update_alt_rounded,
+                          title: sheetContext.l10n.checkForUpdates,
+                          trailing: _availableUpdate != null
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.accent.withValues(
+                                      alpha: 0.16,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    _availableUpdate!.latestTag,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.accent,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          onTap: () => runAfterClose(_checkUpdatesManually),
                         ),
                         menuRow(
                           icon: Icons.info_outline,

@@ -18,6 +18,7 @@ class AppSettings extends ChangeNotifier {
     this.sendPublicReceipts = true,
     this.hideMembershipEvents = false,
     this.showLinkPreviews = true,
+    this.skippedUpdateTag,
     Set<String>? dismissedMissingKeysDevices,
   }) : dismissedMissingKeysDevices = {...?dismissedMissingKeysDevices};
 
@@ -28,6 +29,7 @@ class AppSettings extends ChangeNotifier {
   bool sendPublicReceipts;
   bool hideMembershipEvents;
   bool showLinkPreviews;
+  String? skippedUpdateTag;
   Set<String> dismissedMissingKeysDevices;
 
   /// `null` means "follow the system locale".
@@ -41,6 +43,7 @@ class AppSettings extends ChangeNotifier {
   static const String _publicReceiptsKey = 'privacy.publicReceipts';
   static const String _hideMembershipKey = 'privacy.hideMembership';
   static const String _linkPreviewsKey = 'privacy.linkPreviews';
+  static const String _skippedUpdateTagKey = 'updates.skippedTag';
   static const String _dismissedMissingKeysKey =
       'security.dismissedMissingKeysDevices';
 
@@ -52,6 +55,7 @@ class AppSettings extends ChangeNotifier {
     var sendPublicReceipts = true;
     var hideMembership = false;
     var showLinkPreviews = true;
+    String? skippedUpdateTag;
     var dismissedMissingKeys = <String>{};
     Locale? locale;
     try {
@@ -73,6 +77,7 @@ class AppSettings extends ChangeNotifier {
       sendPublicReceipts = prefs.getBool(_publicReceiptsKey) ?? true;
       hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
       showLinkPreviews = prefs.getBool(_linkPreviewsKey) ?? true;
+      skippedUpdateTag = prefs.getString(_skippedUpdateTagKey);
       dismissedMissingKeys =
           (prefs.getStringList(_dismissedMissingKeysKey) ?? const <String>[])
               .toSet();
@@ -93,6 +98,7 @@ class AppSettings extends ChangeNotifier {
       sendPublicReceipts: sendPublicReceipts,
       hideMembershipEvents: hideMembership,
       showLinkPreviews: showLinkPreviews,
+      skippedUpdateTag: skippedUpdateTag,
       dismissedMissingKeysDevices: dismissedMissingKeys,
     );
   }
@@ -144,6 +150,20 @@ class AppSettings extends ChangeNotifier {
     showLinkPreviews = value;
     notifyListeners();
     await _writeBool(_linkPreviewsKey, value);
+  }
+
+  Future<void> setSkippedUpdateTag(String? tag) async {
+    if (skippedUpdateTag == tag) return;
+    skippedUpdateTag = tag;
+    notifyListeners();
+    if (tag == null || tag.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_skippedUpdateTagKey);
+      } catch (_) {}
+      return;
+    }
+    await _write(_skippedUpdateTagKey, tag);
   }
 
   Future<void> setLocale(Locale? value) async {

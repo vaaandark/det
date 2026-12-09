@@ -779,5 +779,69 @@
     }
   },
   "micPermissionDenied": "Microphone permission is required",
-  "voiceRecorderUnavailable": "Voice recording is unavailable on this device"
+  "voiceRecorderUnavailable": "Voice recording is unavailable on this device",
+  "checkForUpdates": "Check for updates",
+  "checkingUpdates": "Checking for updates…",
+  "upToDate": "You are on the latest version (v{version})",
+  "@upToDate": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAvailableTitle": "Update available: {tag}",
+  "@updateAvailableTitle": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCurrentToLatest": "v{current} → {latest}",
+  "@updateCurrentToLatest": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "latest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNowInstall": "Download & install",
+  "updateDownloadPackage": "Download package",
+  "updateOpenReleasePage": "Open release page",
+  "updateSkipVersion": "Skip this version",
+  "updateLater": "Later",
+  "updateDownloading": "Downloading… {progress}",
+  "@updateDownloading": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "updateVerifying": "Verifying SHA-256 checksum…",
+  "updateInstalling": "Launching installer…",
+  "updateSavedTo": "Downloaded and verified: {path}",
+  "@updateSavedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "updateInstallPermissionTitle": "Allow app installs",
+  "updateInstallPermissionBody": "Enable \"Install unknown apps\" for det in system settings, then tap Download & install again.",
+  "updateOpenSettings": "Open settings",
+  "updateCheckFailed": "Update check failed: {error}",
+  "@updateCheckFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "updateChecksumMismatch": "SHA-256 checksum mismatch; download aborted for safety."
 }

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:det/core/accounts.dart';
+import 'package:det/core/app_updater.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
@@ -16,6 +17,7 @@ import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/features/settings/megolm_key_file.dart';
+import 'package:det/features/settings/update_dialog.dart';
 import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/format.dart';
@@ -840,6 +842,94 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       UrlPreviewService.clearCache();
+    },
+  );
+
+  test(
+    'AppUpdater compares SemVer, parses SHA256SUMS, and picks platform asset',
+    () {
+      expect(AppUpdater.compareVersions('v0.2.2', '0.2.1'), greaterThan(0));
+      expect(AppUpdater.compareVersions('0.10.0', '0.2.9'), greaterThan(0));
+      expect(AppUpdater.compareVersions('0.2.1', 'v0.2.1'), 0);
+      expect(AppUpdater.compareVersions('0.2.2-rc.1', '0.2.2'), lessThan(0));
+
+      final sums = AppUpdater.parseSha256Sums(
+        'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  det-android.apk\n'
+        'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *det-windows-x64.zip\n',
+      );
+      expect(sums['det-android.apk'], 'a' * 64);
+      expect(sums['det-windows-x64.zip'], 'b' * 64);
+
+      final info = AppUpdater.parseReleaseJson(
+        {
+          'tag_name': 'v0.2.2',
+          'html_url': 'https://github.com/vaaandark/det/releases/tag/v0.2.2',
+          'body': '## Highlights\n- In-app updater',
+          'assets': [
+            {
+              'name': 'det-android.apk',
+              'browser_download_url': 'https://github.com/vaaandark/det/releases/download/v0.2.2/det-android.apk',
+              'size': 170000000,
+            },
+            {
+              'name': 'SHA256SUMS',
+              'browser_download_url': 'https://github.com/vaaandark/det/releases/download/v0.2.2/SHA256SUMS',
+              'size': 420,
+            },
+          ],
+        },
+        currentVersion: '0.2.1',
+        isWebOverride: false,
+        platformOverride: TargetPlatform.android,
+      );
+      expect(info.hasUpdate, isTrue);
+      expect(info.latestTag, 'v0.2.2');
+      expect(info.platformAsset?.name, 'det-android.apk');
+      expect(info.checksumsAsset?.name, 'SHA256SUMS');
+    },
+  );
+
+  testWidgets(
+    'AppUpdateDialog renders release notes and persists skipped version',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await AppSettings.load();
+      final info = AppUpdateInfo(
+        currentVersion: '0.2.1',
+        latestTag: 'v0.2.2',
+        latestVersion: '0.2.2',
+        hasUpdate: true,
+        releaseNotes: '- Telegram link previews\n- In-app updater',
+        htmlUrl: Uri.parse(
+          'https://github.com/vaaandark/det/releases/tag/v0.2.2',
+        ),
+        platformAsset: ReleaseAsset(
+          name: 'det-android.apk',
+          downloadUrl: Uri.parse(
+            'https://github.com/vaaandark/det/releases/download/v0.2.2/det-android.apk',
+          ),
+          size: 1024 * 1024 * 120,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: Scaffold(
+            body: AppUpdateDialog(info: info, settings: settings),
+          ),
+        ),
+      );
+
+      expect(find.text('发现新版本：v0.2.2'), findsOneWidget);
+      expect(find.text('忽略此版本'), findsOneWidget);
+      await tester.tap(find.text('忽略此版本'));
+      await tester.pumpAndSettle();
+      expect(settings.skippedUpdateTag, 'v0.2.2');
+      expect(tester.takeException(), isNull);
     },
   );
 }
