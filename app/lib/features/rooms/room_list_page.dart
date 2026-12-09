@@ -15,6 +15,7 @@ import '../../core/notifications.dart';
 import '../../core/proxy_config.dart';
 import '../../core/push_service.dart';
 import '../../core/settings.dart';
+import '../../core/share_receiver.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
@@ -25,6 +26,7 @@ import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/call_page.dart';
 import '../chat/chat_page.dart';
+import '../chat/forward_sheet.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
 import 'explore_page.dart';
@@ -93,6 +95,8 @@ class _RoomListPageState extends State<RoomListPage> {
     DetVoip.instance.onOpenCall = _openCallPage;
     RoomDrafts.instance.ensureLoaded();
     RoomDrafts.instance.addListener(_onDraftsChanged);
+    ShareReceiver.instance.ensureInitialized();
+    ShareReceiver.instance.addListener(_handleIncomingShare);
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
@@ -101,6 +105,7 @@ class _RoomListPageState extends State<RoomListPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _restoreLastRoom();
       _maybeCheckStartupUpdate();
+      _handleIncomingShare();
     });
     _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
       request,
@@ -124,6 +129,7 @@ class _RoomListPageState extends State<RoomListPage> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     RoomDrafts.instance.removeListener(_onDraftsChanged);
+    ShareReceiver.instance.removeListener(_handleIncomingShare);
     PushService.attachClient(null);
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
@@ -140,6 +146,21 @@ class _RoomListPageState extends State<RoomListPage> {
 
   void _onDraftsChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _handleIncomingShare() {
+    if (!mounted) return;
+    final share = ShareReceiver.instance.takePending();
+    if (share == null || share.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showShareTargetSheet(
+        context: context,
+        client: widget.client,
+        share: share,
+        onOpenRoom: _openRoom,
+      );
+    });
   }
 
   void _openCallPage(CallSession session) {

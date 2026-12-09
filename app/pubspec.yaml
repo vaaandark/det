@@ -37,6 +37,7 @@ dependencies:
   flutter_webrtc: ^1.7.0
   webrtc_interface: ^1.6.0
   http: ^1.6.0
+  qr: ^3.0.2
 
 dev_dependencies:
   flutter_test:

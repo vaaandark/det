@@ -4,9 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,6 +32,8 @@ class MainActivity : FlutterActivity() {
         private const val VOICE_CHANNEL = "top.vaaandark.det/voice_recorder"
         private const val CALL_CHANNEL = "top.vaaandark.det/call_permissions"
         private const val UPDATER_CHANNEL = "top.vaaandark.det/app_updater"
+        private const val APP_LOCK_CHANNEL = "top.vaaandark.det/app_lock"
+        private const val SHARE_CHANNEL = "top.vaaandark.det/share_receiver"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val REQUEST_CALL_PERMISSIONS = 0x4447
@@ -38,6 +44,19 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingVoiceStartResult: MethodChannel.Result? = null
     private var pendingCallPermResult: MethodChannel.Result? = null
+    private var shareChannel: MethodChannel? = null
+    private var pendingSharePayload: Map<String, Any?>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
 
     private var mediaRecorder: MediaRecorder? = null
     private var voiceFile: File? = null
@@ -163,6 +182,162 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_LOCK_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canAuthenticate" -> result.success(canAuthenticateBiometrics())
+                    "authenticate" -> {
+                        val title = call.argument<String>("title") ?: "Unlock det"
+                        val cancel = call.argument<String>("cancel") ?: "Cancel"
+                        launchBiometricPrompt(title, cancel, result)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        shareChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHARE_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "takePendingShare" -> {
+                        val payload = pendingSharePayload
+                        pendingSharePayload = null
+                        result.success(payload)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    private fun canAuthenticateBiometrics(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mgr = getSystemService(BiometricManager::class.java) ?: return false
+            val status = mgr.canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK,
+            )
+            return status == BiometricManager.BIOMETRIC_SUCCESS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mgr = getSystemService(BiometricManager::class.java) ?: return false
+            @Suppress("DEPRECATION")
+            return mgr.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        }
+        return false
+    }
+
+    private fun launchBiometricPrompt(
+        title: String,
+        cancelLabel: String,
+        result: MethodChannel.Result,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !canAuthenticateBiometrics()) {
+            result.success(false)
+            return
+        }
+        var replied = false
+        val replyOnce: (Boolean) -> Unit = { ok ->
+            if (!replied) {
+                replied = true
+                runOnUiThread { result.success(ok) }
+            }
+        }
+        try {
+            val prompt = BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setNegativeButton(cancelLabel, mainExecutor) { _, _ -> replyOnce(false) }
+                .build()
+            val cancellation = CancellationSignal()
+            prompt.authenticate(
+                cancellation,
+                mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(
+                        authResult: BiometricPrompt.AuthenticationResult?,
+                    ) {
+                        replyOnce(true)
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        replyOnce(false)
+                    }
+                },
+            )
+        } catch (_: Throwable) {
+            replyOnce(false)
+        }
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null) uris.add(streamUri)
+        } else {
+            val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (list != null) uris.addAll(list)
+        }
+
+        if (sharedText.isNullOrEmpty() && uris.isEmpty()) return
+
+        Thread {
+            val files = mutableListOf<Map<String, Any?>>()
+            for ((index, uri) in uris.withIndex()) {
+                try {
+                    val mimeType = contentResolver.getType(uri) ?: intent.type
+                    val displayName = resolveDisplayName(uri, mimeType, index)
+                    val safeTail = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val tempFile = File(cacheDir, "det_share_${UUID.randomUUID()}_$safeTail")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: continue
+                    files.add(
+                        mapOf(
+                            "path" to tempFile.absolutePath,
+                            "name" to displayName,
+                            "mimeType" to mimeType,
+                        ),
+                    )
+                } catch (_: Throwable) {
+                    // Skip unreadable stream entries and keep remaining shared items.
+                }
+            }
+            if (sharedText.isNullOrEmpty() && files.isEmpty()) return@Thread
+            val payload = mapOf<String, Any?>(
+                "text" to sharedText,
+                "files" to files,
+            )
+            runOnUiThread {
+                val channel = shareChannel
+                if (channel != null) {
+                    channel.invokeMethod("onShare", payload)
+                } else {
+                    pendingSharePayload = payload
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {

@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/app_lock.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/format.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
+import 'app_lock_screen.dart';
 import 'crypto_recovery.dart';
 import 'ignored_users_page.dart';
 import 'megolm_key_file.dart';
@@ -905,6 +907,46 @@ class _SecurityPageState extends State<SecurityPage> {
                 ),
                 const SizedBox(height: 18),
               ],
+              ListenableBuilder(
+                listenable: AppLockService.instance,
+                builder: (context, _) {
+                  final enabled = AppLockService.instance.enabled;
+                  return Material(
+                    color: context.det.surface,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: context.det.line),
+                    ),
+                    child: ListTile(
+                      leading: Icon(
+                        enabled
+                            ? Icons.lock_outline
+                            : Icons.lock_open_outlined,
+                        color: context.det.accent,
+                      ),
+                      title: Text(context.l10n.appLock),
+                      subtitle: Text(
+                        enabled
+                            ? context.l10n.appLockEnabled
+                            : context.l10n.appLockDisabled,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: enabled
+                              ? context.det.accent
+                              : context.det.textDim,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: context.det.textDim,
+                      ),
+                      onTap: () => showAppLockSettingsSheet(context),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
               Material(
                 color: context.det.surface,
                 clipBehavior: Clip.antiAlias,

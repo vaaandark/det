@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:det/core/accounts.dart';
+import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
+import 'package:det/core/share_receiver.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
@@ -20,6 +22,7 @@ import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
+import 'package:det/features/settings/app_lock_screen.dart';
 import 'package:det/features/settings/crypto_recovery.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/features/settings/megolm_key_file.dart';
@@ -30,6 +33,7 @@ import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/adaptive_overlay.dart';
 import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
+import 'package:det/ui/qr_code.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1736,4 +1740,112 @@ void main() {
       expect(find.text('Dave'), findsOneWidget);
     },
   );
+
+  test(
+    'AppLockService hashes PIN with salt, enforces timeout, and unlocks',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final lock = AppLockService.instance;
+      lock.resetForTest();
+      await lock.ensureLoaded();
+      expect(lock.enabled, isFalse);
+      expect(lock.locked, isFalse);
+
+      await lock.setPin('1357');
+      expect(lock.enabled, isTrue);
+      expect(lock.locked, isFalse);
+      expect(lock.verifyPin('1357'), isTrue);
+      expect(lock.verifyPin('0000'), isFalse);
+
+      await lock.setTimeoutSeconds(60);
+      final t0 = DateTime(2026, 12, 10, 4, 0, 0);
+      lock.onAppBackgrounded(now: t0);
+      lock.onAppResumed(now: t0.add(const Duration(seconds: 30)));
+      expect(lock.locked, isFalse);
+
+      lock.onAppBackgrounded(now: t0);
+      lock.onAppResumed(now: t0.add(const Duration(seconds: 65)));
+      expect(lock.locked, isTrue);
+
+      expect(lock.unlockWithPin('9999'), isFalse);
+      expect(lock.locked, isTrue);
+      expect(lock.unlockWithPin('1357'), isTrue);
+      expect(lock.locked, isFalse);
+
+      await lock.disable();
+      expect(lock.enabled, isFalse);
+    },
+  );
+
+  testWidgets('AppLockGate blocks content when locked and unlocks via keypad', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final lock = AppLockService.instance;
+    lock.resetForTest();
+    await lock.ensureLoaded();
+    await lock.setPin('2468');
+    lock.lockNow();
+    addTearDown(lock.resetForTest);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: const AppLockGate(
+          child: Scaffold(body: Center(child: Text('Unlocked Body'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Enter PIN to unlock det'), findsOneWidget);
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.text(digit));
+      await tester.pump();
+    }
+    expect(find.text('Enter PIN to unlock det'), findsNothing);
+    expect(find.text('Unlocked Body'), findsOneWidget);
+  });
+
+  test('ShareReceiver delivers pending external shares once', () {
+    final receiver = ShareReceiver.instance;
+    receiver.resetForTest();
+    expect(receiver.takePending(), isNull);
+
+    receiver.injectForTest(const IncomingShare(text: 'https://example.org'));
+    final first = receiver.takePending();
+    expect(first?.text, 'https://example.org');
+    expect(receiver.takePending(), isNull);
+  });
+
+  testWidgets('QrCodeView renders text and raw binary Matrix QR payloads', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const QrCodeView.text(
+                data: 'https://matrix.to/#/@det:example.org',
+                size: 160,
+              ),
+              QrCodeView.bytes(
+                bytes: Uint8List.fromList([
+                  0x4D, 0x41, 0x54, 0x52, 0x49, 0x58, 0x02, 0x00, 0x01, 0x02,
+                ]),
+                size: 160,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(QrCodeView), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
 }
