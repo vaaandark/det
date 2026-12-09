@@ -600,5 +600,10 @@
   "proxyTesting": "正在测试…",
   "proxyTestSuccess": "连接成功（{ms} ms）",
   "proxyTestFailed": "连接失败：{error}",
-  "proxySaved": "代理设置已生效"
+  "proxySaved": "代理设置已生效",
+  "recoveryKeyFormatError": "恢复密钥格式有误，请确认已完整粘贴 48 位（Es 开头）的恢复密钥，且无多余字符。",
+  "recoveryKeyMismatchError": "恢复密钥与当前账号的加密身份不匹配（可能是旧密钥，或另一台设备曾重置过加密身份）。",
+  "recoveryKeyNoPassphraseError": "当前账号未设置安全口令，请粘贴完整的 48 位恢复密钥（Es 开头），不要输入登录密码。",
+  "syncKeysFromDevices": "从已信任设备同步密钥",
+  "syncKeysRequested": "已向其他已信任设备请求加密密钥，请保持对方设备在线。"
 }
