@@ -33,22 +33,6 @@ import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
 import '../settings/verification_page.dart';
 
-enum _MenuAction {
-  accounts,
-  search,
-  explore,
-  appearance,
-  language,
-  notifications,
-  keywords,
-  unifiedPush,
-  security,
-  ignoredUsers,
-  devTools,
-  about,
-  logout,
-}
-
 enum _AddRoomAction { startDm, create, join, explore }
 
 enum _AddSpaceAction { create, join }
@@ -1651,6 +1635,375 @@ class _RoomListPageState extends State<RoomListPage> {
         });
   }
 
+  Future<void> _showMainMenu({required bool wide}) async {
+    Widget buildContent(BuildContext sheetContext, {required bool isDialog}) {
+      final palette = sheetContext.det;
+      final textTheme = Theme.of(sheetContext).textTheme;
+      final userId = widget.client.userID ?? '';
+      final displayName = userId.isNotEmpty
+          ? (widget.client.userID?.localpart ?? userId)
+          : 'det';
+
+      void runAfterClose(VoidCallback action) {
+        Navigator.pop(sheetContext);
+        action();
+      }
+
+      Widget iconBadge(IconData icon, {bool danger = false}) {
+        return Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: danger
+                ? palette.danger.withValues(alpha: 0.12)
+                : palette.inkSoft,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: danger
+                  ? palette.danger.withValues(alpha: 0.25)
+                  : palette.line,
+            ),
+          ),
+          child: Icon(
+            icon,
+            size: 17,
+            color: danger ? palette.danger : palette.accent,
+          ),
+        );
+      }
+
+      Widget menuRow({
+        required IconData icon,
+        required String title,
+        VoidCallback? onTap,
+        Widget? trailing,
+        bool danger = false,
+      }) {
+        return InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              children: [
+                iconBadge(icon, danger: danger),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: danger ? palette.danger : palette.text,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                trailing ??
+                    Icon(Icons.chevron_right, size: 18, color: palette.textDim),
+              ],
+            ),
+          ),
+        );
+      }
+
+      Widget groupCard(List<Widget> rows) {
+        return Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: palette.line),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 58, color: palette.line),
+                rows[i],
+              ],
+            ],
+          ),
+        );
+      }
+
+      return StatefulBuilder(
+        builder: (context, setSheetState) {
+          final notificationsOn = DetNotifications.isEnabled;
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: isDialog ? 440 : double.infinity,
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.84,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isDialog)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 10, 4),
+                    child: Row(
+                      children: [
+                        const DetWordmark(size: 19),
+                        const Spacer(),
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          icon: Icon(
+                            Icons.close,
+                            size: 19,
+                            color: palette.textDim,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      isDialog ? 8 : 2,
+                      16,
+                      isDialog ? 18 : 24,
+                    ),
+                    children: [
+                      // Account card: Profile + Switch account.
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: palette.line),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => runAfterClose(
+                                  () => Navigator.of(this.context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          ProfilePage(client: widget.client),
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    UserAvatar(
+                                      client: widget.client,
+                                      userId: userId,
+                                      displayName: displayName,
+                                      size: 42,
+                                      radius: 12,
+                                    ),
+                                    const SizedBox(width: 11),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            displayName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: textTheme.titleSmall,
+                                          ),
+                                          if (userId.isNotEmpty)
+                                            Text(
+                                              userId,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.labelSmall,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () => runAfterClose(_showAccounts),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                ),
+                              ),
+                              child: Text(sheetContext.l10n.switchAccount),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      groupCard([
+                        menuRow(
+                          icon: Icons.explore_outlined,
+                          title: sheetContext.l10n.exploreRooms,
+                          onTap: () => runAfterClose(_openExplore),
+                        ),
+                        menuRow(
+                          icon: Icons.palette_outlined,
+                          title: sheetContext.l10n.appearance,
+                          onTap: () => runAfterClose(_showAppearance),
+                        ),
+                        menuRow(
+                          icon: Icons.translate,
+                          title: sheetContext.l10n.language,
+                          onTap: () => runAfterClose(_showLanguage),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      groupCard([
+                        menuRow(
+                          icon: notificationsOn
+                              ? Icons.notifications_active_outlined
+                              : Icons.notifications_off_outlined,
+                          title: notificationsOn
+                              ? sheetContext.l10n.turnOffNotifications
+                              : sheetContext.l10n.turnOnNotifications,
+                          onTap: () async {
+                            await _toggleNotifications();
+                            setSheetState(() {});
+                          },
+                          trailing: SizedBox(
+                            height: 28,
+                            child: Switch(
+                              value: notificationsOn,
+                              onChanged: (_) async {
+                                await _toggleNotifications();
+                                setSheetState(() {});
+                              },
+                            ),
+                          ),
+                        ),
+                        menuRow(
+                          icon: Icons.alternate_email,
+                          title: sheetContext.l10n.keywordNotifications,
+                          onTap: () => runAfterClose(
+                            () => Navigator.of(this.context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    KeywordRulesPage(client: widget.client),
+                              ),
+                            ),
+                          ),
+                        ),
+                        menuRow(
+                          icon: Icons.bolt_outlined,
+                          title: sheetContext.l10n.unifiedPush,
+                          onTap: () => runAfterClose(
+                            () => Navigator.of(this.context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const UnifiedPushPage(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      groupCard([
+                        menuRow(
+                          icon: Icons.shield_outlined,
+                          title: sheetContext.l10n.securityTitle,
+                          onTap: () => runAfterClose(
+                            () => Navigator.of(this.context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    SecurityPage(client: widget.client),
+                              ),
+                            ),
+                          ),
+                        ),
+                        menuRow(
+                          icon: Icons.person_off_outlined,
+                          title: sheetContext.l10n.ignoredUsers,
+                          onTap: () => runAfterClose(
+                            () => Navigator.of(this.context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    IgnoredUsersPage(client: widget.client),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      groupCard([
+                        menuRow(
+                          icon: Icons.code,
+                          title: sheetContext.l10n.devTools,
+                          onTap: () => runAfterClose(
+                            () => Navigator.of(this.context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    DevToolsPage(client: widget.client),
+                              ),
+                            ),
+                          ),
+                        ),
+                        menuRow(
+                          icon: Icons.info_outline,
+                          title: sheetContext.l10n.aboutDet,
+                          onTap: () => runAfterClose(_showAbout),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: palette.danger.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: menuRow(
+                          icon: Icons.logout,
+                          title: sheetContext.l10n.logout,
+                          danger: true,
+                          trailing: const SizedBox.shrink(),
+                          onTap: () => runAfterClose(_logout),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    if (wide) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: dialogContext.det.ink,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: dialogContext.det.line),
+          ),
+          child: buildContent(dialogContext, isDialog: true),
+        ),
+      );
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.ink,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) =>
+          SafeArea(child: buildContent(sheetContext, isDialog: false)),
+    );
+  }
+
   Widget _listPane(BuildContext context, {required bool wide}) {
     final rooms = _visibleRooms();
     final unjoined = _unjoinedChildren();
@@ -1756,126 +2109,12 @@ class _RoomListPageState extends State<RoomListPage> {
                   color: palette.textDim,
                   visualDensity: VisualDensity.compact,
                 ),
-                PopupMenuButton<_MenuAction>(
-                  icon: Icon(
-                    Icons.more_horiz,
-                    size: 19,
-                    color: palette.textDim,
-                  ),
-                  onSelected: (action) {
-                    switch (action) {
-                      case _MenuAction.accounts:
-                        _showAccounts();
-                      case _MenuAction.search:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => SearchPage(client: widget.client),
-                          ),
-                        );
-                      case _MenuAction.explore:
-                        _openExplore();
-                      case _MenuAction.appearance:
-                        _showAppearance();
-                      case _MenuAction.language:
-                        _showLanguage();
-                      case _MenuAction.notifications:
-                        _toggleNotifications();
-                      case _MenuAction.keywords:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                KeywordRulesPage(client: widget.client),
-                          ),
-                        );
-                      case _MenuAction.unifiedPush:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const UnifiedPushPage(),
-                          ),
-                        );
-                      case _MenuAction.security:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => SecurityPage(client: widget.client),
-                          ),
-                        );
-                      case _MenuAction.ignoredUsers:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                IgnoredUsersPage(client: widget.client),
-                          ),
-                        );
-                      case _MenuAction.devTools:
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => DevToolsPage(client: widget.client),
-                          ),
-                        );
-                      case _MenuAction.about:
-                        _showAbout();
-                      case _MenuAction.logout:
-                        _logout();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: _MenuAction.accounts,
-                      child: Text(context.l10n.switchAccount),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.explore,
-                      child: Text(context.l10n.exploreRooms),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.appearance,
-                      child: Text(context.l10n.appearance),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.language,
-                      child: Text(context.l10n.language),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.notifications,
-                      child: Text(
-                        DetNotifications.isEnabled
-                            ? context.l10n.turnOffNotifications
-                            : context.l10n.turnOnNotifications,
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.keywords,
-                      child: Text(context.l10n.keywordNotifications),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.unifiedPush,
-                      child: Text(context.l10n.unifiedPush),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.security,
-                      child: Text(context.l10n.securityTitle),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.ignoredUsers,
-                      child: Text(context.l10n.ignoredUsers),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.devTools,
-                      child: Text(context.l10n.devTools),
-                    ),
-                    PopupMenuItem(
-                      value: _MenuAction.about,
-                      child: Text(context.l10n.aboutDet),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _MenuAction.logout,
-                      child: Text(
-                        context.l10n.logout,
-                        style: TextStyle(color: palette.danger),
-                      ),
-                    ),
-                  ],
+                IconButton(
+                  tooltip: context.l10n.aboutDet,
+                  onPressed: () => _showMainMenu(wide: wide),
+                  icon: const Icon(Icons.tune_rounded, size: 19),
+                  color: palette.textDim,
+                  visualDensity: VisualDensity.compact,
                 ),
               ],
             ),

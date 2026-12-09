@@ -1279,11 +1279,33 @@ class _ChatPageState extends State<ChatPage> {
               itemBuilder: (context) => [
                 PopupMenuItem(
                   value: true,
-                  child: Text(context.l10n.startVoiceCall),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.call_outlined,
+                        size: 17,
+                        color: palette.accent,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(context.l10n.startVoiceCall),
+                    ],
+                  ),
                 ),
                 PopupMenuItem(
                   value: false,
-                  child: Text(context.l10n.startVideoCall),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.videocam_outlined,
+                        size: 17,
+                        color: palette.accent,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(context.l10n.startVideoCall),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -128,6 +128,7 @@ void main() {
       MaterialApp(
         theme: DetTheme.build(DetThemeId.graphite, Brightness.light),
         locale: const Locale('zh'),
+        supportedLocales: const [Locale('en'), Locale('zh')],
         localizationsDelegates: detLocalizationsDelegates,
         home: AppSettingsScope(
           settings: settings,
@@ -152,6 +153,14 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('det'), findsOneWidget);
+
+    // Tapping the Settings Hub icon opens the cohesive grouped menu sheet
+    // instead of an oversized popup menu, with zero overflow.
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('切换账号'), findsOneWidget);
+    expect(find.text('安全与加密'), findsOneWidget);
   });
 
   testWidgets(

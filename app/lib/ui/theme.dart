@@ -567,10 +567,24 @@ abstract final class DetTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: palette.surface,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
+        elevation: 4,
+        shadowColor: Colors.black.withValues(
+          alpha: brightness == Brightness.dark ? 0.45 : 0.10,
+        ),
+        position: PopupMenuPosition.under,
+        menuPadding: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: palette.line),
+        ),
+        labelTextStyle: WidgetStatePropertyAll(
+          TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: palette.text,
+            fontFamily: 'Inter',
+            fontFamilyFallback: fontFallback,
+          ),
         ),
       ),
     );

@@ -227,7 +227,12 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     EventTypes.HistoryVisibility ||
     EventTypes.GuestAccess ||
     EventTypes.RoomCanonicalAlias ||
-    EventTypes.RoomPinnedEvents => l10n.roomSettingsChanged,
+    EventTypes.RoomPinnedEvents ||
+    EventTypes.SpaceChild ||
+    EventTypes.SpaceParent ||
+    'im.ponies.room_emotes' ||
+    'im.vector.modular.widgets' ||
+    'm.widget' => l10n.roomSettingsChanged,
     'm.room.encrypted' => l10n.encryptedMessage,
     _ when event.type.startsWith('m.room.') => l10n.roomSettingsChanged,
     _ => null,
