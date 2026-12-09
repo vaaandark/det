@@ -37,8 +37,38 @@ void Function() listenWebPaste(
     });
   }).toJS;
 
+  final dragOverListener = ((web.Event event) {
+    final dt = (event as web.DragEvent).dataTransfer;
+    if (dt == null) return;
+    if (dt.types.toDart.any((t) => t.toDart == 'Files')) {
+      event.preventDefault();
+    }
+  }).toJS;
+
+  final dropListener = ((web.Event event) {
+    final dt = (event as web.DragEvent).dataTransfer;
+    if (dt == null) return;
+    final files = <web.File>[];
+    final fileList = dt.files;
+    for (var i = 0; i < fileList.length; i++) {
+      final file = fileList.item(i);
+      if (file != null) files.add(file);
+    }
+    if (files.isEmpty) return;
+    event.preventDefault();
+    _readWebFiles(files).then((attachments) {
+      if (attachments.isNotEmpty) onPaste(attachments);
+    });
+  }).toJS;
+
   web.window.addEventListener('paste', listener);
-  return () => web.window.removeEventListener('paste', listener);
+  web.window.addEventListener('dragover', dragOverListener);
+  web.window.addEventListener('drop', dropListener);
+  return () {
+    web.window.removeEventListener('paste', listener);
+    web.window.removeEventListener('dragover', dragOverListener);
+    web.window.removeEventListener('drop', dropListener);
+  };
 }
 
 Future<List<PastedAttachment>> _readWebFiles(List<web.File> files) async {

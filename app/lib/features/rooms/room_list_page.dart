@@ -23,6 +23,7 @@ import '../search/search_page.dart';
 import 'command_palette.dart';
 import 'explore_page.dart';
 import 'room_info_page.dart';
+import 'space_lobby_page.dart';
 import 'start_dm_dialog.dart';
 import '../settings/dev_tools_page.dart';
 import '../settings/ignored_users_page.dart';
@@ -915,7 +916,17 @@ class _RoomListPageState extends State<RoomListPage> {
                       tooltip: roomName(space),
                       selected: _selectedSpace?.id == space.id,
                       hasUnread: _spaceHasUnread(space),
-                      onTap: () => setState(() => _selectedSpaceId = space.id),
+                      onTap: () => setState(() {
+                        _selectedSpaceId = space.id;
+                        if (_selectedRoom != null &&
+                            !_roomInSpace(
+                              _selectedRoom!,
+                              space.id,
+                              <String>{},
+                            )) {
+                          _selectedRoom = null;
+                        }
+                      }),
                       child: RoomAvatar(room: space, size: 38, radius: 11),
                     ),
                   ),
@@ -1675,6 +1686,34 @@ class _RoomListPageState extends State<RoomListPage> {
                         )
                       : const DetWordmark(size: 22),
                 ),
+                if (space != null)
+                  IconButton(
+                    onPressed: () {
+                      if (wide) {
+                        setState(() => _selectedRoom = null);
+                      } else {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SpaceLobbyPage(
+                              client: widget.client,
+                              spaceId: space.id,
+                              initialName: roomName(space),
+                              onAddRooms:
+                                  space.canChangeStateEvent(
+                                    EventTypes.SpaceChild,
+                                  )
+                                  ? () => _addRoomsToSpace(space)
+                                  : null,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    tooltip: context.l10n.spaceLobby,
+                    icon: const Icon(Icons.grid_view_outlined, size: 18),
+                    color: palette.textDim,
+                    visualDensity: VisualDensity.compact,
+                  ),
                 if (space != null &&
                     space.canChangeStateEvent(EventTypes.SpaceChild))
                   IconButton(
@@ -1946,6 +1985,20 @@ class _RoomListPageState extends State<RoomListPage> {
 
   Widget _detailPane(BuildContext context) {
     final room = _selectedRoom;
+    final space = _selectedSpace;
+    if (room == null && space != null) {
+      return SpaceLobbyPage(
+        key: ValueKey('lobby:${space.id}'),
+        client: widget.client,
+        spaceId: space.id,
+        initialName: roomName(space),
+        embedded: true,
+        onOpenRoom: _openRoom,
+        onAddRooms: space.canChangeStateEvent(EventTypes.SpaceChild)
+            ? () => _addRoomsToSpace(space)
+            : null,
+      );
+    }
     if (room == null) {
       final palette = context.det;
       final textTheme = Theme.of(context).textTheme;

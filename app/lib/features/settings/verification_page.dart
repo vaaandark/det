@@ -61,6 +61,11 @@ class _VerificationPageState extends State<VerificationPage> {
   @override
   Widget build(BuildContext context) {
     final device = _request.deviceId ?? context.l10n.otherDevice;
+    final isOtherUser =
+        _request.userId.isNotEmpty && _request.userId != _request.client.userID;
+    final heading = isOtherUser
+        ? context.l10n.verifyUserTitle(_request.userId)
+        : context.l10n.verifyDevice(device);
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.verificationTitle)),
       body: SafeArea(
@@ -76,7 +81,7 @@ class _VerificationPageState extends State<VerificationPage> {
                   const Center(child: DetMark(size: 48)),
                   const SizedBox(height: 20),
                   Text(
-                    context.l10n.verifyDevice(device),
+                    heading,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),

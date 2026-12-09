@@ -203,6 +203,113 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  Future<void> _deactivateAccount() async {
+    final userId = _client.userID;
+    if (userId == null) return;
+    final passwordCtrl = TextEditingController();
+    var erase = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(dialogContext.l10n.deactivateAccountTitle),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dialogContext.l10n.deactivateAccountBody(userId),
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: passwordCtrl,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: dialogContext.l10n.currentPassword,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: erase,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    dialogContext.l10n.eraseAccountData,
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                  onChanged: (v) => setDialogState(() => erase = v ?? false),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(dialogContext.l10n.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: dialogContext.det.danger,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (passwordCtrl.text.isEmpty) return;
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(dialogContext.l10n.deactivateAccount),
+            ),
+          ],
+        ),
+      ),
+    );
+    final password = passwordCtrl.text;
+    disposeControllerLater(passwordCtrl);
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      try {
+        await _client.deactivateAccount(
+          erase: erase,
+          auth: AuthenticationPassword(
+            identifier: AuthenticationUserIdentifier(user: userId),
+            password: password,
+          ),
+        );
+      } on MatrixException catch (err) {
+        if (!err.requireAdditionalAuthentication || err.session == null) {
+          rethrow;
+        }
+        await _client.deactivateAccount(
+          erase: erase,
+          auth: AuthenticationPassword(
+            identifier: AuthenticationUserIdentifier(user: userId),
+            password: password,
+            session: err.session,
+          ),
+        );
+      }
+      await _client.clear();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.accountDeactivated)));
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _save(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
@@ -341,6 +448,27 @@ class _ProfilePageState extends State<ProfilePage> {
                             onTap: _busy ? null : _changePassword,
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: palette.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: ListTile(
+                        leading: Icon(
+                          Icons.delete_forever_outlined,
+                          color: palette.danger,
+                        ),
+                        title: Text(
+                          context.l10n.deactivateAccount,
+                          style: TextStyle(color: palette.danger),
+                        ),
+                        onTap: _busy ? null : _deactivateAccount,
                       ),
                     ),
                   ],

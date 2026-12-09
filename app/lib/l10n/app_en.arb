@@ -657,5 +657,43 @@
   "eventContentJson": "Content (JSON)",
   "invalidJson": "Content must be a valid JSON object",
   "stateEventSent": "State event sent",
-  "filterEvents": "Filter events…"
+  "filterEvents": "Filter events…",
+  "spaceLobby": "Space home",
+  "subSpaces": "Sub-spaces",
+  "spaceRooms": "Rooms & channels",
+  "suggestedRoom": "Suggested",
+  "joinedBadge": "Joined",
+  "openRoom": "Open",
+  "emptySpaceLobby": "No rooms in this space yet",
+  "verifyUser": "Verify user",
+  "userVerified": "Verified",
+  "userUnverified": "Not verified",
+  "userDevicesCount": "{count} devices",
+  "@userDevicesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "verifyUserTitle": "Verify {user}",
+  "@verifyUserTitle": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "deactivateAccount": "Deactivate account",
+  "deactivateAccountTitle": "Deactivate your account?",
+  "deactivateAccountBody": "This permanently deactivates {userId}. You will not be able to sign back in or reuse this ID.",
+  "@deactivateAccountBody": {
+    "placeholders": {
+      "userId": {
+        "type": "String"
+      }
+    }
+  },
+  "eraseAccountData": "Also request server to erase my messages",
+  "accountDeactivated": "Account deactivated"
 }

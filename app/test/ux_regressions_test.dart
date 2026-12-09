@@ -3,8 +3,10 @@ import 'dart:typed_data';
 import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/features/chat/attachments.dart';
+import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
+import 'package:det/features/rooms/space_lobby_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/markdown_text.dart';
@@ -352,5 +354,66 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(TabBar), findsOneWidget);
+  });
+
+  testWidgets('SpaceLobbyPage renders header without throwing when offline', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_space')))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: SpaceLobbyPage(
+          client: client,
+          spaceId: '!space:example.org',
+          initialName: 'Engineering',
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Engineering'), findsWidgets);
+  });
+
+  testWidgets('MemberProfileSheet opens and shows member identity', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_member')))!;
+    final room = Room(id: RoomId('!mem:example.org'), client: client);
+    final member = User(
+      UserId('@bob:example.org'),
+      room: room,
+      displayName: 'Bob',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showMemberProfileSheet(
+                context: context,
+                room: room,
+                member: member,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('@bob:example.org'), findsOneWidget);
   });
 }

@@ -53,6 +53,7 @@ Future<void> main() async {
   await client.init(waitForFirstSync: false);
 
   String? tempRoomId;
+  String? tempSpaceId;
   try {
     await client.checkHomeserver(Uri.parse(server));
     await client.login(
@@ -369,7 +370,40 @@ Future<void> main() async {
       throw StateError('custom state event not returned by getRoomState');
     }
     stdout.writeln('13. custom state event (DevTools) round-trip ok');
+
+    // Space Lobby hierarchy verification: create temporary space, link child
+    // room with order + suggested flag, and query getSpaceHierarchy.
+    tempSpaceId = await client.createRoom(
+      name: 'det-smoke-space-${DateTime.now().millisecondsSinceEpoch}',
+      creationContent: {'type': 'm.space'},
+    );
+    await client.setRoomStateWithKey(
+      tempSpaceId,
+      EventTypes.SpaceChild,
+      room.id,
+      {
+        'via': [client.userID!.domain],
+        'order': '01',
+        'suggested': true,
+      },
+    );
+    final hierarchy = await client.getSpaceHierarchy(tempSpaceId, maxDepth: 2);
+    final hasSpace = hierarchy.rooms.any((c) => c.roomId == tempSpaceId);
+    final hasChild = hierarchy.rooms.any((c) => c.roomId == room.id);
+    if (!hasSpace || !hasChild) {
+      throw StateError(
+        'getSpaceHierarchy missing space or child: '
+        '${hierarchy.rooms.map((c) => c.roomId).toList()}',
+      );
+    }
+    stdout.writeln('14. space hierarchy (Space Lobby) ok');
   } finally {
+    if (tempSpaceId != null && client.isLogged()) {
+      try {
+        await client.leaveRoom(RoomId(tempSpaceId));
+        await client.forgetRoom(RoomId(tempSpaceId));
+      } catch (_) {}
+    }
     if (tempRoomId != null && client.isLogged()) {
       try {
         await client.leaveRoom(RoomId(tempRoomId));

@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
-import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import 'member_profile_sheet.dart';
 
 /// Right-hand members sidebar (Cinny / Discord style) grouped by role with
 /// instant filtering and quick DM / ignore actions.
@@ -26,46 +26,6 @@ class _MembersDrawerState extends State<MembersDrawer> {
   void dispose() {
     _search.dispose();
     super.dispose();
-  }
-
-  Future<void> _startDm(User member) async {
-    try {
-      final dmId = await widget.room.client.startDirectChat(member.id);
-      await widget.room.client.oneShotSync();
-      DetNotifications.onOpenRoom?.call(dmId.toString());
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
-    }
-  }
-
-  Future<void> _toggleIgnore(User member) async {
-    final client = widget.room.client;
-    final ignored = client.ignoredUsers.contains(member.id);
-    try {
-      if (ignored) {
-        await client.unignoreUser(member.id);
-      } else {
-        await client.ignoreUser(member.id);
-      }
-      await client.oneShotSync();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
-          ),
-        ),
-      );
-      setState(() {});
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
-    }
   }
 
   @override
@@ -199,65 +159,21 @@ class _MembersDrawerState extends State<MembersDrawer> {
     final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
     final client = widget.room.client;
-    final isSelf = member.id == client.userID;
     final ignored = client.ignoredUsers.contains(member.id);
+    final isVerified =
+        client.userDeviceKeys[member.id]?.verified ==
+        UserVerifiedStatus.verified;
     final name = member.calcDisplayname();
 
     return InkWell(
-      onTap: isSelf
-          ? null
-          : () => showModalBottomSheet<void>(
-              context: context,
-              backgroundColor: palette.surface,
-              showDragHandle: true,
-              builder: (sheet) => SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      leading: UserAvatar(
-                        client: client,
-                        userId: member.id,
-                        displayName: name,
-                        avatarUrl: member.avatarUrl,
-                        size: 38,
-                        radius: 10,
-                      ),
-                      title: Text(name),
-                      subtitle: Text(member.id),
-                    ),
-                    Divider(height: 1, color: sheet.det.line),
-                    ListTile(
-                      leading: Icon(
-                        Icons.chat_bubble_outline,
-                        color: sheet.det.accent,
-                      ),
-                      title: Text(sheet.l10n.startDirectChat),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        _startDm(member);
-                      },
-                    ),
-                    ListTile(
-                      leading: Icon(
-                        Icons.person_off_outlined,
-                        color: sheet.det.danger,
-                      ),
-                      title: Text(
-                        ignored
-                            ? sheet.l10n.unignoreUser
-                            : sheet.l10n.ignoreUser,
-                      ),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        _toggleIgnore(member);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            ),
+      onTap: () => showMemberProfileSheet(
+        context: context,
+        room: widget.room,
+        member: member,
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Row(
@@ -275,14 +191,28 @@ class _MembersDrawerState extends State<MembersDrawer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ignored ? palette.textDim : palette.text,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ignored ? palette.textDim : palette.text,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (isVerified) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.verified_user_outlined,
+                          size: 13,
+                          color: palette.accent,
+                        ),
+                      ],
+                    ],
                   ),
                   Text(
                     member.id,

@@ -7,6 +7,7 @@ import '../../ui/controllers.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../chat/member_profile_sheet.dart';
 import '../chat/photo_picker.dart';
 import '../settings/dev_tools_page.dart';
 import 'permissions_page.dart';
@@ -1294,6 +1295,8 @@ class _MemberTile extends StatelessWidget {
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      onTap: () =>
+          showMemberProfileSheet(context: context, room: room, member: member),
       leading: UserAvatar(
         client: room.client,
         userId: member.id,
@@ -1398,6 +1401,11 @@ class _BannedMemberTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      onTap: () => showMemberProfileSheet(
+        context: context,
+        room: member.room,
+        member: member,
+      ),
       leading: UserAvatar(
         client: member.room.client,
         userId: member.id,

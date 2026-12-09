@@ -486,5 +486,22 @@
   "eventContentJson": "内容（JSON）",
   "invalidJson": "内容必须是合法的 JSON 对象",
   "stateEventSent": "状态事件已发送",
-  "filterEvents": "筛选事件…"
+  "filterEvents": "筛选事件…",
+  "spaceLobby": "空间大厅",
+  "subSpaces": "子空间",
+  "spaceRooms": "空间内的房间",
+  "suggestedRoom": "推荐",
+  "joinedBadge": "已加入",
+  "openRoom": "打开",
+  "emptySpaceLobby": "该空间下暂无房间",
+  "verifyUser": "验证用户身份",
+  "userVerified": "已验证",
+  "userUnverified": "未验证",
+  "userDevicesCount": "{count} 台设备",
+  "verifyUserTitle": "验证 {user}",
+  "deactivateAccount": "注销账号",
+  "deactivateAccountTitle": "确认注销此账号？",
+  "deactivateAccountBody": "此操作将永久注销 {userId}，注销后无法重新登录或再次注册同一账号。",
+  "eraseAccountData": "同时请求服务器清除我的历史消息",
+  "accountDeactivated": "账号已注销"
 }
