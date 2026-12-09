@@ -898,5 +898,18 @@
   "recoveryKeyMismatchError": "This recovery key does not match the account's current encryption identity (it may be an older key from before a reset).",
   "recoveryKeyNoPassphraseError": "This account has no recovery passphrase. Paste the full 48-character recovery key (starting with \"Es\"), not your login password.",
   "syncKeysFromDevices": "Request keys from trusted devices",
-  "syncKeysRequested": "Requested encryption keys from your other trusted devices. Keep them online to sync."
+  "syncKeysRequested": "Requested encryption keys from your other trusted devices. Keep them online to sync.",
+  "moreActions": "More actions",
+  "refresh": "Refresh",
+  "settingsMenu": "Settings & menu",
+  "colorTheme": "Color theme",
+  "callMenu": "Voice & video call",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "clearSearch": "Clear search",
+  "encryptedSearchLocalHint": "Searching decrypted local messages in this encrypted room",
+  "roomLeftToast": "Left room",
+  "editMessageHint": "Edit message",
+  "enableEncryptionOnCreate": "End-to-end encryption",
+  "enableEncryptionOnCreateHint": "Encrypt messages in this room (recommended for private rooms)"
 }

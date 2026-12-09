@@ -8,6 +8,8 @@ const _channel = MethodChannel('top.vaaandark.det/voice_recorder');
 
 VoiceRecorder createVoiceRecorder() => _IoVoiceRecorder();
 
+bool get isVoiceRecorderSupported => Platform.isAndroid || Platform.isLinux;
+
 class _IoVoiceRecorder implements VoiceRecorder {
   Process? _linuxProc;
   File? _linuxFile;

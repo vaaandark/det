@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 enum DetThemeId { lime, graphite, violet, sunset }
@@ -166,12 +167,14 @@ abstract final class DetTheme {
 
   /// Windows renders ClearType-hinted system fonts (`Segoe UI` + `Microsoft
   /// YaHei UI`) far more crisply than unhinted bundled TTFs at 100%–150% DPI.
+  /// Keep `DetEmoji` ahead of `Segoe UI Symbol` so emojis always render in
+  /// full color rather than monochrome outline glyphs.
   static const List<String> windowsFontFallback = <String>[
     'Microsoft YaHei UI',
-    'Segoe UI Symbol',
+    'DetEmoji',
     'Segoe UI Emoji',
     'DetCJK',
-    'DetEmoji',
+    'Segoe UI Symbol',
   ];
 
   static const List<String> macOsFontFallback = <String>[
@@ -181,11 +184,19 @@ abstract final class DetTheme {
     'DetEmoji',
   ];
 
-  static String primaryFontFamily(TargetPlatform? platform) {
+  static String primaryFontFamily(
+    TargetPlatform? platform, {
+    bool isWeb = kIsWeb,
+  }) {
+    if (isWeb) return 'Inter';
     return platform == TargetPlatform.windows ? 'Segoe UI' : 'Inter';
   }
 
-  static List<String> fontFallbackFor(TargetPlatform? platform) {
+  static List<String> fontFallbackFor(
+    TargetPlatform? platform, {
+    bool isWeb = kIsWeb,
+  }) {
+    if (isWeb) return fontFallback;
     return switch (platform) {
       TargetPlatform.windows => windowsFontFallback,
       TargetPlatform.macOS => macOsFontFallback,
@@ -367,14 +378,15 @@ abstract final class DetTheme {
     DetThemeId id,
     Brightness brightness, {
     TargetPlatform? platform,
+    bool isWeb = kIsWeb,
   }) {
     final palette = DetTheme.palette(id, brightness);
     final isDesktop =
         platform == TargetPlatform.windows ||
         platform == TargetPlatform.linux ||
         platform == TargetPlatform.macOS;
-    final family = primaryFontFamily(platform);
-    final fallback = fontFallbackFor(platform);
+    final family = primaryFontFamily(platform, isWeb: isWeb);
+    final fallback = fontFallbackFor(platform, isWeb: isWeb);
     final scheme =
         ColorScheme.fromSeed(
           seedColor: palette.accent,
@@ -576,7 +588,12 @@ abstract final class DetTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: palette.surfaceHigh,
-        contentTextStyle: TextStyle(color: palette.text),
+        contentTextStyle: TextStyle(
+          color: palette.text,
+          fontSize: isDesktop ? 13.5 : 14,
+          fontFamily: family,
+          fontFamilyFallback: fallback,
+        ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),

@@ -166,6 +166,7 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
                             decoration: InputDecoration(
                               isDense: true,
                               hintText:
+                                  widget.client.userID?.domain ??
                                   widget.client.homeserver?.host ??
                                   context.l10n.exploreServerHint,
                               prefixIcon: const Icon(

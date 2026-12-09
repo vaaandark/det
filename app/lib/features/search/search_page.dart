@@ -84,6 +84,59 @@ class _SearchPageState extends State<SearchPage> {
         _loading = true;
       }
     });
+    final targetRoom = widget.room;
+    if (targetRoom != null && targetRoom.encrypted && !more) {
+      try {
+        final timeline = await targetRoom.getTimeline();
+        for (var round = 0; round < 3; round++) {
+          if (!timeline.canRequestHistory || timeline.events.length >= 250) {
+            break;
+          }
+          await timeline.requestHistory(historyCount: 80).catchError((_) {});
+        }
+        final needle = _query.toLowerCase();
+        final seen = <String>{};
+        final localHits = <_Hit>[];
+        for (var i = 0; i < timeline.events.length; i++) {
+          final event = timeline.events[i];
+          if (event.type != EventTypes.Message ||
+              event.redacted ||
+              event.isUnableToDecrypt ||
+              event.relationshipType == RelationshipTypes.edit) {
+            continue;
+          }
+          final display = event.getDisplayEvent(timeline);
+          final body = _cleanBody(display.body);
+          if (body.isEmpty || !body.toLowerCase().contains(needle)) continue;
+          if (!seen.add(event.eventId)) continue;
+          String? previous;
+          if (i + 1 < timeline.events.length) {
+            final prev = timeline.events[i + 1];
+            if (prev.type == EventTypes.Message && !prev.redacted) {
+              final text = _cleanBody(prev.getDisplayEvent(timeline).body);
+              if (text.isNotEmpty) previous = text;
+            }
+          }
+          localHits.add(
+            _Hit(event: event, body: body, contextBefore: previous),
+          );
+        }
+        if (!mounted) return;
+        setState(() {
+          _hits.addAll(localHits);
+          _nextBatch = null;
+          _loading = false;
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _error = error;
+          _loading = false;
+        });
+      }
+      return;
+    }
+
     final categories = _categories ??= _buildCategories();
     try {
       final response = await widget.client.search(
@@ -172,113 +225,156 @@ class _SearchPageState extends State<SearchPage> {
         : context.l10n.searchInRoom(roomName(widget.room!));
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              controller: _controller,
-              focusNode: _focus,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                hintText: context.l10n.searchHint,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  onPressed: () {
-                    _controller.clear();
-                    _focus.requestFocus();
-                  },
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-              ),
-            ),
-          ),
-          if (_query.isNotEmpty && !_loading)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  context.l10n.searchResultCount(_hits.length),
-                  style: textTheme.labelSmall,
-                ),
-              ),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: context.det.danger.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: context.det.danger.withValues(alpha: 0.3),
+      appBar: AppBar(
+        title: Text(title),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: context.det.line),
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _controller,
+                  builder: (context, value, _) => TextField(
+                    controller: _controller,
+                    focusNode: _focus,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      hintText: context.l10n.searchHint,
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: value.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: context.l10n.clearSearch,
+                              onPressed: () {
+                                _controller.clear();
+                                setState(() {
+                                  _query = '';
+                                  _hits.clear();
+                                  _nextBatch = null;
+                                  _error = null;
+                                });
+                                _focus.requestFocus();
+                              },
+                              icon: const Icon(Icons.close, size: 18),
+                            )
+                          : null,
+                    ),
                   ),
                 ),
-                child: Text(
-                  context.l10n.searchFailed('$_error'),
-                  style: TextStyle(color: context.det.danger, fontSize: 13),
-                ),
               ),
-            ),
-          Expanded(
-            child: _loading
-                ? const Center(
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : _hits.isEmpty
-                ? Center(
+              if (widget.room?.encrypted == true)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.lock_outline,
+                        size: 13,
+                        color: context.det.textDim,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          context.l10n.encryptedSearchLocalHint,
+                          style: textTheme.labelSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_query.isNotEmpty && !_loading)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
                     child: Text(
-                      _query.isEmpty
-                          ? context.l10n.searchHint
-                          : context.l10n.noSearchResults,
-                      style: textTheme.bodySmall,
+                      context.l10n.searchResultCount(_hits.length),
+                      style: textTheme.labelSmall,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                    itemCount: _hits.length + (_nextBatch == null ? 0 : 1),
-                    itemBuilder: (context, index) {
-                      if (index == _hits.length) {
-                        return Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Center(
-                            child: _loadingMore
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : TextButton(
-                                    onPressed: () => _search(more: true),
-                                    child: Text(context.l10n.loadMore),
-                                  ),
-                          ),
-                        );
-                      }
-                      final hit = _hits[index];
-                      return _HitTile(
-                        hit: hit,
-                        query: _query,
-                        roomName: _roomNameOf(hit.event),
-                        sender: _senderOf(hit.event),
-                        showRoom: widget.room == null,
-                        onTap: () => _open(hit.event),
-                      );
-                    },
                   ),
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: context.det.danger.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: context.det.danger.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.searchFailed('$_error'),
+                      style: TextStyle(color: context.det.danger, fontSize: 13),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: _loading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : _hits.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.isEmpty
+                              ? context.l10n.searchHint
+                              : context.l10n.noSearchResults,
+                          style: textTheme.bodySmall,
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                        itemCount: _hits.length + (_nextBatch == null ? 0 : 1),
+                        itemBuilder: (context, index) {
+                          if (index == _hits.length) {
+                            return Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Center(
+                                child: _loadingMore
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : TextButton(
+                                        onPressed: () => _search(more: true),
+                                        child: Text(context.l10n.loadMore),
+                                      ),
+                              ),
+                            );
+                          }
+                          final hit = _hits[index];
+                          return _HitTile(
+                            hit: hit,
+                            query: _query,
+                            roomName: _roomNameOf(hit.event),
+                            sender: _senderOf(hit.event),
+                            showRoom: widget.room == null,
+                            onTap: () => _open(hit.event),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

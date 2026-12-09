@@ -1,6 +1,6 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -396,59 +396,69 @@ class _EmojiBoardState extends State<EmojiBoard> {
     };
     final canAdd = _tab != _Tab.emoji;
 
-    return SizedBox(
-      height: 356,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Expanded(
-            child: items == null
-                ? _emojiTab(context)
-                : items.isEmpty
-                ? _empty(context)
-                : _imageGrid(context, items),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onDismiss,
+      },
+      child: Focus(
+        autofocus: true,
+        child: SizedBox(
+          height: 374,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Expanded(
+                child: items == null
+                    ? _emojiTab(context)
+                    : items.isEmpty
+                    ? _empty(context)
+                    : _imageGrid(context, items),
+              ),
+              Divider(height: 1, color: context.det.line),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  children: [
+                    _tabButton(
+                      _Tab.emoji,
+                      Icons.emoji_emotions_outlined,
+                      context.l10n.emojiTab,
+                    ),
+                    _tabButton(
+                      _Tab.sticker,
+                      Icons.sticky_note_2_outlined,
+                      context.l10n.stickerTab,
+                    ),
+                    _tabButton(
+                      _Tab.custom,
+                      Icons.interests_outlined,
+                      context.l10n.customEmojiTab,
+                    ),
+                    const Spacer(),
+                    if (canAdd)
+                      IconButton(
+                        onPressed: _adding ? null : _addImage,
+                        tooltip: _tab == _Tab.sticker
+                            ? context.l10n.importSticker
+                            : context.l10n.importEmoji,
+                        visualDensity: VisualDensity.compact,
+                        icon: _adding
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.add_photo_alternate_outlined),
+                        color: context.det.accent,
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Divider(height: 1, color: context.det.line),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              children: [
-                _tabButton(
-                  _Tab.emoji,
-                  Icons.emoji_emotions_outlined,
-                  context.l10n.emojiTab,
-                ),
-                _tabButton(
-                  _Tab.sticker,
-                  Icons.sticky_note_2_outlined,
-                  context.l10n.stickerTab,
-                ),
-                _tabButton(
-                  _Tab.custom,
-                  Icons.interests_outlined,
-                  context.l10n.customEmojiTab,
-                ),
-                const Spacer(),
-                if (canAdd)
-                  IconButton(
-                    onPressed: _adding ? null : _addImage,
-                    tooltip: _tab == _Tab.sticker
-                        ? context.l10n.importSticker
-                        : context.l10n.importEmoji,
-                    visualDensity: VisualDensity.compact,
-                    icon: _adding
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.add_photo_alternate_outlined),
-                    color: context.det.accent,
-                  ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -527,6 +537,21 @@ class _EmojiBoardState extends State<EmojiBoard> {
                   minWidth: 34,
                   minHeight: 34,
                 ),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        tooltip: context.l10n.clearSearch,
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                        icon: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: context.det.textDim,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      )
+                    : null,
                 contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(18),
@@ -556,10 +581,10 @@ class _EmojiBoardState extends State<EmojiBoard> {
                   ),
                 )
               : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 48,
-                    mainAxisExtent: 42,
+                    maxCrossAxisExtent: 46,
+                    mainAxisExtent: 40,
                   ),
                   itemCount: visible.length,
                   itemBuilder: (context, index) {

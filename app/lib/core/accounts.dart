@@ -64,8 +64,19 @@ class AccountManager {
     }
   }
 
-  String newId() =>
-      'a${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  static int _lastIdMicros = 0;
+
+  String newId() {
+    var stamp = DateTime.now().microsecondsSinceEpoch;
+    if (stamp <= _lastIdMicros) {
+      stamp = _lastIdMicros + 1;
+    }
+    while (accounts.any((a) => a.id == 'a${stamp.toRadixString(36)}')) {
+      stamp++;
+    }
+    _lastIdMicros = stamp;
+    return 'a${stamp.toRadixString(36)}';
+  }
 
   Account? byId(String? id) {
     if (id == null) return null;

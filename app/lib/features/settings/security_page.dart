@@ -240,6 +240,9 @@ class _SecurityPageState extends State<SecurityPage> {
                 labelText: context.l10n.recoveryKeyField,
                 hintText: context.l10n.recoveryKeyHint,
                 suffixIcon: IconButton(
+                  tooltip: obscure
+                      ? context.l10n.showPassword
+                      : context.l10n.hidePassword,
                   onPressed: () => setDialogState(() => obscure = !obscure),
                   icon: Icon(
                     obscure
@@ -692,234 +695,253 @@ class _SecurityPageState extends State<SecurityPage> {
     final encryption = widget.client.encryption;
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.securityTitle)),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        children: [
-          if (encryption == null)
-            _Banner(
-              icon: Icons.lock_outline,
-              color: context.det.danger,
-              title: context.l10n.encryptionUnavailableTitle,
-              detail: context.l10n.encryptionUnavailableBody,
-            )
-          else
-            _Banner(
-              icon: Icons.enhanced_encryption_outlined,
-              color: context.det.accent,
-              title: context.l10n.encryptionOnTitle,
-              detail: context.l10n.encryptionOnBody,
-            ),
-          const SizedBox(height: 18),
-          if (_loading)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+      appBar: AppBar(
+        title: Text(context.l10n.securityTitle),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: context.det.line),
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: [
+              if (encryption == null)
+                _Banner(
+                  icon: Icons.lock_outline,
+                  color: context.det.danger,
+                  title: context.l10n.encryptionUnavailableTitle,
+                  detail: context.l10n.encryptionUnavailableBody,
+                )
+              else
+                _Banner(
+                  icon: Icons.enhanced_encryption_outlined,
+                  color: context.det.accent,
+                  title: context.l10n.encryptionOnTitle,
+                  detail: context.l10n.encryptionOnBody,
                 ),
-              ),
-            )
-          else if (_error != null)
-            _Banner(
-              icon: Icons.error_outline,
-              color: context.det.danger,
-              title: context.l10n.identityLoadFailed,
-              detail: '$_error',
-            )
-          else if (_state != null && encryption != null) ...[
-            _StatusRow(
-              label: context.l10n.keyBackup,
-              ok: _state!.keyBackupEnabled,
-            ),
-            _StatusRow(
-              label: context.l10n.crossSigning,
-              ok: _state!.crossSigningEnabled,
-            ),
-            _StatusRow(
-              label: context.l10n.thisDeviceConnected,
-              ok: _state!.connected,
-            ),
-            const SizedBox(height: 16),
-            if (!_state!.initialized)
-              FilledButton(
-                onPressed: _working ? null : _createIdentity,
-                child: Text(context.l10n.createIdentity),
-              )
-            else if (!_state!.connected) ...[
-              FilledButton(
-                onPressed: _working ? null : _restoreIdentity,
-                child: Text(context.l10n.restoreIdentity),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _working ? null : _verifyWithOtherDevice,
-                icon: const Icon(Icons.verified_user_outlined, size: 17),
-                label: Text(context.l10n.verifyWithOtherDevice),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _working ? null : _syncKeysFromDevices,
-                icon: const Icon(Icons.sync_outlined, size: 17),
-                label: Text(context.l10n.syncKeysFromDevices),
-              ),
-            ] else
-              Row(
-                children: [
-                  Icon(
-                    Icons.verified_user_outlined,
-                    color: context.det.accent,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.l10n.identityReady,
-                      style: textTheme.bodySmall,
+              const SizedBox(height: 18),
+              if (_loading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   ),
-                  TextButton(
-                    onPressed: _restoreIdentity,
-                    child: Text(context.l10n.reconnect),
+                )
+              else if (_error != null)
+                _Banner(
+                  icon: Icons.error_outline,
+                  color: context.det.danger,
+                  title: context.l10n.identityLoadFailed,
+                  detail: '$_error',
+                )
+              else if (_state != null && encryption != null) ...[
+                _StatusRow(
+                  label: context.l10n.keyBackup,
+                  ok: _state!.keyBackupEnabled,
+                ),
+                _StatusRow(
+                  label: context.l10n.crossSigning,
+                  ok: _state!.crossSigningEnabled,
+                ),
+                _StatusRow(
+                  label: context.l10n.thisDeviceConnected,
+                  ok: _state!.connected,
+                ),
+                const SizedBox(height: 16),
+                if (!_state!.initialized)
+                  FilledButton(
+                    onPressed: _working ? null : _createIdentity,
+                    child: Text(context.l10n.createIdentity),
+                  )
+                else if (!_state!.connected) ...[
+                  FilledButton(
+                    onPressed: _working ? null : _restoreIdentity,
+                    child: Text(context.l10n.restoreIdentity),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _working ? null : _verifyWithOtherDevice,
+                    icon: const Icon(Icons.verified_user_outlined, size: 17),
+                    label: Text(context.l10n.verifyWithOtherDevice),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _working ? null : _syncKeysFromDevices,
+                    icon: const Icon(Icons.sync_outlined, size: 17),
+                    label: Text(context.l10n.syncKeysFromDevices),
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        color: context.det.accent,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          context.l10n.identityReady,
+                          style: textTheme.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _working ? null : _restoreIdentity,
+                        child: Text(context.l10n.reconnect),
+                      ),
+                    ],
+                  ),
+                if (_state!.initialized) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: _working ? null : _resetIdentity,
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.det.danger,
+                      ),
+                      child: Text(context.l10n.resetIdentity),
+                    ),
                   ),
                 ],
-              ),
-            if (_state!.initialized) ...[
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _working ? null : _resetIdentity,
-                  style: TextButton.styleFrom(
-                    foregroundColor: context.det.danger,
-                  ),
-                  child: Text(context.l10n.resetIdentity),
+                const SizedBox(height: 18),
+                Text(
+                  context.l10n.roomKeysBackupFile,
+                  style: textTheme.titleMedium,
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _working ? null : _exportRoomKeys,
+                      icon: const Icon(Icons.file_download_outlined, size: 17),
+                      label: Text(context.l10n.exportRoomKeys),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _working ? null : _importRoomKeys,
+                      icon: const Icon(Icons.file_upload_outlined, size: 17),
+                      label: Text(context.l10n.importRoomKeys),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 26),
+                Text(context.l10n.thisDevice, style: textTheme.titleMedium),
+                const SizedBox(height: 8),
+                SelectableText(
+                  widget.client.deviceID ?? context.l10n.unknownDevice,
+                  style: textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                ),
+                const SizedBox(height: 24),
+                Text(context.l10n.devices, style: textTheme.titleMedium),
+                const SizedBox(height: 8),
+                ..._devices(context, textTheme),
+              ],
+              const SizedBox(height: 24),
+              if (AppSettingsScope.maybeOf(context) case final settings?) ...[
+                Text(
+                  context.l10n.privacySettings,
+                  style: textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Material(
+                  color: context.det.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: context.det.line),
+                  ),
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        title: Text(context.l10n.sendTypingIndicators),
+                        subtitle: Text(
+                          context.l10n.sendTypingIndicatorsHint,
+                          style: textTheme.labelSmall,
+                        ),
+                        value: settings.sendTypingIndicators,
+                        onChanged: settings.setSendTypingIndicators,
+                      ),
+                      Divider(height: 1, color: context.det.line),
+                      SwitchListTile(
+                        title: Text(context.l10n.sendPublicReceipts),
+                        subtitle: Text(
+                          context.l10n.sendPublicReceiptsHint,
+                          style: textTheme.labelSmall,
+                        ),
+                        value: settings.sendPublicReceipts,
+                        onChanged: settings.setSendPublicReceipts,
+                      ),
+                      Divider(height: 1, color: context.det.line),
+                      SwitchListTile(
+                        title: Text(context.l10n.hideMembershipEvents),
+                        subtitle: Text(
+                          context.l10n.hideMembershipEventsHint,
+                          style: textTheme.labelSmall,
+                        ),
+                        value: settings.hideMembershipEvents,
+                        onChanged: settings.setHideMembershipEvents,
+                      ),
+                      Divider(height: 1, color: context.det.line),
+                      SwitchListTile(
+                        title: Text(context.l10n.showLinkPreviews),
+                        subtitle: Text(
+                          context.l10n.showLinkPreviewsHint,
+                          style: textTheme.labelSmall,
+                        ),
+                        value: settings.showLinkPreviews,
+                        onChanged: settings.setShowLinkPreviews,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
+              Material(
+                color: context.det.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: context.det.line),
+                ),
+                child: ListTile(
+                  leading: Icon(
+                    Icons.person_off_outlined,
+                    color: context.det.accent,
+                  ),
+                  title: Text(context.l10n.ignoredUsers),
+                  subtitle: Text(
+                    '${widget.client.ignoredUsers.length}',
+                    style: textTheme.labelSmall,
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: context.det.textDim,
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => IgnoredUsersPage(client: widget.client),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                context.l10n.recoveryKeyFootnote,
+                style: textTheme.labelSmall?.copyWith(height: 1.5),
               ),
             ],
-            const SizedBox(height: 18),
-            Text(context.l10n.roomKeysBackupFile, style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _working ? null : _exportRoomKeys,
-                  icon: const Icon(Icons.file_download_outlined, size: 17),
-                  label: Text(context.l10n.exportRoomKeys),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _working ? null : _importRoomKeys,
-                  icon: const Icon(Icons.file_upload_outlined, size: 17),
-                  label: Text(context.l10n.importRoomKeys),
-                ),
-              ],
-            ),
-            const SizedBox(height: 26),
-            Text(context.l10n.thisDevice, style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            SelectableText(
-              widget.client.deviceID ?? context.l10n.unknownDevice,
-              style: textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-            ),
-            const SizedBox(height: 24),
-            Text(context.l10n.devices, style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ..._devices(context, textTheme),
-          ],
-          const SizedBox(height: 24),
-          if (AppSettingsScope.maybeOf(context) case final settings?) ...[
-            Text(context.l10n.privacySettings, style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: context.det.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.det.line),
-              ),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: Text(context.l10n.sendTypingIndicators),
-                    subtitle: Text(
-                      context.l10n.sendTypingIndicatorsHint,
-                      style: textTheme.labelSmall,
-                    ),
-                    value: settings.sendTypingIndicators,
-                    onChanged: settings.setSendTypingIndicators,
-                  ),
-                  Divider(height: 1, color: context.det.line),
-                  SwitchListTile(
-                    title: Text(context.l10n.sendPublicReceipts),
-                    subtitle: Text(
-                      context.l10n.sendPublicReceiptsHint,
-                      style: textTheme.labelSmall,
-                    ),
-                    value: settings.sendPublicReceipts,
-                    onChanged: settings.setSendPublicReceipts,
-                  ),
-                  Divider(height: 1, color: context.det.line),
-                  SwitchListTile(
-                    title: Text(context.l10n.hideMembershipEvents),
-                    subtitle: Text(
-                      context.l10n.hideMembershipEventsHint,
-                      style: textTheme.labelSmall,
-                    ),
-                    value: settings.hideMembershipEvents,
-                    onChanged: settings.setHideMembershipEvents,
-                  ),
-                  Divider(height: 1, color: context.det.line),
-                  SwitchListTile(
-                    title: Text(context.l10n.showLinkPreviews),
-                    subtitle: Text(
-                      context.l10n.showLinkPreviewsHint,
-                      style: textTheme.labelSmall,
-                    ),
-                    value: settings.showLinkPreviews,
-                    onChanged: settings.setShowLinkPreviews,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-          ],
-          Container(
-            decoration: BoxDecoration(
-              color: context.det.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: context.det.line),
-            ),
-            child: ListTile(
-              leading: Icon(
-                Icons.person_off_outlined,
-                color: context.det.accent,
-              ),
-              title: Text(context.l10n.ignoredUsers),
-              subtitle: Text(
-                '${widget.client.ignoredUsers.length}',
-                style: textTheme.labelSmall,
-              ),
-              trailing: Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: context.det.textDim,
-              ),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => IgnoredUsersPage(client: widget.client),
-                ),
-              ),
-            ),
           ),
-          const SizedBox(height: 24),
-          Text(
-            context.l10n.recoveryKeyFootnote,
-            style: textTheme.labelSmall?.copyWith(height: 1.5),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -973,7 +995,9 @@ class _SecurityPageState extends State<SecurityPage> {
                   final meta = entries[i].value.meta;
                   final keys = entries[i].value.keys;
                   final isSelf = deviceId == widget.client.deviceID;
-                  final verified = keys?.verified ?? false;
+                  final verified = isSelf
+                      ? (_state?.connected ?? false)
+                      : (keys?.verified ?? false);
                   final displayName =
                       meta?.displayName?.trim().isNotEmpty == true
                       ? meta!.displayName!.trim()

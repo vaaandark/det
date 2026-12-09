@@ -208,6 +208,14 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
                     ],
                   ),
                 ),
+                if (isDesktopUi(context))
+                  IconButton(
+                    tooltip: context.l10n.close,
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, size: 18),
+                    color: palette.textDim,
+                    visualDensity: VisualDensity.compact,
+                  ),
               ],
             ),
             if (_client.encryption != null) ...[

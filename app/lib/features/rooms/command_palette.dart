@@ -187,7 +187,13 @@ class _CommandPaletteState extends State<_CommandPalette> {
                         Text(
                           room.canonicalAlias.isValid
                               ? room.canonicalAlias.toString()
-                              : room.id,
+                              : _controller.text.trim().startsWith('!')
+                              ? room.id
+                              : room.isDirectChat
+                              ? context.l10n.directChat
+                              : room.encrypted
+                              ? context.l10n.encrypted
+                              : context.l10n.groupChat,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.labelSmall,

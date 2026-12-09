@@ -605,5 +605,18 @@
   "recoveryKeyMismatchError": "恢复密钥与当前账号的加密身份不匹配（可能是旧密钥，或另一台设备曾重置过加密身份）。",
   "recoveryKeyNoPassphraseError": "当前账号未设置安全口令，请粘贴完整的 48 位恢复密钥（Es 开头），不要输入登录密码。",
   "syncKeysFromDevices": "从已信任设备同步密钥",
-  "syncKeysRequested": "已向其他已信任设备请求加密密钥，请保持对方设备在线。"
+  "syncKeysRequested": "已向其他已信任设备请求加密密钥，请保持对方设备在线。",
+  "moreActions": "更多操作",
+  "refresh": "刷新",
+  "settingsMenu": "设置与菜单",
+  "colorTheme": "配色主题",
+  "callMenu": "音视频通话",
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码",
+  "clearSearch": "清除搜索",
+  "encryptedSearchLocalHint": "加密房间正在搜索本地已解密的历史消息",
+  "roomLeftToast": "已退出房间",
+  "editMessageHint": "编辑消息",
+  "enableEncryptionOnCreate": "开启端到端加密",
+  "enableEncryptionOnCreateHint": "为此房间启用端到端加密（私有房间建议开启）"
 }

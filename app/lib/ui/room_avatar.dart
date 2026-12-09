@@ -135,6 +135,10 @@ class _MatrixAvatarState extends State<MatrixAvatar> {
             height: widget.size,
             fit: BoxFit.cover,
             headers: {'authorization': 'Bearer ${widget.client.accessToken}'},
+            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+              if (wasSynchronouslyLoaded || frame != null) return child;
+              return fallback;
+            },
             errorBuilder: (context, error, stack) => fallback,
           ),
         );

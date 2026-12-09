@@ -264,9 +264,10 @@ void FlutterWindow::RegisterDesktopPlatformChannel() {
           &flutter::StandardMethodCodec::GetInstance());
   HWND owner = GetHandle();
   desktop_platform_channel_->SetMethodCallHandler(
-      [owner](const flutter::MethodCall<flutter::EncodableValue>& call,
-              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                  result) {
+      [this, owner](
+          const flutter::MethodCall<flutter::EncodableValue>& call,
+          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+              result) {
         if (call.method_name() == "getSystemProxy") {
           result->Success(flutter::EncodableValue(ReadWindowsSystemProxy()));
         } else if (call.method_name() == "setDarkTitleBar") {
@@ -280,6 +281,7 @@ void FlutterWindow::RegisterDesktopPlatformChannel() {
               }
             }
           }
+          SetDarkTitleBarOverride(dark);
           ApplyWindowsDarkTitleBar(owner, dark);
           result->Success();
         } else {

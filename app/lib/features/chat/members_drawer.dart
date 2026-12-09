@@ -23,6 +23,27 @@ class _MembersDrawerState extends State<MembersDrawer> {
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    _loadParticipants();
+  }
+
+  @override
+  void didUpdateWidget(covariant MembersDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.room.id != widget.room.id) {
+      _loadParticipants();
+    }
+  }
+
+  Future<void> _loadParticipants() async {
+    try {
+      await widget.room.requestParticipants();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -83,7 +104,7 @@ class _MembersDrawerState extends State<MembersDrawer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            height: 52,
+            height: 58,
             padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: palette.line)),
@@ -97,6 +118,7 @@ class _MembersDrawerState extends State<MembersDrawer> {
                 const Spacer(),
                 if (widget.onClose != null)
                   IconButton(
+                    tooltip: context.l10n.close,
                     onPressed: widget.onClose,
                     icon: const Icon(Icons.close, size: 18),
                     color: palette.textDim,

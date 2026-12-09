@@ -1317,4 +1317,66 @@ void main() {
       l10n.recoveryKeyNoPassphraseError,
     );
   });
+
+  test('Web theme uses bundled fonts and SnackBar inherits CJK fallback', () {
+    final webOnWin = DetTheme.build(
+      DetThemeId.lime,
+      Brightness.dark,
+      platform: TargetPlatform.windows,
+      isWeb: true,
+    );
+    expect(webOnWin.textTheme.bodyMedium?.fontFamily, 'Inter');
+    expect(webOnWin.textTheme.bodyMedium?.fontFamilyFallback?.first, 'DetCJK');
+    expect(webOnWin.snackBarTheme.contentTextStyle?.fontFamily, 'Inter');
+    expect(
+      webOnWin.snackBarTheme.contentTextStyle?.fontFamilyFallback,
+      contains('DetCJK'),
+    );
+  });
+
+  test(
+    'Windows theme prioritizes color emoji over monochrome Segoe UI Symbol',
+    () {
+      final winTheme = DetTheme.build(
+        DetThemeId.lime,
+        Brightness.light,
+        platform: TargetPlatform.windows,
+        isWeb: false,
+      );
+      final fallback =
+          winTheme.textTheme.bodyMedium?.fontFamilyFallback ?? const [];
+      expect(fallback.first, 'Microsoft YaHei UI');
+      final emojiIdx = fallback.indexOf('DetEmoji');
+      final segEmojiIdx = fallback.indexOf('Segoe UI Emoji');
+      final symbolIdx = fallback.indexOf('Segoe UI Symbol');
+      expect(emojiIdx, greaterThan(0));
+      expect(segEmojiIdx, greaterThan(0));
+      expect(symbolIdx, greaterThan(emojiIdx));
+      expect(symbolIdx, greaterThan(segEmojiIdx));
+    },
+  );
+
+  testWidgets('SpoilerText excludes hidden text from semantics until tapped', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          home: const Scaffold(
+            body: Center(child: SpoilerText(text: 'top-secret')),
+          ),
+        ),
+      );
+      expect(find.bySemanticsLabel('spoiler'), findsOneWidget);
+      expect(find.bySemanticsLabel('top-secret'), findsNothing);
+
+      await tester.tap(find.byType(SpoilerText));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('top-secret'), findsOneWidget);
+    } finally {
+      handle.dispose();
+    }
+  });
 }
