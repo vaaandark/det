@@ -24,6 +24,10 @@ abstract final class DetClient {
       clientName,
       database: database,
       httpClient: DetProxy.createHttpClient(),
+      // Match Element / Cinny / FluffyChat: encrypt room keys to all
+      // non-blocked devices instead of silently skipping un-cross-signed
+      // (even directly SAS-verified) devices.
+      shareKeysWith: ShareKeysWith.all,
       enableLatexMarkdown: true,
       importantStateEvents: {
         EventTypes.RoomPinnedEvents,

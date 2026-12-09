@@ -893,5 +893,10 @@
       }
     }
   },
-  "proxySaved": "Proxy settings applied"
+  "proxySaved": "Proxy settings applied",
+  "recoveryKeyFormatError": "Invalid recovery key format. Paste the full 48-character key starting with \"Es\".",
+  "recoveryKeyMismatchError": "This recovery key does not match the account's current encryption identity (it may be an older key from before a reset).",
+  "recoveryKeyNoPassphraseError": "This account has no recovery passphrase. Paste the full 48-character recovery key (starting with \"Es\"), not your login password.",
+  "syncKeysFromDevices": "Request keys from trusted devices",
+  "syncKeysRequested": "Requested encryption keys from your other trusted devices. Keep them online to sync."
 }

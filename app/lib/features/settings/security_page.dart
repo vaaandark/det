@@ -13,6 +13,7 @@ import '../../ui/controllers.dart';
 import '../../ui/format.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
+import 'crypto_recovery.dart';
 import 'ignored_users_page.dart';
 import 'megolm_key_file.dart';
 import 'verification_page.dart';
@@ -217,30 +218,50 @@ class _SecurityPageState extends State<SecurityPage> {
 
   Future<void> _restoreIdentity() async {
     final controller = TextEditingController();
+    var obscure = false;
     final key = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: context.det.surface,
-        title: Text(context.l10n.restoreIdentity),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: context.l10n.recoveryKeyField,
-            hintText: context.l10n.recoveryKeyHint,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: context.det.surface,
+          title: Text(context.l10n.restoreIdentity),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              obscureText: obscure,
+              autocorrect: false,
+              enableSuggestions: false,
+              minLines: 1,
+              maxLines: obscure ? 1 : 3,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5),
+              decoration: InputDecoration(
+                labelText: context.l10n.recoveryKeyField,
+                hintText: context.l10n.recoveryKeyHint,
+                suffixIcon: IconButton(
+                  onPressed: () => setDialogState(() => obscure = !obscure),
+                  icon: Icon(
+                    obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 19,
+                  ),
+                ),
+              ),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: Text(context.l10n.connect),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(context.l10n.connect),
-          ),
-        ],
       ),
     );
     disposeControllerLater(controller);
@@ -248,13 +269,37 @@ class _SecurityPageState extends State<SecurityPage> {
 
     setState(() => _working = true);
     try {
-      await widget.client.restoreCryptoIdentity(key);
+      await restoreCryptoIdentitySmart(widget.client, key);
       if (!mounted) return;
       _info(context.l10n.identityRestored);
       await _load();
     } catch (error) {
       if (!mounted) return;
-      _fail(context.l10n.restoreFailed('$error'));
+      _fail(formatRecoveryError(error, context.l10n));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _syncKeysFromDevices() async {
+    final encryption = widget.client.encryption;
+    if (encryption == null) return;
+    setState(() => _working = true);
+    try {
+      final userId = widget.client.userID;
+      if (userId != null) {
+        await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+      }
+      await encryption.ssss.maybeRequestAll();
+      if (await encryption.keyManager.isCached()) {
+        unawaited(encryption.keyManager.loadAllKeys().catchError((_) {}));
+      }
+      if (!mounted) return;
+      _info(context.l10n.syncKeysRequested);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -638,8 +683,6 @@ class _SecurityPageState extends State<SecurityPage> {
   }
 
   void _fail(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
     _fullscreenDialog(title: context.l10n.errorTitle, child: Text(message));
   }
 
@@ -715,6 +758,12 @@ class _SecurityPageState extends State<SecurityPage> {
                 onPressed: _working ? null : _verifyWithOtherDevice,
                 icon: const Icon(Icons.verified_user_outlined, size: 17),
                 label: Text(context.l10n.verifyWithOtherDevice),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _working ? null : _syncKeysFromDevices,
+                icon: const Icon(Icons.sync_outlined, size: 17),
+                label: Text(context.l10n.syncKeysFromDevices),
               ),
             ] else
               Row(

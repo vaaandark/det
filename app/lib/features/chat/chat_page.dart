@@ -94,6 +94,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _highlightedEventId;
   Timer? _highlightTimer;
   final Map<String, GlobalKey> _eventKeys = {};
+  final Set<String> _requestedKeySessions = <String>{};
   final VoiceRecorder _voiceRecorder = VoiceRecorder();
   bool _recordingVoice = false;
   int _voiceElapsedSec = 0;
@@ -287,6 +288,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() => _timeline = timeline);
       _markRead();
       _probeThreads(timeline);
+      _requestMissingSessionKeys(timeline);
       final target = widget.initialEventId;
       if (target != null && target.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -304,7 +306,37 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {});
     _markRead();
     final timeline = _timeline;
-    if (timeline != null) _probeThreads(timeline);
+    if (timeline != null) {
+      _probeThreads(timeline);
+      _requestMissingSessionKeys(timeline);
+    }
+  }
+
+  /// Proactively requests missing Megolm room keys from both online backup and
+  /// our own verified peer devices (`onlineKeyBackupOnly: false`) when an
+  /// encrypted room contains undecryptable messages.
+  void _requestMissingSessionKeys(Timeline timeline) {
+    if (!widget.room.encrypted) return;
+    final keyManager = _client.encryption?.keyManager;
+    if (keyManager == null) return;
+    for (final event in timeline.events) {
+      if (!event.isUnableToDecrypt || !event.canRequestSessionKey) continue;
+      final sessionId = event.content.tryGet<String>('session_id');
+      if (sessionId == null || sessionId.isEmpty) continue;
+      if (!_requestedKeySessions.add(sessionId)) continue;
+      final senderKey = event.content.tryGet<String>('sender_key');
+      unawaited(
+        Future.value(
+          keyManager.maybeAutoRequest(
+            widget.room,
+            sessionId,
+            senderKey,
+            tryOnlineBackup: true,
+            onlineKeyBackupOnly: false,
+          ),
+        ).catchError((_) {}),
+      );
+    }
   }
 
   void _onScroll() {

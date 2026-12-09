@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
+import 'crypto_recovery.dart';
 
 /// Drives a single in-flight Matrix SAS verification, incoming or outgoing.
 class VerificationPage extends StatefulWidget {
@@ -21,6 +22,8 @@ class VerificationPage extends StatefulWidget {
 class _VerificationPageState extends State<VerificationPage> {
   final TextEditingController _ssssController = TextEditingController();
   bool _busy = false;
+  bool _obscureSsss = false;
+  bool _requestedSecrets = false;
   String? _inlineError;
 
   KeyVerification get _request => widget.request;
@@ -33,6 +36,16 @@ class _VerificationPageState extends State<VerificationPage> {
 
   void _onUpdate() {
     if (!mounted) return;
+    if (!_requestedSecrets &&
+        (_request.state == KeyVerificationState.done ||
+            _request.state == KeyVerificationState.showQRSuccess) &&
+        _request.userId == _request.client.userID) {
+      _requestedSecrets = true;
+      final encryption = _request.client.encryption;
+      if (encryption != null) {
+        unawaited(encryption.ssss.maybeRequestAll().catchError((_) {}));
+      }
+    }
     setState(() {
       _busy = false;
       _inlineError = null;
@@ -59,7 +72,7 @@ class _VerificationPageState extends State<VerificationPage> {
       await action();
     } catch (error) {
       if (mounted) {
-        setState(() => _inlineError = '$error');
+        setState(() => _inlineError = formatRecoveryError(error, context.l10n));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -75,7 +88,7 @@ class _VerificationPageState extends State<VerificationPage> {
   Future<void> _cancel() => _runAction(() => _request.cancel('m.user'));
 
   Future<void> _unlockSsss() async {
-    final key = _ssssController.text.trim();
+    final key = sanitizeRecoveryKeyInput(_ssssController.text);
     if (key.isEmpty) return;
     await _runAction(() => _request.openSSSS(keyOrPassphrase: key));
   }
@@ -216,10 +229,24 @@ class _VerificationPageState extends State<VerificationPage> {
           TextField(
             controller: _ssssController,
             enabled: !_busy,
-            obscureText: true,
+            obscureText: _obscureSsss,
+            autocorrect: false,
+            enableSuggestions: false,
+            minLines: 1,
+            maxLines: _obscureSsss ? 1 : 3,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5),
             decoration: InputDecoration(
               labelText: context.l10n.recoveryKeyField,
               hintText: context.l10n.recoveryKeyHint,
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscureSsss = !_obscureSsss),
+                icon: Icon(
+                  _obscureSsss
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 19,
+                ),
+              ),
             ),
             onSubmitted: (_) => _unlockSsss(),
           ),

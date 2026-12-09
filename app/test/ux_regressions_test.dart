@@ -16,6 +16,7 @@ import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
+import 'package:det/features/settings/crypto_recovery.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/features/settings/megolm_key_file.dart';
 import 'package:det/features/settings/update_dialog.dart';
@@ -28,6 +29,7 @@ import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/encryption.dart';
+import 'package:matrix/encryption/ssss.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1279,5 +1281,40 @@ void main() {
       myUserId: '@me:example.org',
     );
     expect(after, isEmpty);
+  });
+
+  test('sanitizeRecoveryKeyInput and formatRecoveryError handle edge cases', () {
+    // 48-char Es... recovery key with zero-width chars, quotes, hyphens, newlines
+    final raw =
+        '\uFEFF"EsT1-2345 6789\nABCD EFGH JKLM NPQR STUV WXYZ abcd efgh ijkm"\u200B';
+    final cleaned = sanitizeRecoveryKeyInput(raw);
+    expect(cleaned.length, 48);
+    expect(cleaned.startsWith('EsT1'), isTrue);
+    expect(SSSS.looksLikeRecoveryKey(cleaned), isTrue);
+
+    // Arbitrary passphrase stays intact
+    expect(
+      sanitizeRecoveryKeyInput('  my secret pass-phrase  '),
+      'my secret pass-phrase',
+    );
+
+    final l10n = AppLocalizationsZh();
+    expect(
+      formatRecoveryError(InvalidPassphraseException('Incorrect parity'), l10n),
+      l10n.recoveryKeyFormatError,
+    );
+    expect(
+      formatRecoveryError(InvalidPassphraseException('Inalid key'), l10n),
+      l10n.recoveryKeyMismatchError,
+    );
+    expect(
+      formatRecoveryError(
+        InvalidPassphraseException(
+          'Tried to unlock with passphrase while key does not have a passphrase',
+        ),
+        l10n,
+      ),
+      l10n.recoveryKeyNoPassphraseError,
+    );
   });
 }
