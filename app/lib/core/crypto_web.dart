@@ -1,4 +1,10 @@
-import 'package:vodozemac/vodozemac.dart' as vod;
+import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 
-/// Web builds load the wasm module from `web/pkg/`.
-Future<void> initCrypto() => vod.init(wasmPath: 'pkg/');
+bool _initialized = false;
+
+/// vodozemac's wasm bridge may only be initialized once per page.
+Future<void> initCrypto() async {
+  if (_initialized) return;
+  await vod.init(wasmPath: 'pkg/');
+  _initialized = true;
+}

@@ -457,5 +457,13 @@
   "openInMaps": "Open in maps",
   "useCurrentLocation": "Use current location",
   "locationServiceDisabled": "Location services are disabled",
-  "locationPermissionDenied": "Location permission was denied"
+  "locationPermissionDenied": "Location permission was denied",
+  "register": "Create account",
+  "registerSubtitle": "Register on your homeserver. A registration token is required when the server asks for one.",
+  "confirmPassword": "Confirm password",
+  "registrationToken": "Registration token (if required)",
+  "registrationTokenRequired": "This server requires a registration token",
+  "passwordMismatch": "Passwords do not match",
+  "noAccountRegister": "No account yet? Register",
+  "haveAccountLogin": "Already have an account? Sign in"
 }

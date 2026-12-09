@@ -28,7 +28,10 @@ class _LoginPageState extends State<LoginPage> {
   final _server = TextEditingController();
   final _user = TextEditingController();
   final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  final _token = TextEditingController();
 
+  bool _register = false;
   bool _busy = false;
   bool _obscure = true;
   String? _error;
@@ -39,6 +42,8 @@ class _LoginPageState extends State<LoginPage> {
     _server.dispose();
     _user.dispose();
     _password.dispose();
+    _confirm.dispose();
+    _token.dispose();
     super.dispose();
   }
 
@@ -57,6 +62,10 @@ class _LoginPageState extends State<LoginPage> {
       setState(() => _error = context.l10n.fillCredentials);
       return;
     }
+    if (_register && _confirm.text != password) {
+      setState(() => _error = context.l10n.passwordMismatch);
+      return;
+    }
 
     setState(() {
       _busy = true;
@@ -69,21 +78,85 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       setState(() => _discovered = widget.client.homeserver?.host);
 
-      await widget.client.login(
-        LoginType.mLoginPassword,
-        identifier: AuthenticationUserIdentifier(user: user),
-        password: password,
-        initialDeviceDisplayName: 'Det · ${_platformLabel()}',
-      );
+      if (_register) {
+        await _registerAccount(user, password);
+      } else {
+        await widget.client.login(
+          LoginType.mLoginPassword,
+          identifier: AuthenticationUserIdentifier(user: user),
+          password: password,
+          initialDeviceDisplayName: 'Det · ${_platformLabel()}',
+        );
+      }
       if (!mounted) return;
       _password.clear();
+      _confirm.clear();
       // The auth gate rebuilds on the login state change; nothing else to do.
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = _describe(context.l10n, error));
+      setState(
+        () => _error = _register
+            ? _describeRegistration(context.l10n, error)
+            : _describe(context.l10n, error),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _registerAccount(String user, String password) async {
+    final deviceName = 'Det · ${_platformLabel()}';
+    final tokenRequiredMessage = context.l10n.registrationTokenRequired;
+    try {
+      // A server without UIA completes registration immediately. Servers with
+      // a registration-token stage reply 401 with a session and flows.
+      await widget.client.register(
+        username: user,
+        password: password,
+        initialDeviceDisplayName: deviceName,
+      );
+      return;
+    } on MatrixException catch (error) {
+      final session = error.session;
+      final flows = error.raw['flows'];
+      final needsToken =
+          flows is List &&
+          flows.any(
+            (flow) =>
+                flow is Map &&
+                (flow['stages'] as List?)?.contains(
+                      'm.login.registration_token',
+                    ) ==
+                    true,
+          );
+      if (!error.requireAdditionalAuthentication ||
+          session == null ||
+          !needsToken) {
+        rethrow;
+      }
+      final token = _token.text.trim();
+      if (token.isEmpty) {
+        throw MatrixException.fromJson({
+          'errcode': 'M_FORBIDDEN',
+          'error': tokenRequiredMessage,
+        });
+      }
+      await widget.client.register(
+        username: user,
+        password: password,
+        initialDeviceDisplayName: deviceName,
+        auth: AuthenticationData(
+          type: 'm.login.registration_token',
+          session: session,
+          additionalFields: {'token': token},
+        ),
+      );
+    }
+  }
+
+  String _describeRegistration(AppLocalizations l10n, Object error) {
+    if (error is MatrixException) return error.errorMessage;
+    return _describe(l10n, error);
   }
 
   Uri _parseHomeserver(String input) {
@@ -172,10 +245,15 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                     ),
                     const SizedBox(height: 40),
-                    Text(context.l10n.login, style: textTheme.headlineMedium),
+                    Text(
+                      _register ? context.l10n.register : context.l10n.login,
+                      style: textTheme.headlineMedium,
+                    ),
                     const SizedBox(height: 8),
                     Text(
-                      context.l10n.loginSubtitle,
+                      _register
+                          ? context.l10n.registerSubtitle
+                          : context.l10n.loginSubtitle,
                       style: textTheme.bodySmall,
                     ),
                     if (widget.notice != null) ...[
@@ -215,7 +293,9 @@ class _LoginPageState extends State<LoginPage> {
                       obscureText: _obscure,
                       autofillHints: const [AutofillHints.password],
                       textInputAction: TextInputAction.go,
-                      onSubmitted: (_) => _submit(),
+                      onSubmitted: (_) {
+                        if (!_register) _submit();
+                      },
                       decoration: InputDecoration(
                         labelText: context.l10n.password,
                         prefixIcon: const Icon(Icons.lock_outline),
@@ -229,6 +309,28 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                     ),
+                    if (_register) ...[
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _confirm,
+                        enabled: !_busy,
+                        obscureText: _obscure,
+                        decoration: InputDecoration(
+                          labelText: context.l10n.confirmPassword,
+                          prefixIcon: const Icon(Icons.lock_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _token,
+                        enabled: !_busy,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: context.l10n.registrationToken,
+                          prefixIcon: const Icon(Icons.key_outlined),
+                        ),
+                      ),
+                    ],
                     if (_discovered != null) ...[
                       const SizedBox(height: 14),
                       Row(
@@ -268,7 +370,27 @@ class _LoginPageState extends State<LoginPage> {
                                   color: context.det.accentInk,
                                 ),
                               )
-                            : Text(context.l10n.login),
+                            : Text(
+                                _register
+                                    ? context.l10n.register
+                                    : context.l10n.login,
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Center(
+                      child: TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                _register = !_register;
+                                _error = null;
+                              }),
+                        child: Text(
+                          _register
+                              ? context.l10n.haveAccountLogin
+                              : context.l10n.noAccountRegister,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),

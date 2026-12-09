@@ -26,6 +26,7 @@ Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 | 房间升级（版本迁移 + tombstone） | ✅ |
 | 收藏 / 低优先级分组 | ✅ |
 | 位置分享（坐标 + 地图卡片） | ✅ |
+| 注册（registration token UIA） | 🟡 |
 | 移动端手势（滑动回复、双击回应） | ✅ |
 | 表情回应 | ✅ |
 | 端到端加密（vodozemac，四端） | ✅ |

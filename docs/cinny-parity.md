@@ -10,7 +10,7 @@
 | 密码登录 + well-known 发现 | ✅ | |
 | 多账号切换 | ✅ | 每账号独立数据库 |
 | 会话恢复 | ✅ | |
-| 注册（registration token） | ⬜ | 仅开发脚本 |
+| 注册（registration token） | 🟡 | 登录页注册表单 + registration-token UIA；需有效 token 完成成功注册验证 |
 | SSO / OIDC | ⬜ | SDK 有支持，未接 UI |
 | 端到端加密 | ✅ | 四端 vodozemac |
 | 交叉签名 / 密钥备份 | ✅ | 创建、重置、恢复 |
@@ -84,6 +84,6 @@
 
 ## 下一步优先级
 
-1. SSO / OIDC、UnifiedPush（需服务端/分发器）
-2. 注册（需有效 registration token）
+1. 有效 registration token 的成功注册验证
+2. SSO / OIDC、UnifiedPush（需服务端/分发器）
 3. Windows 播放的人工点击验证

@@ -335,5 +335,13 @@
   "openInMaps": "在地图中打开",
   "useCurrentLocation": "使用当前位置",
   "locationServiceDisabled": "定位服务未开启",
-  "locationPermissionDenied": "定位权限被拒绝"
+  "locationPermissionDenied": "定位权限被拒绝",
+  "register": "创建账号",
+  "registerSubtitle": "在你的 homeserver 上注册。服务器要求时需要填写注册令牌。",
+  "confirmPassword": "确认密码",
+  "registrationToken": "注册令牌（如需要）",
+  "registrationTokenRequired": "该服务器需要注册令牌",
+  "passwordMismatch": "两次输入的密码不一致",
+  "noAccountRegister": "还没有账号？注册",
+  "haveAccountLogin": "已有账号？登录"
 }
