@@ -811,6 +811,7 @@
     }
   },
   "updateNowInstall": "Download & install",
+  "updateAndRestart": "Update & restart",
   "updateDownloadPackage": "Download package",
   "updateOpenReleasePage": "Open release page",
   "updateSkipVersion": "Skip this version",
@@ -824,7 +825,9 @@
     }
   },
   "updateVerifying": "Verifying SHA-256 checksum…",
+  "updateExtracting": "Extracting update package…",
   "updateInstalling": "Launching installer…",
+  "updateRestarting": "Applying update and restarting…",
   "updateSavedTo": "Downloaded and verified: {path}",
   "@updateSavedTo": {
     "placeholders": {
@@ -833,6 +836,7 @@
       }
     }
   },
+  "updateOpenFolder": "Show in folder",
   "updateInstallPermissionTitle": "Allow app installs",
   "updateInstallPermissionBody": "Enable \"Install unknown apps\" for det in system settings, then tap Download & install again.",
   "updateOpenSettings": "Open settings",

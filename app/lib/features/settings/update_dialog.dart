@@ -15,19 +15,28 @@ enum _UpdatePhase {
   idle,
   downloading,
   verifying,
+  extracting,
   installing,
+  restarting,
   savedDesktop,
   needsPermission,
   failed,
 }
 
 /// Interactive in-app update dialog displaying release notes, download progress,
-/// SHA-256 verification status, and one-tap Android APK installer launch.
+/// SHA-256 verification status, Android APK install, and Windows/Linux
+/// one-click extract-and-restart self-update.
 class AppUpdateDialog extends StatefulWidget {
-  const AppUpdateDialog({super.key, required this.info, this.settings});
+  const AppUpdateDialog({
+    super.key,
+    required this.info,
+    this.settings,
+    this.canSelfUpdateOverride,
+  });
 
   final AppUpdateInfo info;
   final AppSettings? settings;
+  final bool? canSelfUpdateOverride;
 
   static Future<void> show(
     BuildContext context, {
@@ -52,10 +61,35 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   String? _savedPath;
   String? _errorMessage;
   bool _cancelled = false;
+  bool _canSelfUpdateDesktop = false;
 
   AppUpdateInfo get _info => widget.info;
 
   bool get _canDirectDownload => !kIsWeb && _info.platformAsset != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final override = widget.canSelfUpdateOverride;
+    if (override != null) {
+      _canSelfUpdateDesktop = override;
+    } else if (_canDirectDownload && AppUpdater.isDesktop) {
+      AppUpdater.canSelfUpdateDesktop().then((ok) {
+        if (mounted && ok != _canSelfUpdateDesktop) {
+          setState(() => _canSelfUpdateDesktop = ok);
+        }
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AppUpdateDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.canSelfUpdateOverride != oldWidget.canSelfUpdateOverride &&
+        widget.canSelfUpdateOverride != null) {
+      _canSelfUpdateDesktop = widget.canSelfUpdateOverride!;
+    }
+  }
 
   @override
   void dispose() {
@@ -69,6 +103,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       return;
     }
     _cancelled = false;
+    final selfUpdate = _canSelfUpdateDesktop && AppUpdater.isDesktop;
     setState(() {
       _phase = _UpdatePhase.downloading;
       _received = 0;
@@ -80,6 +115,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     try {
       final downloaded = await AppUpdater.downloadAndVerify(
         _info,
+        useTempDir: selfUpdate,
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {
@@ -101,6 +137,16 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         if (mounted) {
           setState(() => _phase = _UpdatePhase.idle);
         }
+      } else if (selfUpdate) {
+        await AppUpdater.installDesktopUpdateAndRestart(
+          downloaded.filePath,
+          onExtracting: () {
+            if (mounted) setState(() => _phase = _UpdatePhase.extracting);
+          },
+          onRestarting: () {
+            if (mounted) setState(() => _phase = _UpdatePhase.restarting);
+          },
+        );
       } else {
         setState(() {
           _phase = _UpdatePhase.savedDesktop;
@@ -148,7 +194,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final busy =
         _phase == _UpdatePhase.downloading ||
         _phase == _UpdatePhase.verifying ||
-        _phase == _UpdatePhase.installing;
+        _phase == _UpdatePhase.extracting ||
+        _phase == _UpdatePhase.installing ||
+        _phase == _UpdatePhase.restarting;
 
     return AlertDialog(
       backgroundColor: palette.surface,
@@ -232,6 +280,13 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(l10n.updateVerifying, style: textTheme.labelSmall),
+              ] else if (_phase == _UpdatePhase.extracting) ...[
+                LinearProgressIndicator(
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 8),
+                Text(l10n.updateExtracting, style: textTheme.labelSmall),
               ] else if (_phase == _UpdatePhase.installing) ...[
                 LinearProgressIndicator(
                   minHeight: 6,
@@ -239,6 +294,13 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(l10n.updateInstalling, style: textTheme.labelSmall),
+              ] else if (_phase == _UpdatePhase.restarting) ...[
+                LinearProgressIndicator(
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 8),
+                Text(l10n.updateRestarting, style: textTheme.labelSmall),
               ] else if (_phase == _UpdatePhase.needsPermission) ...[
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -310,14 +372,20 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             },
             child: Text(l10n.updateSkipVersion),
           ),
-        TextButton(
-          onPressed: () {
-            _cancelled = true;
-            Navigator.pop(context);
-          },
-          child: Text(busy ? l10n.cancel : l10n.updateLater),
-        ),
-        if (_phase == _UpdatePhase.needsPermission)
+        if (_phase != _UpdatePhase.restarting)
+          TextButton(
+            onPressed: () {
+              _cancelled = true;
+              Navigator.pop(context);
+            },
+            child: Text(busy ? l10n.cancel : l10n.updateLater),
+          ),
+        if (_phase == _UpdatePhase.savedDesktop && _savedPath != null)
+          FilledButton(
+            onPressed: () => AppUpdater.revealDownloadedFile(_savedPath!),
+            child: Text(l10n.updateOpenFolder),
+          )
+        else if (_phase == _UpdatePhase.needsPermission)
           FilledButton(
             onPressed: () async {
               await AppUpdater.openInstallUnknownAppsSettings();
@@ -333,6 +401,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             child: Text(
               AppUpdater.isAndroid
                   ? l10n.updateNowInstall
+                  : (_canDirectDownload && _canSelfUpdateDesktop)
+                  ? l10n.updateAndRestart
                   : _canDirectDownload
                   ? l10n.updateDownloadPackage
                   : l10n.updateOpenReleasePage,

@@ -931,12 +931,64 @@ void main() {
       );
 
       expect(find.text('发现新版本：v0.2.2'), findsOneWidget);
+      expect(find.text('下载并安装'), findsOneWidget);
       expect(find.text('忽略此版本'), findsOneWidget);
       await tester.tap(find.text('忽略此版本'));
       await tester.pumpAndSettle();
       expect(settings.skippedUpdateTag, 'v0.2.2');
       expect(tester.takeException(), isNull);
     },
+  );
+
+  testWidgets(
+    'AppUpdateDialog shows one-click Update & restart on writable desktop',
+    (tester) async {
+      final info = AppUpdateInfo(
+        currentVersion: '0.2.5',
+        latestTag: 'v0.2.6',
+        latestVersion: '0.2.6',
+        hasUpdate: true,
+        releaseNotes: '- Desktop self-updater',
+        htmlUrl: Uri.parse(
+          'https://github.com/vaaandark/det/releases/tag/v0.2.6',
+        ),
+        platformAsset: ReleaseAsset(
+          name: 'det-windows-x64.zip',
+          downloadUrl: Uri.parse(
+            'https://github.com/vaaandark/det/releases/download/v0.2.6/det-windows-x64.zip',
+          ),
+          size: 1024 * 1024 * 45,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: Scaffold(
+            body: AppUpdateDialog(info: info, canSelfUpdateOverride: true),
+          ),
+        ),
+      );
+      expect(find.text('更新并重启'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: Scaffold(
+            body: AppUpdateDialog(info: info, canSelfUpdateOverride: false),
+          ),
+        ),
+      );
+      expect(find.text('下载更新包'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets('VerificationPage handles askSSSS and localized error codes', (
