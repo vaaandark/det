@@ -1522,7 +1522,7 @@ class _RoomListPageState extends State<RoomListPage> {
               ListTile(
                 leading: InitialAvatar(
                   id: account.userId,
-                  label: account.userId,
+                  label: account.userId.replaceFirst('@', ''),
                   size: 38,
                   radius: 12,
                 ),
