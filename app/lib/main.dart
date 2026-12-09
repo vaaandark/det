@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'app.dart';
 import 'core/accounts.dart';
 import 'core/notifications.dart';
+import 'core/proxy_config.dart';
 import 'core/push_service.dart';
 import 'core/settings.dart';
 
@@ -16,5 +17,6 @@ Future<void> main() async {
   unawaited(PushService.init());
   final accounts = await AccountManager.load();
   final settings = await AppSettings.load();
+  await DetProxy.apply(settings);
   runApp(DetRoot(manager: accounts, settings: settings));
 }

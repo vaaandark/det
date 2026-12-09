@@ -240,7 +240,10 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     'im.ponies.room_emotes' ||
     'im.vector.modular.widgets' ||
     'm.widget' => l10n.roomSettingsChanged,
-    'm.room.encrypted' => l10n.encryptedMessage,
+    'm.room.encrypted' =>
+      event.room.client.encryptionEnabled
+          ? l10n.unableToDecryptMessage
+          : l10n.encryptedMessage,
     _ when event.type.startsWith('m.key.verification.') =>
       l10n.verificationTitle,
     _ when event.type.startsWith('m.room.') => l10n.roomSettingsChanged,

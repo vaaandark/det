@@ -229,6 +229,7 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
     return Scaffold(
       backgroundColor: palette.ink,
       appBar: AppBar(
+        toolbarHeight: 57,
         backgroundColor: palette.ink,
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: !widget.embedded,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import 'core/accounts.dart';
+import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
 import 'core/settings.dart';
 import 'l10n/app_localizations.dart';
@@ -192,6 +193,14 @@ class _DetRootState extends State<DetRoot> {
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) {
           final media = MediaQuery.of(context);
+          final effectiveBrightness = switch (settings.themeMode) {
+            ThemeMode.light => Brightness.light,
+            ThemeMode.dark => Brightness.dark,
+            ThemeMode.system => media.platformBrightness,
+          };
+          unawaited(
+            DetDesktopPlatform.syncWindowBrightness(effectiveBrightness),
+          );
           return AppSettingsScope(
             settings: settings,
             child: MediaQuery(

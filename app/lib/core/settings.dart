@@ -6,6 +6,9 @@ import '../ui/theme.dart';
 /// How messages are arranged inside a room timeline.
 enum ChatLayout { bubble, stream }
 
+/// Outbound network proxy selection (native desktop & mobile).
+enum ProxyMode { system, direct, custom }
+
 /// User preferences that affect the whole app: palette, brightness, chat
 /// layout, privacy controls, and locale.
 class AppSettings extends ChangeNotifier {
@@ -19,8 +22,13 @@ class AppSettings extends ChangeNotifier {
     this.hideMembershipEvents = false,
     this.showLinkPreviews = true,
     this.skippedUpdateTag,
+    this.proxyMode = ProxyMode.system,
+    this.proxyAddress = '',
+    this.proxyBypass = defaultProxyBypass,
     Set<String>? dismissedMissingKeysDevices,
   }) : dismissedMissingKeysDevices = {...?dismissedMissingKeysDevices};
+
+  static const String defaultProxyBypass = 'localhost, 127.0.0.1, ::1';
 
   DetThemeId themeId;
   ThemeMode themeMode;
@@ -30,6 +38,9 @@ class AppSettings extends ChangeNotifier {
   bool hideMembershipEvents;
   bool showLinkPreviews;
   String? skippedUpdateTag;
+  ProxyMode proxyMode;
+  String proxyAddress;
+  String proxyBypass;
   Set<String> dismissedMissingKeysDevices;
 
   /// `null` means "follow the system locale".
@@ -44,6 +55,9 @@ class AppSettings extends ChangeNotifier {
   static const String _hideMembershipKey = 'privacy.hideMembership';
   static const String _linkPreviewsKey = 'privacy.linkPreviews';
   static const String _skippedUpdateTagKey = 'updates.skippedTag';
+  static const String _proxyModeKey = 'network.proxyMode';
+  static const String _proxyAddressKey = 'network.proxyAddress';
+  static const String _proxyBypassKey = 'network.proxyBypass';
   static const String _dismissedMissingKeysKey =
       'security.dismissedMissingKeysDevices';
 
@@ -56,6 +70,9 @@ class AppSettings extends ChangeNotifier {
     var hideMembership = false;
     var showLinkPreviews = true;
     String? skippedUpdateTag;
+    var proxyMode = ProxyMode.system;
+    var proxyAddress = '';
+    var proxyBypass = defaultProxyBypass;
     var dismissedMissingKeys = <String>{};
     Locale? locale;
     try {
@@ -78,6 +95,13 @@ class AppSettings extends ChangeNotifier {
       hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
       showLinkPreviews = prefs.getBool(_linkPreviewsKey) ?? true;
       skippedUpdateTag = prefs.getString(_skippedUpdateTagKey);
+      proxyMode = switch (prefs.getString(_proxyModeKey)) {
+        'direct' => ProxyMode.direct,
+        'custom' => ProxyMode.custom,
+        _ => ProxyMode.system,
+      };
+      proxyAddress = prefs.getString(_proxyAddressKey) ?? '';
+      proxyBypass = prefs.getString(_proxyBypassKey) ?? defaultProxyBypass;
       dismissedMissingKeys =
           (prefs.getStringList(_dismissedMissingKeysKey) ?? const <String>[])
               .toSet();
@@ -99,6 +123,9 @@ class AppSettings extends ChangeNotifier {
       hideMembershipEvents: hideMembership,
       showLinkPreviews: showLinkPreviews,
       skippedUpdateTag: skippedUpdateTag,
+      proxyMode: proxyMode,
+      proxyAddress: proxyAddress,
+      proxyBypass: proxyBypass,
       dismissedMissingKeysDevices: dismissedMissingKeys,
     );
   }
@@ -171,6 +198,27 @@ class AppSettings extends ChangeNotifier {
     locale = value;
     notifyListeners();
     await _write(_localeKey, value?.languageCode ?? 'system');
+  }
+
+  Future<void> setProxy({
+    required ProxyMode mode,
+    required String address,
+    required String bypass,
+  }) async {
+    final trimmedAddress = address.trim();
+    final trimmedBypass = bypass.trim();
+    if (proxyMode == mode &&
+        proxyAddress == trimmedAddress &&
+        proxyBypass == trimmedBypass) {
+      return;
+    }
+    proxyMode = mode;
+    proxyAddress = trimmedAddress;
+    proxyBypass = trimmedBypass;
+    notifyListeners();
+    await _write(_proxyModeKey, mode.name);
+    await _write(_proxyAddressKey, trimmedAddress);
+    await _write(_proxyBypassKey, trimmedBypass);
   }
 
   bool isMissingKeysBannerDismissed(String deviceKey) =>

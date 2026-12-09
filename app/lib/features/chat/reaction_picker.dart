@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/theme.dart';
 import 'emoji_data.dart';
 import 'image_packs.dart';
@@ -25,11 +26,9 @@ Future<void> showReactionPicker({
   required ImagePacks packs,
   required ValueChanged<String> onSelect,
 }) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveSheet<void>(
     context: context,
-    backgroundColor: context.det.surface,
-    showDragHandle: true,
-    isScrollControlled: true,
+    desktopMaxWidth: 400,
     builder: (sheet) => SafeArea(
       top: false,
       child: _ReactionPickerSheet(
@@ -101,7 +100,12 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              isDesktopUi(context) ? 14 : 0,
+              16,
+              10,
+            ),
             child: TextField(
               controller: _search,
               onChanged: (value) => setState(() => _query = value),

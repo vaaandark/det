@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import 'clipboard_paste.dart';
@@ -26,11 +27,9 @@ Future<void> showEmojiPicker({
   required Future<void> Function(EmoteImage sticker) onSticker,
   required ValueChanged<ImagePacks> onPacksChanged,
 }) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveSheet<void>(
     context: context,
-    backgroundColor: context.det.surface,
-    showDragHandle: true,
-    isScrollControlled: true,
+    desktopMaxWidth: 420,
     builder: (sheetContext) => SafeArea(
       top: false,
       child: EmojiBoard(
@@ -252,37 +251,72 @@ class _EmojiBoardState extends State<EmojiBoard> {
     return (shortcode: value, toRoom: toRoom);
   }
 
-  Future<void> _manageImage(EmoteImage item) async {
+  Future<void> _manageImage(EmoteImage item, {Offset? globalPosition}) async {
     final canEdit =
         item.fromUserPack || widget.room.canChangeStateEvent(kRoomEmotesType);
     if (!canEdit) return;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
-              title: Text(sheet.l10n.renameEmoji),
-              subtitle: Text(':${item.shortcode}:'),
-              onTap: () => Navigator.pop(sheet, 'rename'),
+    final String? action;
+    if (isDesktopUi(context) && globalPosition != null) {
+      final palette = context.det;
+      final l10n = context.l10n;
+      action = await showMenu<String>(
+        context: context,
+        position: menuPositionAt(context, globalPosition),
+        items: [
+          PopupMenuItem(
+            value: 'rename',
+            height: 36,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.edit_outlined, size: 17, color: palette.accent),
+                const SizedBox(width: 10),
+                Text('${l10n.renameEmoji} (:${item.shortcode}:)'),
+              ],
             ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: sheet.det.danger),
-              title: Text(
-                sheet.l10n.deleteEmoji,
-                style: TextStyle(color: sheet.det.danger),
+          ),
+          PopupMenuItem(
+            value: 'delete',
+            height: 36,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.delete_outline, size: 17, color: palette.danger),
+                const SizedBox(width: 10),
+                Text(l10n.deleteEmoji, style: TextStyle(color: palette.danger)),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      action = await showAdaptiveSheet<String>(
+        context: context,
+        desktopMaxWidth: 340,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
+                title: Text(sheet.l10n.renameEmoji),
+                subtitle: Text(':${item.shortcode}:'),
+                onTap: () => Navigator.pop(sheet, 'rename'),
               ),
-              onTap: () => Navigator.pop(sheet, 'delete'),
-            ),
-            const SizedBox(height: 8),
-          ],
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: sheet.det.danger),
+                title: Text(
+                  sheet.l10n.deleteEmoji,
+                  style: TextStyle(color: sheet.det.danger),
+                ),
+                onTap: () => Navigator.pop(sheet, 'delete'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    }
     if (!mounted || action == null) return;
     try {
       if (action == 'rename') {
@@ -609,7 +643,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
         return InkWell(
           borderRadius: BorderRadius.circular(12),
           onLongPress: () => _manageImage(item),
-          onSecondaryTap: () => _manageImage(item),
+          onSecondaryTapUp: (details) =>
+              _manageImage(item, globalPosition: details.globalPosition),
           onTap: () {
             if (_tab == _Tab.sticker) {
               widget.onDismiss();

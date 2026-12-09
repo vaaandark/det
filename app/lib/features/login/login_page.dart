@@ -4,10 +4,14 @@ import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app.dart';
+import '../../core/proxy_config.dart';
+import '../../core/settings.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
+import '../settings/proxy_dialog.dart';
 import 'sso_providers.dart';
 import 'sso_session.dart';
 
@@ -84,17 +88,21 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<SsoIdentityProvider?> _chooseIdp(List<SsoIdentityProvider> providers) {
-    return showModalBottomSheet<SsoIdentityProvider>(
+    return showAdaptiveSheet<SsoIdentityProvider>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
+      desktopMaxWidth: 380,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+              padding: EdgeInsets.fromLTRB(
+                18,
+                isDesktopUi(sheet) ? 16 : 0,
+                18,
+                10,
+              ),
               child: Text(
                 sheet.l10n.chooseIdentityProvider,
                 style: Theme.of(sheet).textTheme.titleMedium,
@@ -401,6 +409,26 @@ class _LoginPageState extends State<LoginPage> {
               ],
             ),
             const Spacer(),
+            if (DetProxy.isSupported &&
+                AppSettingsScope.maybeOf(context) != null)
+              IconButton(
+                onPressed: () {
+                  final settings = AppSettingsScope.maybeOf(context);
+                  if (settings == null) return;
+                  final serverText = _server.text.trim();
+                  final probe = serverText.isNotEmpty
+                      ? _parseHomeserver(serverText)
+                      : null;
+                  showProxySettingsDialog(
+                    context: context,
+                    settings: settings,
+                    probeUri: probe,
+                  );
+                },
+                tooltip: context.l10n.proxySettings,
+                icon: const Icon(Icons.lan_outlined, size: 19),
+                color: palette.textDim,
+              ),
             if (widget.onCancel != null)
               TextButton(
                 onPressed: widget.onCancel,

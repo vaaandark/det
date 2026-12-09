@@ -853,5 +853,45 @@
   "verifyCancelledByOther": "Verification was cancelled",
   "verifyTimedOut": "Verification timed out",
   "verifyAcceptedElsewhere": "Accepted on another device",
-  "verifySasMismatch": "Symbols did not match"
+  "verifySasMismatch": "Symbols did not match",
+  "unableToDecryptMessage": "Unable to decrypt (missing keys)",
+  "proxySettings": "Proxy settings",
+  "proxyMode": "Proxy mode",
+  "proxyModeSystem": "System",
+  "proxyModeDirect": "Direct",
+  "proxyModeCustom": "Manual",
+  "proxyAddress": "Proxy address",
+  "proxyAddressHint": "e.g. 127.0.0.1:7890 or http://127.0.0.1:7890",
+  "proxyBypass": "Bypass proxy for",
+  "proxyBypassHint": "localhost, 127.0.0.1, ::1",
+  "proxySystemDetected": "System proxy detected: {server}",
+  "@proxySystemDetected": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "proxySystemNone": "No system proxy detected (direct connection)",
+  "proxySocksUnsupported": "HTTP/HTTPS proxies are supported (e.g. mixed port 127.0.0.1:7890)",
+  "proxyInvalidAddress": "Enter a valid proxy address (e.g. 127.0.0.1:7890)",
+  "proxyTestConnection": "Test connection",
+  "proxyTesting": "Testing…",
+  "proxyTestSuccess": "Connected ({ms} ms)",
+  "@proxyTestSuccess": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "proxyTestFailed": "Connection failed: {error}",
+  "@proxyTestFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "proxySaved": "Proxy settings applied"
 }
