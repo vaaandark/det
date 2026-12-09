@@ -1,0 +1,241 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart';
+
+import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
+import '../../ui/format.dart';
+import '../../ui/room_avatar.dart';
+import '../../ui/theme.dart';
+import 'clipboard_attachments_bar.dart';
+
+/// Forwards [event] (text, emote, location, or media attachment) into [target].
+///
+/// Media attachments are decrypted locally and re-uploaded via
+/// [sendOriginalAttachment] so forwarding between encrypted and unencrypted
+/// rooms always preserves valid keys and metadata.
+Future<void> forwardEventToRoom(Event event, Room target) async {
+  final msgtype = event.messageType;
+  if (msgtype == MessageTypes.Image ||
+      msgtype == MessageTypes.Video ||
+      msgtype == MessageTypes.Audio ||
+      msgtype == MessageTypes.File) {
+    final downloaded = await event.downloadAndDecryptAttachment();
+    final filename =
+        (event.content['filename'] as String?) ??
+        (event.body.isNotEmpty ? event.body : 'attachment');
+    final info = event.content['info'];
+    final mime = info is Map ? info['mimetype'] as String? : null;
+    await sendOriginalAttachment(
+      target,
+      bytes: downloaded.bytes,
+      name: filename,
+      mimeType: mime ?? downloaded.mimeType,
+    );
+    return;
+  }
+
+  if (msgtype == MessageTypes.Location) {
+    final geoUri = event.content['geo_uri'] as String?;
+    if (geoUri != null && geoUri.isNotEmpty) {
+      await target.sendEvent({
+        'msgtype': MessageTypes.Location,
+        'body': event.body,
+        'geo_uri': geoUri,
+      });
+      return;
+    }
+  }
+
+  final rawBody = event.inReplyToEventId() != null
+      ? stripReplyFallback(event.body)
+      : event.body;
+  final body = rawBody.trim();
+  if (body.isEmpty) return;
+
+  if (msgtype == MessageTypes.Emote) {
+    await target.sendEvent({
+      'msgtype': MessageTypes.Emote,
+      'body': body,
+    });
+    return;
+  }
+
+  await target.sendTextEvent(body, parseCommands: false);
+}
+
+/// Opens a searchable room picker to forward [event] to another joined room.
+Future<void> showForwardMessageSheet({
+  required BuildContext context,
+  required Client client,
+  required Event event,
+}) async {
+  final target = await showAdaptiveSheet<Room>(
+    context: context,
+    desktopMaxWidth: 420,
+    showDragHandle: true,
+    builder: (sheet) => _ForwardRoomPicker(client: client),
+  );
+  if (target == null || !context.mounted) return;
+  try {
+    await forwardEventToRoom(event, target);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(context.l10n.forwardedToast(roomName(target))),
+      ),
+    );
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.forwardFailed('$error'))),
+    );
+  }
+}
+
+class _ForwardRoomPicker extends StatefulWidget {
+  const _ForwardRoomPicker({required this.client});
+
+  final Client client;
+
+  @override
+  State<_ForwardRoomPicker> createState() => _ForwardRoomPickerState();
+}
+
+class _ForwardRoomPickerState extends State<_ForwardRoomPicker> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<Room> _rooms() {
+    final needle = _query.trim().toLowerCase();
+    final list = widget.client.rooms.where((room) {
+      if (room.isSpace || room.membership != Membership.join) return false;
+      if (needle.isEmpty) return true;
+      return roomName(room).toLowerCase().contains(needle) ||
+          room.id.toLowerCase().contains(needle);
+    }).toList();
+    list.sort(
+      (a, b) => b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime),
+    );
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    final textTheme = Theme.of(context).textTheme;
+    final rooms = _rooms();
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                isDesktopUi(context) ? 16 : 2,
+                18,
+                10,
+              ),
+              child: Text(
+                context.l10n.forwardToRoom,
+                style: textTheme.titleMedium,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: TextField(
+                controller: _search,
+                autofocus: isDesktopUi(context),
+                onChanged: (value) => setState(() => _query = value),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: context.l10n.searchRooms,
+                  prefixIcon: const Icon(Icons.search, size: 19),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          tooltip: context.l10n.clearSearch,
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: const Icon(Icons.close, size: 17),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+            Divider(height: 1, color: palette.line),
+            Flexible(
+              child: rooms.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(
+                          context.l10n.noMatchingRooms,
+                          style: textTheme.bodySmall,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemCount: rooms.length,
+                      itemBuilder: (context, index) {
+                        final room = rooms[index];
+                        return ListTile(
+                          leading: RoomAvatar(room: room, size: 36, radius: 11),
+                          title: Row(
+                            children: [
+                              if (room.encrypted) ...[
+                                Icon(
+                                  Icons.lock_outline,
+                                  size: 13,
+                                  color: palette.textDim,
+                                ),
+                                const SizedBox(width: 5),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  roomName(room),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: room.topic.trim().isNotEmpty
+                              ? Text(
+                                  room.topic.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelSmall,
+                                )
+                              : null,
+                          trailing: Icon(
+                            Icons.send_outlined,
+                            size: 17,
+                            color: palette.accent,
+                          ),
+                          onTap: () => Navigator.pop(context, room),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

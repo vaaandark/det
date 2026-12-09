@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app.dart';
 import '../../core/accounts.dart';
 import '../../core/app_updater.dart';
+import '../../core/drafts.dart';
 import '../../core/notifications.dart';
 import '../../core/proxy_config.dart';
 import '../../core/push_service.dart';
@@ -72,6 +73,7 @@ class _RoomListPageState extends State<RoomListPage> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _query = '';
+  _RoomFilter? _filter;
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
   bool _paletteOpen = false;
@@ -89,6 +91,8 @@ class _RoomListPageState extends State<RoomListPage> {
     PushService.attachClient(widget.client);
     DetVoip.instance.attachClient(widget.client);
     DetVoip.instance.onOpenCall = _openCallPage;
+    RoomDrafts.instance.ensureLoaded();
+    RoomDrafts.instance.addListener(_onDraftsChanged);
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
@@ -119,6 +123,7 @@ class _RoomListPageState extends State<RoomListPage> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    RoomDrafts.instance.removeListener(_onDraftsChanged);
     PushService.attachClient(null);
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
@@ -131,6 +136,10 @@ class _RoomListPageState extends State<RoomListPage> {
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _onDraftsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _openCallPage(CallSession session) {
@@ -181,6 +190,18 @@ class _RoomListPageState extends State<RoomListPage> {
       if (room.markedUnread) {
         await room.markUnread(false);
       }
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _markRoomUnread(Room room) async {
+    try {
+      await room.markUnread(true);
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
@@ -260,7 +281,9 @@ class _RoomListPageState extends State<RoomListPage> {
         ),
         items: <PopupMenuEntry<String>>[
           if (room.isUnread || room.notificationCount > 0)
-            row('mark_read', Icons.done_all, l10n.markAsRead),
+            row('mark_read', Icons.done_all, l10n.markAsRead)
+          else
+            row('mark_unread', Icons.mark_chat_unread_outlined, l10n.markAsUnread),
           row(
             'favorite',
             room.isFavourite ? Icons.star : Icons.star_border,
@@ -298,6 +321,8 @@ class _RoomListPageState extends State<RoomListPage> {
       switch (chosen) {
         case 'mark_read':
           await _markRoomRead(room);
+        case 'mark_unread':
+          await _markRoomUnread(room);
         case 'favorite':
           await _setRoomTag(room, favourite: !room.isFavourite);
         case 'low_priority':
@@ -336,36 +361,54 @@ class _RoomListPageState extends State<RoomListPage> {
                     style: Theme.of(sheet).textTheme.labelSmall,
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<PushRuleState>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: PushRuleState.notify,
-                        icon: const Icon(
-                          Icons.notifications_active_outlined,
-                          size: 15,
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PushRuleState>(
+                      showSelectedIcon: false,
+                      style: ButtonStyle(
+                        padding: const WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 6),
                         ),
-                        label: Text(sheet.l10n.notifyAll),
-                      ),
-                      ButtonSegment(
-                        value: PushRuleState.mentionsOnly,
-                        icon: const Icon(Icons.alternate_email, size: 15),
-                        label: Text(sheet.l10n.notifyMentions),
-                      ),
-                      ButtonSegment(
-                        value: PushRuleState.dontNotify,
-                        icon: const Icon(
-                          Icons.notifications_off_outlined,
-                          size: 15,
+                        textStyle: WidgetStatePropertyAll(
+                          Theme.of(sheet).textTheme.labelMedium
+                              ?.copyWith(fontSize: 12.5),
                         ),
-                        label: Text(sheet.l10n.notifyMute),
                       ),
-                    ],
-                    selected: {currentRule},
-                    onSelectionChanged: (values) {
-                      Navigator.pop(sheet);
-                      _setRoomPushRule(room, values.first);
-                    },
+                      segments: [
+                        ButtonSegment(
+                          value: PushRuleState.notify,
+                          label: Text(
+                            sheet.l10n.notifyAll,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: PushRuleState.mentionsOnly,
+                          label: Text(
+                            sheet.l10n.notifyMentions,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: PushRuleState.dontNotify,
+                          label: Text(
+                            sheet.l10n.notifyMute,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      selected: {currentRule},
+                      onSelectionChanged: (values) {
+                        Navigator.pop(sheet);
+                        _setRoomPushRule(room, values.first);
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -378,6 +421,18 @@ class _RoomListPageState extends State<RoomListPage> {
                 onTap: () {
                   Navigator.pop(sheet);
                   _markRoomRead(room);
+                },
+              )
+            else
+              ListTile(
+                leading: Icon(
+                  Icons.mark_chat_unread_outlined,
+                  color: context.det.accent,
+                ),
+                title: Text(sheet.l10n.markAsUnread),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _markRoomUnread(room);
                 },
               ),
             ListTile(
@@ -1679,6 +1734,121 @@ class _RoomListPageState extends State<RoomListPage> {
     return result;
   }
 
+  bool _matchesFilter(Room room) {
+    return switch (_filter) {
+      null => true,
+      _RoomFilter.unread =>
+        room.isUnread ||
+            room.notificationCount > 0 ||
+            room.membership == Membership.invite,
+      _RoomFilter.favorites => room.isFavourite,
+      _RoomFilter.people => room.isDirectChat,
+      _RoomFilter.rooms => !room.isDirectChat,
+    };
+  }
+
+  int _unreadRoomCount(Room? space) {
+    var count = 0;
+    for (final room in widget.client.rooms) {
+      if (room.isSpace) continue;
+      if (space != null && !_roomInSpace(room, space.id, <String>{})) continue;
+      if (room.isUnread ||
+          room.notificationCount > 0 ||
+          room.membership == Membership.invite) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  Widget _filterBar(BuildContext context, Room? space) {
+    final palette = context.det;
+    final unreadRooms = _unreadRoomCount(space);
+    final items = <(_RoomFilter, String, int?)>[
+      (_RoomFilter.unread, context.l10n.filterUnread, unreadRooms > 0 ? unreadRooms : null),
+      (_RoomFilter.favorites, context.l10n.filterFavorites, null),
+      (_RoomFilter.people, context.l10n.filterPeople, null),
+      (_RoomFilter.rooms, context.l10n.filterRooms, null),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: SizedBox(
+        height: 30,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
+          itemBuilder: (context, index) {
+            final (value, label, badge) = items[index];
+            final active = _filter == value;
+            return Material(
+              color: active
+                  ? palette.accent.withValues(alpha: 0.16)
+                  : palette.surface,
+              borderRadius: BorderRadius.circular(15),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => setState(() {
+                  _filter = active ? null : value;
+                }),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: active
+                          ? palette.accent.withValues(alpha: 0.55)
+                          : palette.line,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 12,
+                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                          color: active ? palette.accent : palette.textDim,
+                        ),
+                      ),
+                      if (badge != null) ...[
+                        const SizedBox(width: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? palette.accent
+                                : palette.surfaceHigh,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            badge > 99 ? '99+' : '$badge',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: active
+                                  ? palette.accentInk
+                                  : palette.textDim,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   List<Room> _visibleRooms() {
     final query = _query.trim().toLowerCase();
     final space = _selectedSpace;
@@ -1687,6 +1857,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (space != null && !_roomInSpace(room, space.id, <String>{})) {
         return false;
       }
+      if (!_matchesFilter(room)) return false;
       if (query.isEmpty) return true;
       return roomName(room).toLowerCase().contains(query) ||
           room.id.toLowerCase().contains(query);
@@ -2706,11 +2877,16 @@ class _RoomListPageState extends State<RoomListPage> {
                 ),
               ),
             ),
+          _filterBar(context, space),
           Expanded(
             child: rooms.isEmpty && unjoined.isEmpty
                 ? _EmptyState(
                     hasQuery: _query.trim().isNotEmpty,
+                    hasFilter: _filter != null,
                     spaceSelected: space != null,
+                    onClearFilter: _filter != null
+                        ? () => setState(() => _filter = null)
+                        : null,
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
@@ -3168,6 +3344,9 @@ class _RoomTile extends StatelessWidget {
     final highlight = room.highlightCount;
     final muted = room.pushRuleState == PushRuleState.dontNotify;
     final time = room.latestEventReceivedTime;
+    final draft = invite
+        ? null
+        : RoomDrafts.instance.get(room.id, userId: room.client.userID);
 
     return Material(
       color: selected ? palette.selected : Colors.transparent,
@@ -3245,13 +3424,19 @@ class _RoomTile extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            invite
+                            draft != null
+                                ? context.l10n.draftPrefix(
+                                    draft.replaceAll('\n', ' ').trim(),
+                                  )
+                                : invite
                                 ? context.l10n.invitePreview
                                 : previewFor(room, context.l10n),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall?.copyWith(
-                              color: unread > 0
+                              color: draft != null
+                                  ? palette.accent
+                                  : unread > 0
                                   ? palette.text.withValues(alpha: 0.85)
                                   : palette.textDim,
                             ),
@@ -3338,11 +3523,20 @@ class _Badge extends StatelessWidget {
   }
 }
 
+enum _RoomFilter { unread, favorites, people, rooms }
+
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.hasQuery, this.spaceSelected = false});
+  const _EmptyState({
+    required this.hasQuery,
+    this.hasFilter = false,
+    this.spaceSelected = false,
+    this.onClearFilter,
+  });
 
   final bool hasQuery;
+  final bool hasFilter;
   final bool spaceSelected;
+  final VoidCallback? onClearFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -3354,7 +3548,7 @@ class _EmptyState extends StatelessWidget {
           DetMark(size: 44, color: context.det.line),
           const SizedBox(height: 18),
           Text(
-            hasQuery
+            hasQuery || hasFilter
                 ? context.l10n.noMatchingRooms
                 : spaceSelected
                 ? context.l10n.spaceNoRooms
@@ -3365,11 +3559,20 @@ class _EmptyState extends StatelessWidget {
           Text(
             hasQuery
                 ? context.l10n.tryDifferentKeyword
+                : hasFilter
+                ? context.l10n.noRoomsInFilter
                 : spaceSelected
                 ? context.l10n.spaceNoRoomsHint
                 : context.l10n.emptyRoomsHint,
             style: textTheme.bodySmall,
           ),
+          if (onClearFilter != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: onClearFilter,
+              child: Text(context.l10n.clearFilter),
+            ),
+          ],
         ],
       ),
     );

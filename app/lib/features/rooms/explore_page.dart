@@ -123,6 +123,40 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
     final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
 
+    final compact = MediaQuery.sizeOf(context).width < 560;
+    final queryField = TextField(
+      controller: _queryController,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => _fetch(reset: true),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: context.l10n.exploreSearchHint,
+        prefixIcon: const Icon(Icons.search, size: 19),
+      ),
+    );
+    final serverField = TextField(
+      controller: _serverController,
+      autocorrect: false,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => _fetch(reset: true),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText:
+            widget.client.userID?.domain ??
+            widget.client.homeserver?.host ??
+            context.l10n.exploreServerHint,
+        prefixIcon: const Icon(Icons.dns_outlined, size: 18),
+      ),
+    );
+    final searchButton = FilledButton(
+      onPressed: _loading ? null : () => _fetch(reset: true),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+      ),
+      child: Text(context.l10n.search),
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: Text(context.l10n.exploreRooms),
@@ -138,59 +172,29 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: _queryController,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => _fetch(reset: true),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: context.l10n.exploreSearchHint,
-                              prefixIcon: const Icon(Icons.search, size: 19),
-                            ),
+                child: compact
+                    ? Column(
+                        children: [
+                          queryField,
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(child: serverField),
+                              const SizedBox(width: 8),
+                              searchButton,
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: _serverController,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => _fetch(reset: true),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText:
-                                  widget.client.userID?.domain ??
-                                  widget.client.homeserver?.host ??
-                                  context.l10n.exploreServerHint,
-                              prefixIcon: const Icon(
-                                Icons.dns_outlined,
-                                size: 18,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: _loading
-                              ? null
-                              : () => _fetch(reset: true),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                          ),
-                          child: Text(context.l10n.search),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(flex: 3, child: queryField),
+                          const SizedBox(width: 8),
+                          Expanded(flex: 2, child: serverField),
+                          const SizedBox(width: 8),
+                          searchButton,
+                        ],
+                      ),
               ),
               if (_error != null)
                 Padding(

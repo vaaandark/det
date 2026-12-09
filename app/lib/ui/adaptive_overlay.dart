@@ -61,6 +61,10 @@ Future<T?> showAdaptiveSheet<T>({
     backgroundColor: bg,
     showDragHandle: showDragHandle,
     isScrollControlled: isScrollControlled,
+    clipBehavior: Clip.antiAlias,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
     builder: builder,
   );
 }

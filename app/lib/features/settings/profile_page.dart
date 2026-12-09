@@ -391,6 +391,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: Column(
                         children: [
                           Stack(
+                            clipBehavior: Clip.none,
                             children: [
                               UserAvatar(
                                 client: _client,
@@ -401,19 +402,31 @@ class _ProfilePageState extends State<ProfilePage> {
                                 radius: 24,
                               ),
                               Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: IconButton.filled(
-                                  onPressed: _busy ? null : _changeAvatar,
-                                  tooltip: context.l10n.changeAvatar,
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: palette.accent,
-                                    foregroundColor: palette.accentInk,
-                                    minimumSize: const Size(32, 32),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.photo_camera_outlined,
-                                    size: 16,
+                                right: -4,
+                                bottom: -4,
+                                child: Tooltip(
+                                  message: context.l10n.changeAvatar,
+                                  child: Material(
+                                    color: palette.accent,
+                                    shape: CircleBorder(
+                                      side: BorderSide(
+                                        color: palette.surface,
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: _busy ? null : _changeAvatar,
+                                      child: SizedBox(
+                                        width: 30,
+                                        height: 30,
+                                        child: Icon(
+                                          Icons.photo_camera_outlined,
+                                          size: 15,
+                                          color: palette.accentInk,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

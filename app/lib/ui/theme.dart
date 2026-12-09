@@ -184,6 +184,33 @@ abstract final class DetTheme {
     'DetEmoji',
   ];
 
+  /// Android already ships full Noto Sans CJK & Noto Color Emoji; placing
+  /// `DetEmoji` / `Noto Color Emoji` ahead of `DetCJK` ensures emoji
+  /// codepoints such as U+2764 render in full color rather than monochrome
+  /// CJK glyphs while keeping crisp bundled CJK fallback.
+  static const List<String> androidFontFallback = <String>[
+    'DetEmoji',
+    'Noto Color Emoji',
+    'DetCJK',
+    'Noto Sans SC',
+  ];
+
+  /// Dedicated style for standalone emoji glyphs (quick reactions, pickers,
+  /// reaction chips) so color emoji fonts always take precedence over CJK or
+  /// monochrome symbol fonts on every platform.
+  static TextStyle emojiTextStyle(double fontSize, {double? height}) {
+    return TextStyle(
+      fontSize: fontSize,
+      height: height,
+      fontFamily: 'DetEmoji',
+      fontFamilyFallback: const [
+        'Segoe UI Emoji',
+        'Apple Color Emoji',
+        'Noto Color Emoji',
+      ],
+    );
+  }
+
   static String primaryFontFamily(
     TargetPlatform? platform, {
     bool isWeb = kIsWeb,
@@ -200,6 +227,7 @@ abstract final class DetTheme {
     return switch (platform) {
       TargetPlatform.windows => windowsFontFallback,
       TargetPlatform.macOS => macOsFontFallback,
+      TargetPlatform.android => androidFontFallback,
       _ => fontFallback,
     };
   }

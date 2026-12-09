@@ -169,7 +169,13 @@ class _ThreadPageState extends State<ThreadPage> {
     final root = widget.root;
     final rootUser = _userOf(root.senderId);
 
-    return Scaffold(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          Navigator.of(context).maybePop();
+        },
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(context.l10n.thread),
         bottom: PreferredSize(
@@ -293,15 +299,34 @@ class _ThreadPageState extends State<ThreadPage> {
                               enabled: !_sending,
                               minLines: 1,
                               maxLines: 5,
+                              textAlignVertical: TextAlignVertical.center,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    height: 1.32,
+                                    leadingDistribution:
+                                        TextLeadingDistribution.even,
+                                  ),
                               decoration: InputDecoration(
                                 isDense: true,
                                 filled: false,
                                 hintText: context.l10n.messageHint,
+                                hintStyle: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(
+                                      color: context.det.textDim,
+                                      height: 1.32,
+                                      leadingDistribution:
+                                          TextLeadingDistribution.even,
+                                    ),
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 12,
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  0,
+                                  9.5,
+                                  0,
+                                  12.5,
                                 ),
                               ),
                             ),
@@ -342,6 +367,7 @@ class _ThreadPageState extends State<ThreadPage> {
           ),
         ),
       ),
+    ),
     );
   }
 }

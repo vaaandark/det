@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/matrix.dart';
 
@@ -39,6 +40,39 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         })
         .catchError((_) {});
     _loadRoomMeta();
+  }
+
+  Future<void> _toggleFavourite() async {
+    await _save(() async {
+      final next = !room.isFavourite;
+      await room.setFavourite(next);
+      if (next) await room.setLowPriority(false);
+    });
+    await _client.oneShotSync().catchError((_) {});
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleMute() async {
+    final next = room.pushRuleState == PushRuleState.dontNotify
+        ? PushRuleState.notify
+        : PushRuleState.dontNotify;
+    await _setPushRule(next);
+  }
+
+  Future<void> _copyRoomLink() async {
+    final target = room.canonicalAlias.isValid
+        ? room.canonicalAlias.toString()
+        : room.id;
+    final via = _client.userID?.domain ?? _client.homeserver?.host;
+    final encoded = Uri.encodeComponent(target);
+    final url = via != null && via.isNotEmpty && !room.canonicalAlias.isValid
+        ? 'https://matrix.to/#/$encoded?via=${Uri.encodeQueryComponent(via)}'
+        : 'https://matrix.to/#/$encoded';
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.roomLinkCopied)),
+    );
   }
 
   Future<void> _loadRoomMeta() async {
@@ -766,23 +800,36 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                     Row(
                       children: [
                         Stack(
+                          clipBehavior: Clip.none,
                           children: [
                             RoomAvatar(room: room, size: 64, radius: 18),
                             if (room.canChangeStateEvent(EventTypes.RoomAvatar))
                               Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: IconButton.filled(
-                                  onPressed: _busy ? null : _changeAvatar,
-                                  tooltip: context.l10n.changeRoomAvatar,
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: palette.accent,
-                                    foregroundColor: palette.accentInk,
-                                    minimumSize: const Size(28, 28),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.photo_camera_outlined,
-                                    size: 15,
+                                right: -3,
+                                bottom: -3,
+                                child: Tooltip(
+                                  message: context.l10n.changeRoomAvatar,
+                                  child: Material(
+                                    color: palette.accent,
+                                    shape: CircleBorder(
+                                      side: BorderSide(
+                                        color: palette.surface,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: _busy ? null : _changeAvatar,
+                                      child: SizedBox(
+                                        width: 26,
+                                        height: 26,
+                                        child: Icon(
+                                          Icons.photo_camera_outlined,
+                                          size: 13.5,
+                                          color: palette.accentInk,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -838,6 +885,45 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                             ? palette.textDim
                             : palette.text,
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _QuickActionTile(
+                            icon: room.isFavourite
+                                ? Icons.star
+                                : Icons.star_border,
+                            label: context.l10n.favoriteShort,
+                            active: room.isFavourite,
+                            onTap: _busy ? null : _toggleFavourite,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _QuickActionTile(
+                            icon: room.pushRuleState == PushRuleState.dontNotify
+                                ? Icons.notifications_off
+                                : Icons.notifications_none,
+                            label:
+                                room.pushRuleState == PushRuleState.dontNotify
+                                ? context.l10n.unmuteRoom
+                                : context.l10n.muteRoom,
+                            active:
+                                room.pushRuleState == PushRuleState.dontNotify,
+                            onTap: _busy ? null : _toggleMute,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _QuickActionTile(
+                            icon: Icons.share_outlined,
+                            label: context.l10n.shareRoomLink,
+                            active: false,
+                            onTap: _copyRoomLink,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 14),
                     Wrap(
@@ -944,27 +1030,41 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                       const SizedBox(height: 8),
                       SegmentedButton<PushRuleState>(
                         showSelectedIcon: false,
+                        style: ButtonStyle(
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          textStyle: WidgetStatePropertyAll(
+                            textTheme.labelMedium?.copyWith(fontSize: 12.5),
+                          ),
+                        ),
                         segments: [
                           ButtonSegment(
                             value: PushRuleState.notify,
-                            icon: const Icon(
-                              Icons.notifications_active_outlined,
-                              size: 15,
+                            label: Text(
+                              context.l10n.notifyAll,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            label: Text(context.l10n.notifyAll),
                           ),
                           ButtonSegment(
                             value: PushRuleState.mentionsOnly,
-                            icon: const Icon(Icons.alternate_email, size: 15),
-                            label: Text(context.l10n.notifyMentions),
+                            label: Text(
+                              context.l10n.notifyMentions,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           ButtonSegment(
                             value: PushRuleState.dontNotify,
-                            icon: const Icon(
-                              Icons.notifications_off_outlined,
-                              size: 15,
+                            label: Text(
+                              context.l10n.notifyMute,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            label: Text(context.l10n.notifyMute),
                           ),
                         ],
                         selected: {room.pushRuleState},
@@ -983,47 +1083,55 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                               style: textTheme.bodyMedium,
                             ),
                           ),
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<JoinRules>(
-                              value:
-                                  const [
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<JoinRules>(
+                                isExpanded: true,
+                                alignment: AlignmentDirectional.centerEnd,
+                                value:
+                                    const [
+                                      JoinRules.public,
+                                      JoinRules.invite,
+                                      JoinRules.knock,
+                                      JoinRules.restricted,
+                                    ].contains(room.joinRules)
+                                    ? room.joinRules
+                                    : JoinRules.invite,
+                                isDense: true,
+                                dropdownColor: palette.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                onChanged: _busy || !room.canChangeJoinRules
+                                    ? null
+                                    : (value) {
+                                        if (value != null &&
+                                            value != room.joinRules) {
+                                          _setJoinRule(value);
+                                        }
+                                      },
+                                items: [
+                                  for (final rule in const [
                                     JoinRules.public,
                                     JoinRules.invite,
                                     JoinRules.knock,
                                     JoinRules.restricted,
-                                  ].contains(room.joinRules)
-                                  ? room.joinRules
-                                  : JoinRules.invite,
-                              isDense: true,
-                              dropdownColor: palette.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              onChanged: _busy || !room.canChangeJoinRules
-                                  ? null
-                                  : (value) {
-                                      if (value != null &&
-                                          value != room.joinRules) {
-                                        _setJoinRule(value);
-                                      }
-                                    },
-                              items: [
-                                for (final rule in const [
-                                  JoinRules.public,
-                                  JoinRules.invite,
-                                  JoinRules.knock,
-                                  JoinRules.restricted,
-                                ])
-                                  DropdownMenuItem(
-                                    value: rule,
-                                    child: Text(
-                                      _joinRuleLabel(context, rule),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: room.canChangeJoinRules
-                                            ? palette.text
-                                            : palette.textDim,
+                                  ])
+                                    DropdownMenuItem(
+                                      value: rule,
+                                      alignment: AlignmentDirectional.centerEnd,
+                                      child: Text(
+                                        _joinRuleLabel(context, rule),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: room.canChangeJoinRules
+                                              ? palette.text
+                                              : palette.textDim,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -1039,37 +1147,45 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                               style: textTheme.bodyMedium,
                             ),
                           ),
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<HistoryVisibility>(
-                              value:
-                                  room.historyVisibility ??
-                                  HistoryVisibility.shared,
-                              isDense: true,
-                              dropdownColor: palette.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              onChanged:
-                                  _busy || !room.canChangeHistoryVisibility
-                                  ? null
-                                  : (value) {
-                                      if (value != null &&
-                                          value != room.historyVisibility) {
-                                        _setHistoryVisibility(value);
-                                      }
-                                    },
-                              items: [
-                                for (final vis in HistoryVisibility.values)
-                                  DropdownMenuItem(
-                                    value: vis,
-                                    child: Text(
-                                      _historyLabel(context, vis),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: room.canChangeHistoryVisibility
-                                            ? palette.text
-                                            : palette.textDim,
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<HistoryVisibility>(
+                                isExpanded: true,
+                                alignment: AlignmentDirectional.centerEnd,
+                                value:
+                                    room.historyVisibility ??
+                                    HistoryVisibility.shared,
+                                isDense: true,
+                                dropdownColor: palette.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                onChanged:
+                                    _busy || !room.canChangeHistoryVisibility
+                                    ? null
+                                    : (value) {
+                                        if (value != null &&
+                                            value != room.historyVisibility) {
+                                          _setHistoryVisibility(value);
+                                        }
+                                      },
+                                items: [
+                                  for (final vis in HistoryVisibility.values)
+                                    DropdownMenuItem(
+                                      value: vis,
+                                      alignment: AlignmentDirectional.centerEnd,
+                                      child: Text(
+                                        _historyLabel(context, vis),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: room.canChangeHistoryVisibility
+                                              ? palette.text
+                                              : palette.textDim,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -1098,11 +1214,14 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            Text(
-                              context.l10n.roomAliases,
-                              style: textTheme.labelSmall,
+                            Expanded(
+                              child: Text(
+                                context.l10n.roomAliases,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall,
+                              ),
                             ),
-                            const Spacer(),
                             if (room.canChangeStateEvent(
                               EventTypes.RoomCanonicalAlias,
                             ))
@@ -1482,6 +1601,67 @@ class _RoleChip extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(fontSize: 10.5, color: color, height: 1.3),
+      ),
+    );
+  }
+}
+
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Material(
+      color: active
+          ? palette.accent.withValues(alpha: 0.14)
+          : palette.surfaceHigh,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active
+                  ? palette.accent.withValues(alpha: 0.45)
+                  : palette.line,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 19,
+                color: active ? palette.accent : palette.text,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? palette.accent : palette.text,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

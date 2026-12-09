@@ -1011,13 +1011,21 @@ class _SecurityPageState extends State<SecurityPage> {
                           locale,
                         )
                       : null;
-                  final details = <String>[
+                  final narrow = MediaQuery.sizeOf(context).width < 520;
+                  final idAndIp = <String>[
                     deviceId,
                     if (meta?.lastSeenIp != null &&
                         meta!.lastSeenIp!.isNotEmpty)
                       meta.lastSeenIp!,
-                    if (lastSeen != null) context.l10n.lastSeen(lastSeen),
                   ].join(' · ');
+                  final lastSeenLabel = lastSeen != null
+                      ? context.l10n.lastSeen(lastSeen)
+                      : null;
+                  final details = lastSeenLabel == null
+                      ? idAndIp
+                      : narrow
+                      ? '$idAndIp\n$lastSeenLabel'
+                      : '$idAndIp · $lastSeenLabel';
 
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -1043,7 +1051,7 @@ class _SecurityPageState extends State<SecurityPage> {
                               ),
                               Text(
                                 details,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: textTheme.labelSmall?.copyWith(
                                   fontFamily: 'monospace',
@@ -1053,6 +1061,7 @@ class _SecurityPageState extends State<SecurityPage> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         if (isSelf)
                           _Tag(text: context.l10n.thisMachine)
                         else if (keys != null && !verified)
