@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/share_receiver.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/format.dart';
@@ -68,7 +69,22 @@ Future<void> showForwardMessageSheet({
   required BuildContext context,
   required Client client,
   required Event event,
+}) {
+  return showForwardMessagesSheet(
+    context: context,
+    client: client,
+    events: [event],
+  );
+}
+
+/// Opens a searchable room picker to forward one or more [events] sequentially
+/// to another joined room.
+Future<void> showForwardMessagesSheet({
+  required BuildContext context,
+  required Client client,
+  required List<Event> events,
 }) async {
+  if (events.isEmpty) return;
   final target = await showAdaptiveSheet<Room>(
     context: context,
     desktopMaxWidth: 420,
@@ -77,13 +93,63 @@ Future<void> showForwardMessageSheet({
   );
   if (target == null || !context.mounted) return;
   try {
-    await forwardEventToRoom(event, target);
+    for (final event in events) {
+      await forwardEventToRoom(event, target);
+    }
+    if (!context.mounted) return;
+    final label = events.length == 1
+        ? context.l10n.forwardedToast(roomName(target))
+        : context.l10n.forwardedManyToast(events.length, roomName(target));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+  } catch (error) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.forwardedToast(roomName(target))),
-      ),
+      SnackBar(content: Text(context.l10n.forwardFailed('$error'))),
     );
+  }
+}
+
+/// Opens a searchable room picker to send an external [share] (text and/or
+/// files received from Android's system share sheet) into a joined room.
+Future<void> showShareTargetSheet({
+  required BuildContext context,
+  required Client client,
+  required IncomingShare share,
+  required void Function(Room room) onOpenRoom,
+}) async {
+  if (share.isEmpty) return;
+  final subtitle = share.attachments.isNotEmpty
+      ? context.l10n.shareItemsSummary(share.attachments.length)
+      : share.text;
+  final target = await showAdaptiveSheet<Room>(
+    context: context,
+    desktopMaxWidth: 420,
+    showDragHandle: true,
+    builder: (sheet) => _ForwardRoomPicker(
+      client: client,
+      title: sheet.l10n.shareToRoom,
+      subtitle: subtitle,
+    ),
+  );
+  if (target == null || !context.mounted) return;
+  try {
+    for (final file in share.attachments) {
+      await sendOriginalAttachment(
+        target,
+        bytes: file.bytes,
+        name: file.name,
+        mimeType: file.mimeType,
+      );
+    }
+    final text = share.text?.trim();
+    if (text != null && text.isNotEmpty) {
+      await target.sendTextEvent(text, parseCommands: false);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.sharedToast(roomName(target)))),
+    );
+    onOpenRoom(target);
   } catch (error) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -93,9 +159,15 @@ Future<void> showForwardMessageSheet({
 }
 
 class _ForwardRoomPicker extends StatefulWidget {
-  const _ForwardRoomPicker({required this.client});
+  const _ForwardRoomPicker({
+    required this.client,
+    this.title,
+    this.subtitle,
+  });
 
   final Client client;
+  final String? title;
+  final String? subtitle;
 
   @override
   State<_ForwardRoomPicker> createState() => _ForwardRoomPickerState();
@@ -148,9 +220,24 @@ class _ForwardRoomPickerState extends State<_ForwardRoomPicker> {
                 18,
                 10,
               ),
-              child: Text(
-                context.l10n.forwardToRoom,
-                style: textTheme.titleMedium,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title ?? context.l10n.forwardToRoom,
+                    style: textTheme.titleMedium,
+                  ),
+                  if (widget.subtitle != null &&
+                      widget.subtitle!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.subtitle!.replaceAll('\n', ' ').trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall,
+                    ),
+                  ],
+                ],
               ),
             ),
             Padding(

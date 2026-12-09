@@ -107,6 +107,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _missingKeysBannerDismissedLocal = false;
   bool _cryptoConnected = false;
   bool _pasting = false;
+  final Set<EventId> _selectedEvents = <EventId>{};
+
+  bool get _selectionMode => _selectedEvents.isNotEmpty;
 
   Client get _client => widget.room.client;
 
@@ -232,6 +235,116 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
+  void _toggleSelectEvent(Event event) {
+    if (_selectedEvents.isEmpty) {
+      _focus.unfocus();
+    }
+    setState(() {
+      if (!_selectedEvents.remove(event.eventId)) {
+        _selectedEvents.add(event.eventId);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    if (_selectedEvents.isEmpty) return;
+    setState(() => _selectedEvents.clear());
+  }
+
+  List<Event> _selectedChronologicalEvents() {
+    final timeline = _timeline;
+    if (timeline == null || _selectedEvents.isEmpty) return const <Event>[];
+    final events = timeline.events
+        .where((e) => _selectedEvents.contains(e.eventId) && !e.redacted)
+        .toList();
+    events.sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
+    return events;
+  }
+
+  bool _canDeleteEvent(Event event) {
+    final own = event.senderId == _client.userID;
+    return !event.redacted && (own || widget.room.canRedact);
+  }
+
+  Future<void> _copySelectedEvents() async {
+    final timeline = _timeline;
+    final selected = _selectedChronologicalEvents();
+    if (timeline == null || selected.isEmpty) return;
+    final lines = <String>[];
+    for (final event in selected) {
+      if (event.isUnableToDecrypt) continue;
+      final display = event.getDisplayEvent(timeline);
+      final raw = display.inReplyToEventId() != null
+          ? stripReplyFallback(display.body)
+          : display.body;
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty) lines.add(trimmed);
+    }
+    if (lines.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    if (!mounted) return;
+    final count = lines.length;
+    _clearSelection();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.copiedCountToast(count))),
+    );
+  }
+
+  Future<void> _forwardSelectedEvents() async {
+    final timeline = _timeline;
+    final selected = _selectedChronologicalEvents()
+        .where((e) => !e.isUnableToDecrypt)
+        .map((e) => timeline != null ? e.getDisplayEvent(timeline) : e)
+        .toList();
+    if (selected.isEmpty) return;
+    _clearSelection();
+    await showForwardMessagesSheet(
+      context: context,
+      client: _client,
+      events: selected,
+    );
+  }
+
+  Future<void> _deleteSelectedEvents() async {
+    final targets = _selectedChronologicalEvents()
+        .where(_canDeleteEvent)
+        .toList();
+    if (targets.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.l10n.deleteSelectedTitle(targets.length)),
+        content: Text(dialog.l10n.deleteSelectedBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(dialog.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: dialog.det.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(dialog.l10n.deleteMessage),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _clearSelection();
+    try {
+      for (final event in targets) {
+        await widget.room.redactEvent(event.eventId);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
   Future<void> _openRoomSearch() async {
     _focus.unfocus();
     final targetId = await Navigator.of(context).push<String>(
@@ -249,12 +362,14 @@ class _ChatPageState extends State<ChatPage> {
   /// - Ctrl/Cmd+V (when no text field is focused) pastes clipboard images/files
   bool _handlePageKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape && _selectionMode) {
+      _clearSelection();
+      return true;
+    }
     final keyboard = HardwareKeyboard.instance;
     final modifier = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (!modifier || keyboard.isAltPressed) return false;
-    // Only handle if this route is currently active (never steal from dialogs
-    // or pushed pages).
-    if (ModalRoute.of(context)?.isCurrent != true) return false;
 
     if (event.logicalKey == LogicalKeyboardKey.keyF &&
         !keyboard.isShiftPressed) {
@@ -1547,9 +1662,66 @@ class _ChatPageState extends State<ChatPage> {
           )
         : null;
 
-    return Scaffold(
-      backgroundColor: palette.ink,
-      appBar: AppBar(
+    final selectedEvents = _selectionMode
+        ? _selectedChronologicalEvents()
+        : const <Event>[];
+    final canBatchCopy = selectedEvents.any((e) => !e.isUnableToDecrypt);
+    final canBatchForward = selectedEvents.any((e) => !e.isUnableToDecrypt);
+    final canBatchDelete = selectedEvents.any(_canDeleteEvent);
+
+    return PopScope(
+      canPop: !_selectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectionMode) {
+          _clearSelection();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: palette.ink,
+        appBar: _selectionMode
+            ? AppBar(
+                toolbarHeight: 57,
+                backgroundColor: palette.surface,
+                surfaceTintColor: Colors.transparent,
+                leading: IconButton(
+                  onPressed: _clearSelection,
+                  tooltip: context.l10n.close,
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+                title: Text(
+                  context.l10n.selectedCount(_selectedEvents.length),
+                  style: textTheme.titleMedium,
+                ),
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(1),
+                  child: Divider(height: 1, color: palette.line),
+                ),
+                actions: [
+                  if (canBatchCopy)
+                    IconButton(
+                      onPressed: _copySelectedEvents,
+                      tooltip: context.l10n.copyMessage,
+                      icon: const Icon(Icons.copy, size: 20),
+                      color: palette.text,
+                    ),
+                  if (canBatchForward)
+                    IconButton(
+                      onPressed: _forwardSelectedEvents,
+                      tooltip: context.l10n.forwardMessage,
+                      icon: const Icon(Icons.shortcut_rounded, size: 20),
+                      color: palette.accent,
+                    ),
+                  if (canBatchDelete)
+                    IconButton(
+                      onPressed: _deleteSelectedEvents,
+                      tooltip: context.l10n.deleteMessage,
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      color: palette.danger,
+                    ),
+                  const SizedBox(width: 6),
+                ],
+              )
+            : AppBar(
         toolbarHeight: 57,
         backgroundColor: palette.ink,
         surfaceTintColor: Colors.transparent,
@@ -2201,6 +2373,7 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ],
       ),
+    ),
     );
   }
 
@@ -2340,6 +2513,8 @@ class _ChatPageState extends State<ChatPage> {
             showHeader: showHeader,
             showFooterTime: showFooterTime,
             highlighted: _highlightedEventId == event.eventId,
+            selectionMode: _selectionMode,
+            selected: _selectedEvents.contains(event.eventId),
             maxBubbleWidth: maxBubbleWidth,
             packs: _packs,
             onReply: _startReply,
@@ -2348,6 +2523,7 @@ class _ChatPageState extends State<ChatPage> {
             onCopy: _copyEvent,
             onOpenThread: _openThread,
             onTogglePin: _togglePin,
+            onToggleSelect: _toggleSelectEvent,
             onJumpToEvent: _jumpToEvent,
           ),
         );
@@ -2449,6 +2625,8 @@ class _EventRow extends StatefulWidget {
     required this.showHeader,
     this.showFooterTime = true,
     required this.highlighted,
+    this.selectionMode = false,
+    this.selected = false,
     required this.maxBubbleWidth,
     required this.packs,
     required this.onReply,
@@ -2457,6 +2635,7 @@ class _EventRow extends StatefulWidget {
     required this.onCopy,
     required this.onOpenThread,
     required this.onTogglePin,
+    required this.onToggleSelect,
     required this.onJumpToEvent,
   });
 
@@ -2468,6 +2647,8 @@ class _EventRow extends StatefulWidget {
   final bool showHeader;
   final bool showFooterTime;
   final bool highlighted;
+  final bool selectionMode;
+  final bool selected;
   final double maxBubbleWidth;
   final ImagePacks packs;
   final void Function(Event event) onReply;
@@ -2476,6 +2657,7 @@ class _EventRow extends StatefulWidget {
   final void Function(Event event) onCopy;
   final void Function(Event event) onOpenThread;
   final void Function(Event event) onTogglePin;
+  final void Function(Event event) onToggleSelect;
   final ValueChanged<String> onJumpToEvent;
 
   @override
@@ -2597,28 +2779,76 @@ class _EventRowState extends State<_EventRow> {
         : _buildBubbleRow(context, isPoll: isPoll, hoverActions: hoverActions);
 
     final palette = context.det;
-    return MouseRegion(
-      onEnter: compact ? null : (_) => setState(() => _hovered = true),
-      onExit: compact ? null : (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        decoration: BoxDecoration(
-          color: widget.highlighted
-              ? palette.accent.withValues(alpha: 0.14)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: widget.layout == ChatLayout.stream
-            ? Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  bodyWidget,
-                  if (hoverActions != null)
-                    Positioned(top: 2, right: 8, child: hoverActions),
-                ],
-              )
-            : bodyWidget,
+    final rowContent = AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      decoration: BoxDecoration(
+        color: widget.selected
+            ? palette.accent.withValues(alpha: 0.12)
+            : widget.highlighted
+            ? palette.accent.withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
       ),
+      child: widget.selectionMode
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.onToggleSelect(event),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        width: 21,
+                        height: 21,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: widget.selected
+                              ? palette.accent
+                              : Colors.transparent,
+                          border: Border.all(
+                            color: widget.selected
+                                ? palette.accent
+                                : palette.textDim.withValues(alpha: 0.6),
+                            width: 1.6,
+                          ),
+                        ),
+                        child: widget.selected
+                            ? Icon(
+                                Icons.check,
+                                size: 13.5,
+                                color: palette.accentInk,
+                              )
+                            : null,
+                      ),
+                    ),
+                    Expanded(child: IgnorePointer(child: bodyWidget)),
+                  ],
+                ),
+              ),
+            )
+          : widget.layout == ChatLayout.stream
+          ? Stack(
+              clipBehavior: Clip.none,
+              children: [
+                bodyWidget,
+                if (hoverActions != null)
+                  Positioned(top: 2, right: 8, child: hoverActions),
+              ],
+            )
+          : bodyWidget,
+    );
+    return MouseRegion(
+      onEnter: (compact || widget.selectionMode)
+          ? null
+          : (_) => setState(() => _hovered = true),
+      onExit: (compact || widget.selectionMode)
+          ? null
+          : (_) => setState(() => _hovered = false),
+      child: rowContent,
     );
   }
 
@@ -3561,6 +3791,7 @@ class _EventRowState extends State<_EventRow> {
               ),
             row('permalink', Icons.link, l10n.copyPermalink),
           ],
+          row('select', Icons.check_circle_outline, l10n.selectMessages),
           row('source', Icons.code, l10n.viewSource),
           if (canDelete) ...[
             const PopupMenuDivider(height: 8),
@@ -3613,6 +3844,8 @@ class _EventRowState extends State<_EventRow> {
           }
         case 'permalink':
           await _copyPermalink(context);
+        case 'select':
+          widget.onToggleSelect(event);
         case 'source':
           _showEventSource(context);
         case 'delete':
@@ -3800,6 +4033,17 @@ class _EventRowState extends State<_EventRow> {
                   },
                 ),
               ],
+              ListTile(
+                leading: Icon(
+                  Icons.check_circle_outline,
+                  color: sheet.det.accent,
+                ),
+                title: Text(sheet.l10n.selectMessages),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  widget.onToggleSelect(event);
+                },
+              ),
               ListTile(
                 leading: Icon(Icons.code, color: sheet.det.accent),
                 title: Text(sheet.l10n.viewSource),

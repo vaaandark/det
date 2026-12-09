@@ -13,6 +13,7 @@ import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
 import 'features/login/login_page.dart';
 import 'features/rooms/room_list_page.dart';
+import 'features/settings/app_lock_screen.dart';
 import 'ui/det_mark.dart';
 import 'ui/theme.dart';
 
@@ -222,7 +223,7 @@ class _DetRootState extends State<DetRoot> {
                   maxScaleFactor: 1.4,
                 ),
               ),
-              child: child ?? const SizedBox.shrink(),
+              child: AppLockGate(child: child ?? const SizedBox.shrink()),
             ),
           );
         },

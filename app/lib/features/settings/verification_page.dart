@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
@@ -6,6 +7,7 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
+import '../../ui/qr_code.dart';
 import '../../ui/theme.dart';
 import 'crypto_recovery.dart';
 
@@ -108,6 +110,16 @@ class _VerificationPageState extends State<VerificationPage> {
       return _request.sasNumbers;
     } catch (_) {
       return const [];
+    }
+  }
+
+  Uint8List? _safeQrBytes() {
+    try {
+      final raw = _request.qrCode?.qrDataRawBytes;
+      if (raw == null || raw.isEmpty) return null;
+      return Uint8List.fromList(raw);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -268,12 +280,19 @@ class _VerificationPageState extends State<VerificationPage> {
         ];
 
       case KeyVerificationState.askChoice:
+        final qrBytes = _safeQrBytes();
         return [
           Text(
-            context.l10n.chooseMethod,
+            qrBytes != null
+                ? context.l10n.scanToVerifyHint
+                : context.l10n.chooseMethod,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),
+          if (qrBytes != null) ...[
+            const SizedBox(height: 18),
+            Center(child: QrCodeView.bytes(bytes: qrBytes, size: 220)),
+          ],
           const SizedBox(height: 22),
           FilledButton(
             onPressed: _busy ? null : _chooseSas,
@@ -343,7 +362,7 @@ class _VerificationPageState extends State<VerificationPage> {
                       children: [
                         Text(
                           emoji.emoji,
-                          style: const TextStyle(fontSize: 34, height: 1.15),
+                          style: DetTheme.emojiTextStyle(34, height: 1.15),
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -441,7 +460,7 @@ class _VerificationPageState extends State<VerificationPage> {
       case KeyVerificationState.confirmQRScan:
         return [
           Text(
-            context.l10n.verifyIntro,
+            context.l10n.confirmQrScanHint,
             textAlign: TextAlign.center,
             style: textTheme.bodySmall,
           ),

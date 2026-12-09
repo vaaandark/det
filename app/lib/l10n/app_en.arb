@@ -964,5 +964,83 @@
   "roomLinkCopied": "Room link copied",
   "muteRoom": "Mute",
   "unmuteRoom": "Unmute",
-  "favoriteShort": "Favourite"
+  "favoriteShort": "Favourite",
+  "selectMessages": "Select",
+  "selectedCount": "{count} selected",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedTitle": "Delete {count} messages?",
+  "@deleteSelectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedBody": "Messages you have permission to recall will be removed from this room.",
+  "forwardedManyToast": "Forwarded {count} messages to {room}",
+  "@forwardedManyToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "copiedCountToast": "Copied {count} messages",
+  "@copiedCountToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "appLock": "App lock",
+  "appLockSubtitle": "Require PIN or biometrics to open det",
+  "appLockEnabled": "Enabled",
+  "appLockDisabled": "Off",
+  "appLockSetPin": "Set up PIN",
+  "appLockChangePin": "Change PIN",
+  "appLockDisable": "Turn off app lock",
+  "appLockBiometrics": "Unlock with biometrics",
+  "appLockTimeout": "Auto-lock after",
+  "appLockImmediate": "Immediately",
+  "appLock1Min": "1 minute",
+  "appLock5Min": "5 minutes",
+  "appLockEnterPin": "Enter PIN to unlock det",
+  "appLockCreatePin": "Choose a 4–6 digit PIN",
+  "appLockConfirmPin": "Re-enter PIN to confirm",
+  "appLockPinMismatch": "PINs do not match",
+  "appLockWrongPin": "Incorrect PIN",
+  "appLockUseBiometrics": "Use biometrics",
+  "appLockBiometricPrompt": "Unlock det",
+  "shareToRoom": "Share to room",
+  "shareItemsSummary": "{count} attachments ready to send",
+  "@shareItemsSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sharedToast": "Shared to {room}",
+  "@sharedToast": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "qrCode": "QR code",
+  "scanToVerifyHint": "Scan this QR code from your other device, or compare emoji below.",
+  "confirmQrScanHint": "The other device scanned your QR code. Confirm if it shows verified on the other screen.",
+  "profileQrSubtitle": "Scan to start a direct chat or find this account",
+  "roomQrSubtitle": "Scan to open or join this room"
 }

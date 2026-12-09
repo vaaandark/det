@@ -6,6 +6,7 @@ import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/format.dart';
+import '../../ui/qr_code.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../chat/member_profile_sheet.dart';
@@ -59,19 +60,32 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     await _setPushRule(next);
   }
 
-  Future<void> _copyRoomLink() async {
+  String _roomMatrixToUrl() {
     final target = room.canonicalAlias.isValid
         ? room.canonicalAlias.toString()
         : room.id;
     final via = _client.userID?.domain ?? _client.homeserver?.host;
     final encoded = Uri.encodeComponent(target);
-    final url = via != null && via.isNotEmpty && !room.canonicalAlias.isValid
+    return via != null && via.isNotEmpty && !room.canonicalAlias.isValid
         ? 'https://matrix.to/#/$encoded?via=${Uri.encodeQueryComponent(via)}'
         : 'https://matrix.to/#/$encoded';
-    await Clipboard.setData(ClipboardData(text: url));
+  }
+
+  Future<void> _copyRoomLink() async {
+    await Clipboard.setData(ClipboardData(text: _roomMatrixToUrl()));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(context.l10n.roomLinkCopied)),
+    );
+  }
+
+  void _showRoomQr() {
+    showQrCodeSheet(
+      context: context,
+      title: roomName(room),
+      subtitle: context.l10n.roomQrSubtitle,
+      link: _roomMatrixToUrl(),
+      copiedMessage: context.l10n.roomLinkCopied,
     );
   }
 
@@ -921,6 +935,15 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                             label: context.l10n.shareRoomLink,
                             active: false,
                             onTap: _copyRoomLink,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _QuickActionTile(
+                            icon: Icons.qr_code_2,
+                            label: context.l10n.qrCode,
+                            active: false,
+                            onTap: _showRoomQr,
                           ),
                         ),
                       ],

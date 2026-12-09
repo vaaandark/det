@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
+import '../../ui/qr_code.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../chat/photo_picker.dart';
@@ -362,6 +363,20 @@ class _ProfilePageState extends State<ProfilePage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.l10n.profile),
+        actions: [
+          if (userId.isNotEmpty)
+            IconButton(
+              onPressed: () => showQrCodeSheet(
+                context: context,
+                title: _name,
+                subtitle: context.l10n.profileQrSubtitle,
+                link: 'https://matrix.to/#/${Uri.encodeComponent(userId)}',
+              ),
+              tooltip: context.l10n.qrCode,
+              icon: const Icon(Icons.qr_code_2, size: 22),
+            ),
+          const SizedBox(width: 4),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, color: palette.line),
