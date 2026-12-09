@@ -1567,10 +1567,7 @@ void main() {
       drafts.get('!r1:example.org', userId: '@me:example.org'),
       'half written',
     );
-    expect(
-      drafts.get('!r1:example.org', userId: '@other:example.org'),
-      isNull,
-    );
+    expect(drafts.get('!r1:example.org', userId: '@other:example.org'), isNull);
     await drafts.flush();
 
     drafts.resetForTest();
@@ -1683,63 +1680,62 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ReadReceiptsRow renders compact stack and opens Read by sheet',
-    (tester) async {
-      final client = (await tester.runAsync(
-        () => _makeClient('read_receipts_sheet'),
-      ))!;
-      final room = Room(id: RoomId('!receipts:example.org'), client: client);
-      final receipts = [
-        Receipt(
-          User(UserId('@alice:example.org'), room: room, displayName: 'Alice'),
-          DateTime(2026, 12, 10, 3, 45),
-        ),
-        Receipt(
-          User(UserId('@bob:example.org'), room: room, displayName: 'Bob'),
-          DateTime(2026, 12, 10, 3, 46),
-        ),
-        Receipt(
-          User(UserId('@carol:example.org'), room: room, displayName: 'Carol'),
-          DateTime(2026, 12, 10, 3, 47),
-        ),
-        Receipt(
-          User(UserId('@dave:example.org'), room: room, displayName: 'Dave'),
-          DateTime(2026, 12, 10, 3, 48),
-        ),
-      ];
+  testWidgets('ReadReceiptsRow renders compact stack and opens Read by sheet', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(
+      () => _makeClient('read_receipts_sheet'),
+    ))!;
+    final room = Room(id: RoomId('!receipts:example.org'), client: client);
+    final receipts = [
+      Receipt(
+        User(UserId('@alice:example.org'), room: room, displayName: 'Alice'),
+        DateTime(2026, 12, 10, 3, 45),
+      ),
+      Receipt(
+        User(UserId('@bob:example.org'), room: room, displayName: 'Bob'),
+        DateTime(2026, 12, 10, 3, 46),
+      ),
+      Receipt(
+        User(UserId('@carol:example.org'), room: room, displayName: 'Carol'),
+        DateTime(2026, 12, 10, 3, 47),
+      ),
+      Receipt(
+        User(UserId('@dave:example.org'), room: room, displayName: 'Dave'),
+        DateTime(2026, 12, 10, 3, 48),
+      ),
+    ];
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
-          localizationsDelegates: detLocalizationsDelegates,
-          supportedLocales: const [Locale('en')],
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ReadReceiptsRow(
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ReadReceiptsRow(
+              room: room,
+              receipts: receipts,
+              onTap: () => showReadReceiptsSheet(
+                context: context,
                 room: room,
                 receipts: receipts,
-                onTap: () => showReadReceiptsSheet(
-                  context: context,
-                  room: room,
-                  receipts: receipts,
-                ),
               ),
             ),
           ),
         ),
-      );
-      await tester.pump();
+      ),
+    );
+    await tester.pump();
 
-      expect(find.text('+1'), findsOneWidget);
-      await tester.tap(find.byType(ReadReceiptsRow));
-      await tester.pumpAndSettle();
+    expect(find.text('+1'), findsOneWidget);
+    await tester.tap(find.byType(ReadReceiptsRow));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Read by 4'), findsOneWidget);
-      expect(find.text('Alice'), findsOneWidget);
-      expect(find.text('Dave'), findsOneWidget);
-    },
-  );
+    expect(find.text('Read by 4'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('Dave'), findsOneWidget);
+  });
 
   test(
     'AppLockService hashes PIN with salt, enforces timeout, and unlocks',
@@ -1835,7 +1831,16 @@ void main() {
               ),
               QrCodeView.bytes(
                 bytes: Uint8List.fromList([
-                  0x4D, 0x41, 0x54, 0x52, 0x49, 0x58, 0x02, 0x00, 0x01, 0x02,
+                  0x4D,
+                  0x41,
+                  0x54,
+                  0x52,
+                  0x49,
+                  0x58,
+                  0x02,
+                  0x00,
+                  0x01,
+                  0x02,
                 ]),
                 size: 160,
               ),

@@ -1722,658 +1722,691 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               )
             : AppBar(
-        toolbarHeight: 57,
-        backgroundColor: palette.ink,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: !widget.embedded,
-        leadingWidth: !widget.embedded && narrowMobile ? 44 : null,
-        titleSpacing: widget.embedded ? 16 : (narrowMobile ? 0 : 4),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: palette.line),
-        ),
-        actions: [
-          IconButton(
-            onPressed: _openRoomSearch,
-            tooltip: context.l10n.search,
-            style: actionStyle,
-            icon: const Icon(Icons.search, size: 20),
-            color: palette.textDim,
-          ),
-          PopupMenuButton<bool>(
-            tooltip: context.l10n.callMenu,
-            style: actionStyle,
-            padding: narrowMobile ? EdgeInsets.zero : const EdgeInsets.all(8),
-            icon: Icon(
-              Icons.call_outlined,
-              size: 20,
-              color:
-                  (DetVoip.instance.activeCall?.room.id == room.id ||
-                      findActiveJitsiCall(room) != null)
-                  ? palette.accent
-                  : palette.textDim,
-            ),
-            onSelected: (audioOnly) => _startOrJoinCall(audioOnly: audioOnly),
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.call_outlined, size: 17, color: palette.accent),
-                    const SizedBox(width: 10),
-                    Text(context.l10n.startVoiceCall),
-                  ],
+                toolbarHeight: 57,
+                backgroundColor: palette.ink,
+                surfaceTintColor: Colors.transparent,
+                automaticallyImplyLeading: !widget.embedded,
+                leadingWidth: !widget.embedded && narrowMobile ? 44 : null,
+                titleSpacing: widget.embedded ? 16 : (narrowMobile ? 0 : 4),
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(1),
+                  child: Divider(height: 1, color: palette.line),
                 ),
-              ),
-              PopupMenuItem(
-                value: false,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.videocam_outlined,
-                      size: 17,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(context.l10n.startVideoCall),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (!narrowMobile)
-            IconButton(
-              onPressed: () {
-                _focus.unfocus();
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => RoomMediaPage(room: room),
+                actions: [
+                  IconButton(
+                    onPressed: _openRoomSearch,
+                    tooltip: context.l10n.search,
+                    style: actionStyle,
+                    icon: const Icon(Icons.search, size: 20),
+                    color: palette.textDim,
                   ),
-                );
-              },
-              tooltip: context.l10n.mediaGallery,
-              icon: const Icon(Icons.perm_media_outlined, size: 19),
-              color: palette.textDim,
-            ),
-          IconButton(
-            onPressed: () {
-              if (canInlineMembers) {
-                setState(() => _showMembersDrawer = !_showMembersDrawer);
-              } else {
-                _focus.unfocus();
-                showAdaptiveSheet<void>(
-                  context: context,
-                  backgroundColor: palette.sidebar,
-                  desktopMaxWidth: 380,
-                  showDragHandle: true,
-                  builder: (sheet) => SizedBox(
-                    height: MediaQuery.sizeOf(sheet).height * 0.72,
-                    child: MembersDrawer(
-                      room: room,
-                      onClose: () => Navigator.pop(sheet),
+                  PopupMenuButton<bool>(
+                    tooltip: context.l10n.callMenu,
+                    style: actionStyle,
+                    padding: narrowMobile
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.all(8),
+                    icon: Icon(
+                      Icons.call_outlined,
+                      size: 20,
+                      color:
+                          (DetVoip.instance.activeCall?.room.id == room.id ||
+                              findActiveJitsiCall(room) != null)
+                          ? palette.accent
+                          : palette.textDim,
                     ),
-                  ),
-                );
-              }
-            },
-            tooltip: context.l10n.membersDrawer,
-            style: actionStyle,
-            icon: Icon(
-              canInlineMembers && _showMembersDrawer
-                  ? Icons.people
-                  : Icons.people_outline,
-              size: 20,
-            ),
-            color: canInlineMembers && _showMembersDrawer
-                ? palette.accent
-                : palette.textDim,
-          ),
-          IconButton(
-            onPressed: () {
-              _focus.unfocus();
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => RoomInfoPage(room: room),
-                ),
-              );
-            },
-            tooltip: context.l10n.roomInfo,
-            style: actionStyle,
-            icon: const Icon(Icons.info_outline, size: 20),
-            color: palette.textDim,
-          ),
-          SizedBox(width: narrowMobile ? 4 : 6),
-        ],
-        title: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            _focus.unfocus();
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
-            );
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-            child: Row(
-              children: [
-                RoomAvatar(room: room, size: 34, radius: 10),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          if (room.encrypted) ...[
+                    onSelected: (audioOnly) =>
+                        _startOrJoinCall(audioOnly: audioOnly),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             Icon(
-                              Icons.lock_outline,
-                              size: 13,
+                              Icons.call_outlined,
+                              size: 17,
                               color: palette.accent,
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 10),
+                            Text(context.l10n.startVoiceCall),
                           ],
-                          Expanded(
-                            child: Text(
-                              roomName(room),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall,
+                      PopupMenuItem(
+                        value: false,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.videocam_outlined,
+                              size: 17,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(context.l10n.startVideoCall),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      body: Row(
-        children: [
-          Expanded(
-            child: Column(
-              children: [
-                const ActiveNativeCallBar(),
-                if (room
-                        .getState(EventTypes.RoomTombstone)
-                        ?.content['replacement_room']
-                    case final String replacement)
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-                    decoration: BoxDecoration(
-                      color: palette.surface,
-                      border: Border(bottom: BorderSide(color: palette.line)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.upgrade, size: 16, color: palette.accent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            context.l10n.roomUpgraded,
-                            style: textTheme.bodySmall,
+                  if (!narrowMobile)
+                    IconButton(
+                      onPressed: () {
+                        _focus.unfocus();
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => RoomMediaPage(room: room),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () =>
-                              DetNotifications.onOpenRoom?.call(replacement),
-                          child: Text(context.l10n.roomUpgradeOpen),
-                        ),
-                      ],
+                        );
+                      },
+                      tooltip: context.l10n.mediaGallery,
+                      icon: const Icon(Icons.perm_media_outlined, size: 19),
+                      color: palette.textDim,
                     ),
+                  IconButton(
+                    onPressed: () {
+                      if (canInlineMembers) {
+                        setState(
+                          () => _showMembersDrawer = !_showMembersDrawer,
+                        );
+                      } else {
+                        _focus.unfocus();
+                        showAdaptiveSheet<void>(
+                          context: context,
+                          backgroundColor: palette.sidebar,
+                          desktopMaxWidth: 380,
+                          showDragHandle: true,
+                          builder: (sheet) => SizedBox(
+                            height: MediaQuery.sizeOf(sheet).height * 0.72,
+                            child: MembersDrawer(
+                              room: room,
+                              onClose: () => Navigator.pop(sheet),
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    tooltip: context.l10n.membersDrawer,
+                    style: actionStyle,
+                    icon: Icon(
+                      canInlineMembers && _showMembersDrawer
+                          ? Icons.people
+                          : Icons.people_outline,
+                      size: 20,
+                    ),
+                    color: canInlineMembers && _showMembersDrawer
+                        ? palette.accent
+                        : palette.textDim,
                   ),
-                if (findActiveJitsiCall(room) case final activeCall?)
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-                    decoration: BoxDecoration(
-                      color: palette.accent.withValues(alpha: 0.10),
-                      border: Border(
-                        bottom: BorderSide(
-                          color: palette.accent.withValues(alpha: 0.3),
+                  IconButton(
+                    onPressed: () {
+                      _focus.unfocus();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RoomInfoPage(room: room),
                         ),
+                      );
+                    },
+                    tooltip: context.l10n.roomInfo,
+                    style: actionStyle,
+                    icon: const Icon(Icons.info_outline, size: 20),
+                    color: palette.textDim,
+                  ),
+                  SizedBox(width: narrowMobile ? 4 : 6),
+                ],
+                title: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    _focus.unfocus();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RoomInfoPage(room: room),
                       ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 4,
+                      horizontal: 2,
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          activeCall.audioOnly ? Icons.call : Icons.videocam,
-                          size: 16,
-                          color: palette.accent,
-                        ),
-                        const SizedBox(width: 8),
+                        RoomAvatar(room: room, size: 34, radius: 10),
+                        const SizedBox(width: 11),
                         Expanded(
-                          child: Text(
-                            context.l10n.activeCallBanner,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: palette.text,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  if (room.encrypted) ...[
+                                    Icon(
+                                      Icons.lock_outline,
+                                      size: 13,
+                                      color: palette.accent,
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      roomName(room),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.titleMedium,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall,
+                              ),
+                            ],
                           ),
                         ),
-                        FilledButton(
-                          onPressed: () => _joinActiveCall(activeCall),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          child: Text(context.l10n.joinCall),
-                        ),
-                        if (room.canChangeStateEvent(kMatrixWidgetEventType))
-                          IconButton(
-                            tooltip: context.l10n.endCall,
-                            onPressed: () => _endActiveCall(activeCall),
-                            icon: Icon(
-                              Icons.call_end,
-                              size: 18,
-                              color: palette.danger,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
                       ],
                     ),
                   ),
-                if (activePinnedIds.isNotEmpty)
-                  InkWell(
-                    onTap: _showPinnedMessagesSheet,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                ),
+              ),
+        body: Row(
+          children: [
+            Expanded(
+              child: Column(
+                children: [
+                  const ActiveNativeCallBar(),
+                  if (room
+                          .getState(EventTypes.RoomTombstone)
+                          ?.content['replacement_room']
+                      case final String replacement)
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
                       decoration: BoxDecoration(
                         color: palette.surface,
                         border: Border(bottom: BorderSide(color: palette.line)),
                       ),
                       child: Row(
                         children: [
+                          Icon(Icons.upgrade, size: 16, color: palette.accent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              context.l10n.roomUpgraded,
+                              style: textTheme.bodySmall,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                DetNotifications.onOpenRoom?.call(replacement),
+                            child: Text(context.l10n.roomUpgradeOpen),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (findActiveJitsiCall(room) case final activeCall?)
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                      decoration: BoxDecoration(
+                        color: palette.accent.withValues(alpha: 0.10),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: palette.accent.withValues(alpha: 0.3),
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
                           Icon(
-                            Icons.push_pin_outlined,
-                            size: 15,
+                            activeCall.audioOnly ? Icons.call : Icons.videocam,
+                            size: 16,
                             color: palette.accent,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              context.l10n.pinnedCount(activePinnedIds.length),
+                              context.l10n.activeCallBanner,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.labelSmall?.copyWith(
                                 color: palette.text,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                          Icon(
-                            Icons.chevron_right,
-                            size: 17,
-                            color: palette.textDim,
+                          FilledButton(
+                            onPressed: () => _joinActiveCall(activeCall),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                            child: Text(context.l10n.joinCall),
                           ),
+                          if (room.canChangeStateEvent(kMatrixWidgetEventType))
+                            IconButton(
+                              tooltip: context.l10n.endCall,
+                              onPressed: () => _endActiveCall(activeCall),
+                              icon: Icon(
+                                Icons.call_end,
+                                size: 18,
+                                color: palette.danger,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
                         ],
                       ),
                     ),
-                  ),
-                if (needsKeys)
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      narrowMobile ? 14 : 16,
-                      narrowMobile ? 8 : 10,
-                      narrowMobile ? 8 : 10,
-                      8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.danger.withValues(alpha: 0.08),
-                      border: Border(
-                        bottom: BorderSide(
-                          color: palette.danger.withValues(alpha: 0.25),
+                  if (activePinnedIds.isNotEmpty)
+                    InkWell(
+                      onTap: _showPinnedMessagesSheet,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          border: Border(
+                            bottom: BorderSide(color: palette.line),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.push_pin_outlined,
+                              size: 15,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.l10n.pinnedCount(
+                                  activePinnedIds.length,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: palette.text,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right,
+                              size: 17,
+                              color: palette.textDim,
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    child: MediaQuery.sizeOf(context).width >= 720
-                        ? Row(
-                            children: [
-                              Icon(
-                                Icons.lock_outline,
-                                size: 17,
-                                color: palette.danger,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      context.l10n.encryptedNoKeysTitle,
-                                      style: textTheme.labelLarge,
-                                    ),
-                                    Text(
-                                      context.l10n.encryptedNoKeysBody,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelSmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              OutlinedButton(
-                                onPressed: () async {
-                                  await Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          SecurityPage(client: _client),
-                                    ),
-                                  );
-                                  await _refreshCryptoState();
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 34),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                ),
-                                child: Text(context.l10n.openSecurity),
-                              ),
-                              const SizedBox(width: 4),
-                              Tooltip(
-                                message: context.l10n.close,
-                                child: InkWell(
-                                  key: const ValueKey(
-                                    'dismiss_missing_keys_banner',
-                                  ),
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: _dismissMissingKeysBanner,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(5),
-                                    child: Icon(
-                                      Icons.close,
-                                      size: 16,
-                                      color: palette.textDim,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        : Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Icon(
+                  if (needsKeys)
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        narrowMobile ? 14 : 16,
+                        narrowMobile ? 8 : 10,
+                        narrowMobile ? 8 : 10,
+                        8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.danger.withValues(alpha: 0.08),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: palette.danger.withValues(alpha: 0.25),
+                          ),
+                        ),
+                      ),
+                      child: MediaQuery.sizeOf(context).width >= 720
+                          ? Row(
+                              children: [
+                                Icon(
                                   Icons.lock_outline,
-                                  size: 18,
+                                  size: 17,
                                   color: palette.danger,
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            context.l10n.encryptedNoKeysTitle,
-                                            style: textTheme.labelLarge,
-                                          ),
-                                        ),
-                                        Tooltip(
-                                          message: context.l10n.close,
-                                          child: InkWell(
-                                            key: const ValueKey(
-                                              'dismiss_missing_keys_banner',
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              14,
-                                            ),
-                                            onTap: _dismissMissingKeysBanner,
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(4),
-                                              child: Icon(
-                                                Icons.close,
-                                                size: 16,
-                                                color: palette.textDim,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      context.l10n.encryptedNoKeysBody,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelSmall,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    OutlinedButton(
-                                      onPressed: () async {
-                                        await Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                SecurityPage(client: _client),
-                                          ),
-                                        );
-                                        await _refreshCryptoState();
-                                      },
-                                      style: OutlinedButton.styleFrom(
-                                        minimumSize: const Size(0, 30),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                        ),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        context.l10n.encryptedNoKeysTitle,
+                                        style: textTheme.labelLarge,
                                       ),
-                                      child: Text(context.l10n.openSecurity),
+                                      Text(
+                                        context.l10n.encryptedNoKeysBody,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    await Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            SecurityPage(client: _client),
+                                      ),
+                                    );
+                                    await _refreshCryptoState();
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 34),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
                                     ),
-                                  ],
+                                  ),
+                                  child: Text(context.l10n.openSecurity),
                                 ),
-                              ),
-                            ],
-                          ),
-                  ),
-                Expanded(
-                  child: Builder(
-                    builder: (context) {
-                      final trigger = _autocompleteDismissed
-                          ? null
-                          : _autocompleteTrigger;
-                      final suggestions = trigger == null
-                          ? const <AutocompleteItem>[]
-                          : buildAutocompleteItems(
-                              trigger: trigger,
-                              room: room,
-                              packs: _packs,
-                              catalog: _emojiCatalog,
-                              palette: palette,
-                            );
-                      final clampedIndex = suggestions.isEmpty
-                          ? 0
-                          : _autocompleteIndex.clamp(0, suggestions.length - 1);
-                      return Column(
-                        children: [
-                          Expanded(
-                            child: Stack(
+                                const SizedBox(width: 4),
+                                Tooltip(
+                                  message: context.l10n.close,
+                                  child: InkWell(
+                                    key: const ValueKey(
+                                      'dismiss_missing_keys_banner',
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: _dismissMissingKeysBanner,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(5),
+                                      child: Icon(
+                                        Icons.close,
+                                        size: 16,
+                                        color: palette.textDim,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _buildTimeline(
-                                  layout,
-                                  hideMembership: hideMembership,
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Icon(
+                                    Icons.lock_outline,
+                                    size: 18,
+                                    color: palette.danger,
+                                  ),
                                 ),
-                                if (_showScrollDown)
-                                  Positioned(
-                                    right: 16,
-                                    bottom: 12,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      alignment: Alignment.topCenter,
-                                      children: [
-                                        Tooltip(
-                                          message: context.l10n.scrollToBottom,
-                                          child: Material(
-                                            color: palette.surface,
-                                            elevation: 4,
-                                            shape: CircleBorder(
-                                              side: BorderSide(
-                                                color: palette.line,
-                                              ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              context.l10n.encryptedNoKeysTitle,
+                                              style: textTheme.labelLarge,
                                             ),
+                                          ),
+                                          Tooltip(
+                                            message: context.l10n.close,
                                             child: InkWell(
-                                              onTap: _scrollToBottom,
-                                              customBorder:
-                                                  const CircleBorder(),
-                                              child: SizedBox(
-                                                width: 38,
-                                                height: 38,
+                                              key: const ValueKey(
+                                                'dismiss_missing_keys_banner',
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              onTap: _dismissMissingKeysBanner,
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  4,
+                                                ),
                                                 child: Icon(
-                                                  Icons.arrow_downward,
-                                                  size: 18,
-                                                  color: palette.text,
+                                                  Icons.close,
+                                                  size: 16,
+                                                  color: palette.textDim,
                                                 ),
                                               ),
                                             ),
                                           ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        context.l10n.encryptedNoKeysBody,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      OutlinedButton(
+                                        onPressed: () async {
+                                          await Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  SecurityPage(client: _client),
+                                            ),
+                                          );
+                                          await _refreshCryptoState();
+                                        },
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 30),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        if (room.notificationCount > 0)
-                                          Positioned(
-                                            top: -10,
-                                            child: IgnorePointer(
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1.5,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: room.highlightCount > 0
-                                                      ? palette.danger
-                                                      : palette.accent,
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
+                                        child: Text(context.l10n.openSecurity),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final trigger = _autocompleteDismissed
+                            ? null
+                            : _autocompleteTrigger;
+                        final suggestions = trigger == null
+                            ? const <AutocompleteItem>[]
+                            : buildAutocompleteItems(
+                                trigger: trigger,
+                                room: room,
+                                packs: _packs,
+                                catalog: _emojiCatalog,
+                                palette: palette,
+                              );
+                        final clampedIndex = suggestions.isEmpty
+                            ? 0
+                            : _autocompleteIndex.clamp(
+                                0,
+                                suggestions.length - 1,
+                              );
+                        return Column(
+                          children: [
+                            Expanded(
+                              child: Stack(
+                                children: [
+                                  _buildTimeline(
+                                    layout,
+                                    hideMembership: hideMembership,
+                                  ),
+                                  if (_showScrollDown)
+                                    Positioned(
+                                      right: 16,
+                                      bottom: 12,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        alignment: Alignment.topCenter,
+                                        children: [
+                                          Tooltip(
+                                            message:
+                                                context.l10n.scrollToBottom,
+                                            child: Material(
+                                              color: palette.surface,
+                                              elevation: 4,
+                                              shape: CircleBorder(
+                                                side: BorderSide(
+                                                  color: palette.line,
                                                 ),
-                                                child: Text(
-                                                  room.notificationCount > 99
-                                                      ? '99+'
-                                                      : '${room.notificationCount}',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
-                                                    color:
-                                                        room.highlightCount > 0
-                                                        ? Colors.white
-                                                        : palette.accentInk,
+                                              ),
+                                              child: InkWell(
+                                                onTap: _scrollToBottom,
+                                                customBorder:
+                                                    const CircleBorder(),
+                                                child: SizedBox(
+                                                  width: 38,
+                                                  height: 38,
+                                                  child: Icon(
+                                                    Icons.arrow_downward,
+                                                    size: 18,
+                                                    color: palette.text,
                                                   ),
                                                 ),
                                               ),
                                             ),
                                           ),
-                                      ],
+                                          if (room.notificationCount > 0)
+                                            Positioned(
+                                              top: -10,
+                                              child: IgnorePointer(
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        room.highlightCount > 0
+                                                        ? palette.danger
+                                                        : palette.accent,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    room.notificationCount > 99
+                                                        ? '99+'
+                                                        : '${room.notificationCount}',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color:
+                                                          room.highlightCount >
+                                                              0
+                                                          ? Colors.white
+                                                          : palette.accentInk,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                if (suggestions.isNotEmpty)
-                                  Positioned(
-                                    left: 12,
-                                    right: 12,
-                                    bottom: 8,
-                                    child: ComposerAutocompleteBar(
-                                      items: suggestions,
-                                      selectedIndex: clampedIndex,
-                                      onSelect: _applyAutocompleteItem,
-                                      onHover: (index) {
-                                        setState(
-                                          () => _autocompleteIndex = index,
-                                        );
-                                      },
+                                  if (suggestions.isNotEmpty)
+                                    Positioned(
+                                      left: 12,
+                                      right: 12,
+                                      bottom: 8,
+                                      child: ComposerAutocompleteBar(
+                                        items: suggestions,
+                                        selectedIndex: clampedIndex,
+                                        onSelect: _applyAutocompleteItem,
+                                        onHover: (index) {
+                                          setState(
+                                            () => _autocompleteIndex = index,
+                                          );
+                                        },
+                                      ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          _Composer(
-                            controller: _input,
-                            focusNode: _focus,
-                            enabled: !_sending,
-                            editing: _editing != null,
-                            onSend: _send,
-                            onEmoji: _openEmojiPicker,
-                            onAttach: _pickAttachment,
-                            onPhotos: _pickImages,
-                            onMore: _showComposeMenu,
-                            onPaste: () =>
-                                _pasteFromClipboard(fallbackToText: true),
-                            recordingVoice: _recordingVoice,
-                            voiceElapsedSec: _voiceElapsedSec,
-                            onStartVoice: _startVoiceRecording,
-                            onCancelVoice: _cancelVoiceRecording,
-                            onSendVoice: _sendVoiceRecording,
-                            emojiBoard: _emojiBoard,
-                            banner: _composerBanner(context),
-                            pendingAttachments: _pendingAttachments,
-                            onRemoveAttachment: (index) {
-                              setState(
-                                () => _pendingAttachments.removeAt(index),
-                              );
-                            },
-                            onClearAttachments: () {
-                              setState(() => _pendingAttachments.clear());
-                            },
-                            autocompleteItems: suggestions,
-                            autocompleteIndex: clampedIndex,
-                            onAutocompleteMove: (delta) {
-                              if (suggestions.isEmpty) return;
-                              setState(() {
-                                _autocompleteIndex =
-                                    (clampedIndex + delta) % suggestions.length;
-                                if (_autocompleteIndex < 0) {
-                                  _autocompleteIndex += suggestions.length;
-                                }
-                              });
-                            },
-                            onAutocompleteSelect: _applyAutocompleteItem,
-                            onAutocompleteDismiss: () {
-                              setState(() => _autocompleteDismissed = true);
-                            },
-                            onCancelBanner:
-                                (_replyTo != null || _editing != null)
-                                ? _cancelReply
-                                : null,
-                            onEditLast: _editLatestOwnMessage,
-                            typing: _typingText(context),
-                            onChanged: _onInputChanged,
-                          ),
-                        ],
-                      );
-                    },
+                            _Composer(
+                              controller: _input,
+                              focusNode: _focus,
+                              enabled: !_sending,
+                              editing: _editing != null,
+                              onSend: _send,
+                              onEmoji: _openEmojiPicker,
+                              onAttach: _pickAttachment,
+                              onPhotos: _pickImages,
+                              onMore: _showComposeMenu,
+                              onPaste: () =>
+                                  _pasteFromClipboard(fallbackToText: true),
+                              recordingVoice: _recordingVoice,
+                              voiceElapsedSec: _voiceElapsedSec,
+                              onStartVoice: _startVoiceRecording,
+                              onCancelVoice: _cancelVoiceRecording,
+                              onSendVoice: _sendVoiceRecording,
+                              emojiBoard: _emojiBoard,
+                              banner: _composerBanner(context),
+                              pendingAttachments: _pendingAttachments,
+                              onRemoveAttachment: (index) {
+                                setState(
+                                  () => _pendingAttachments.removeAt(index),
+                                );
+                              },
+                              onClearAttachments: () {
+                                setState(() => _pendingAttachments.clear());
+                              },
+                              autocompleteItems: suggestions,
+                              autocompleteIndex: clampedIndex,
+                              onAutocompleteMove: (delta) {
+                                if (suggestions.isEmpty) return;
+                                setState(() {
+                                  _autocompleteIndex =
+                                      (clampedIndex + delta) %
+                                      suggestions.length;
+                                  if (_autocompleteIndex < 0) {
+                                    _autocompleteIndex += suggestions.length;
+                                  }
+                                });
+                              },
+                              onAutocompleteSelect: _applyAutocompleteItem,
+                              onAutocompleteDismiss: () {
+                                setState(() => _autocompleteDismissed = true);
+                              },
+                              onCancelBanner:
+                                  (_replyTo != null || _editing != null)
+                                  ? _cancelReply
+                                  : null,
+                              onEditLast: _editLatestOwnMessage,
+                              typing: _typingText(context),
+                              onChanged: _onInputChanged,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          if (canInlineMembers && _showMembersDrawer) ...[
-            VerticalDivider(width: 1, color: palette.line),
-            SizedBox(
-              width: 248,
-              child: MembersDrawer(
-                room: room,
-                onClose: () => setState(() => _showMembersDrawer = false),
+                ],
               ),
             ),
+            if (canInlineMembers && _showMembersDrawer) ...[
+              VerticalDivider(width: 1, color: palette.line),
+              SizedBox(
+                width: 248,
+                child: MembersDrawer(
+                  room: room,
+                  onClose: () => setState(() => _showMembersDrawer = false),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
     );
   }
 
@@ -3782,7 +3815,11 @@ class _EventRowState extends State<_EventRow> {
                 pinned ? l10n.unpinMessage : l10n.pinMessage,
               ),
             if (_reactions().any((s) => s.senders.isNotEmpty))
-              row('reactions', Icons.emoji_emotions_outlined, l10n.reactionDetails),
+              row(
+                'reactions',
+                Icons.emoji_emotions_outlined,
+                l10n.reactionDetails,
+              ),
             if (visibleReadReceipts(event).isNotEmpty)
               row(
                 'receipts',
@@ -3953,7 +3990,10 @@ class _EventRowState extends State<_EventRow> {
                     },
                   ),
                 ListTile(
-                  leading: Icon(Icons.shortcut_rounded, color: sheet.det.accent),
+                  leading: Icon(
+                    Icons.shortcut_rounded,
+                    color: sheet.det.accent,
+                  ),
                   title: Text(sheet.l10n.forwardMessage),
                   onTap: () {
                     Navigator.pop(sheet);
@@ -4181,10 +4221,7 @@ class _QuickReactionMenuEntryState extends State<_QuickReactionMenuEntry> {
               onTap: () => Navigator.pop(context, 'react:$emoji'),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                child: Text(
-                  emoji,
-                  style: DetTheme.emojiTextStyle(18),
-                ),
+                child: Text(emoji, style: DetTheme.emojiTextStyle(18)),
               ),
             ),
           Tooltip(

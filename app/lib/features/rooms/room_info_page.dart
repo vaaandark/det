@@ -74,9 +74,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   Future<void> _copyRoomLink() async {
     await Clipboard.setData(ClipboardData(text: _roomMatrixToUrl()));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.roomLinkCopied)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.roomLinkCopied)));
   }
 
   void _showRoomQr() {

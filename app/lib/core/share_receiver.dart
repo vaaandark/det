@@ -1,8 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'share_receiver_stub.dart'
-    if (dart.library.io) 'share_receiver_io.dart';
+import 'share_receiver_stub.dart' if (dart.library.io) 'share_receiver_io.dart';
 
 class SharedAttachment {
   const SharedAttachment({
@@ -51,9 +50,10 @@ class ShareReceiver extends ChangeNotifier {
         await _ingestRaw(call.arguments);
       }
     });
-    _channel.invokeMethod<Object?>('takePendingShare').then(_ingestRaw).catchError(
-      (_) {},
-    );
+    _channel
+        .invokeMethod<Object?>('takePendingShare')
+        .then(_ingestRaw)
+        .catchError((_) {});
   }
 
   IncomingShare? takePending() {

@@ -24,8 +24,7 @@ List<Receipt> visibleReadReceipts(Event event) {
       byUser[uid] = receipt;
     }
   }
-  final list = byUser.values.toList()
-    ..sort((a, b) => b.time.compareTo(a.time));
+  final list = byUser.values.toList()..sort((a, b) => b.time.compareTo(a.time));
   return list;
 }
 
@@ -76,10 +75,7 @@ class ReadReceiptsRow extends StatelessWidget {
                         child: Container(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: palette.ink,
-                              width: 1.2,
-                            ),
+                            border: Border.all(color: palette.ink, width: 1.2),
                           ),
                           child: ClipOval(
                             child: UserAvatar(
@@ -100,10 +96,8 @@ class ReadReceiptsRow extends StatelessWidget {
                 const SizedBox(width: 3),
                 Text(
                   '+$overflow',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 10,
-                    color: palette.textDim,
-                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(fontSize: 10, color: palette.textDim),
                 ),
               ],
             ],

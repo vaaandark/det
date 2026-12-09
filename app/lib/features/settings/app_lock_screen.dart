@@ -319,12 +319,7 @@ class _AppLockSettingsSheetState extends State<_AppLockSettingsSheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          isDesktopUi(context) ? 16 : 4,
-          18,
-          20,
-        ),
+        padding: EdgeInsets.fromLTRB(18, isDesktopUi(context) ? 16 : 4, 18, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -527,9 +522,8 @@ class _NumericPad extends StatelessWidget {
           child: Center(
             child: Text(
               digit,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w500),
             ),
           ),
         ),
@@ -550,9 +544,7 @@ class _NumericPad extends StatelessWidget {
         ]) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (final digit in row) _digitButton(context, digit),
-            ],
+            children: [for (final digit in row) _digitButton(context, digit)],
           ),
           const SizedBox(height: 12),
         ],
