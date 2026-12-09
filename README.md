@@ -1,5 +1,7 @@
 # det
 
+<p align="center"><img src="docs/assets/icon.png" width="96" alt="det icon"></p>
+
 > `det(A) ≠ 0`
 
 一个轻量的 Matrix 客户端。名字取自行列式：矩阵可逆，消息才可达。
@@ -48,6 +50,8 @@ Flutter 一套代码，覆盖 **Linux / Windows / Android / Web**。
 - 正式版本见 GitHub Releases（`v*` tag）
 
 > GitHub Actions 页面里的 **Artifacts 永远是 zip 包**（里面才是 `det-android.apk`），需要先解压；手机浏览器下载大文件容易中断导致“解压失败”。想直接安装请用上面的 `latest` 链接，它提供的是未压缩的 APK。
+
+Android release 现在使用固定的 release keystore 签名（本地 `android/key.properties`，CI 通过 secrets 注入）。从旧 debug 签名切换需要**最后卸载安装一次**，之后可以直接覆盖更新。
 
 ## 开发
 

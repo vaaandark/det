@@ -483,5 +483,8 @@
   "unifiedPushDistributor": "Distributor",
   "unifiedPushRefresh": "Refresh",
   "unifiedPushFailed": "UnifiedPush failed: {error}",
-  "unifiedPushAndroidOnly": "Available on Android with a UnifiedPush distributor installed."
+  "unifiedPushAndroidOnly": "Available on Android with a UnifiedPush distributor installed.",
+  "encryptedNoKeysTitle": "This device has no encryption keys yet",
+  "encryptedNoKeysBody": "Verify this device or restore your recovery key to decrypt history. New messages will sync after the device is trusted.",
+  "openSecurity": "Open security settings"
 }

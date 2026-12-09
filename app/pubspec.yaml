@@ -68,6 +68,7 @@ flutter:
 
   assets:
     - assets/emoji/
+    - assets/icon/
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/NotoSansSC-OFL.txt
     - assets/fonts/Twemoji-LICENSE.txt

@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../rooms/room_info_page.dart';
+import '../settings/security_page.dart';
 import '../search/search_page.dart';
 import 'thread_page.dart';
 import '../../ui/theme.dart';
@@ -294,13 +295,58 @@ class _ChatPageState extends State<ChatPage> {
       _stopTyping();
       if (mounted) {
         setState(() => _sending = false);
-        _focus.requestFocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _focus.requestFocus();
+        });
       }
     }
   }
 
   Future<void> _createPoll() {
     return showCreatePollDialog(context: context, room: widget.room);
+  }
+
+  Future<void> _showComposeMenu() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.image_outlined, color: context.det.accent),
+              title: Text(sheet.l10n.attach),
+              onTap: () => Navigator.pop(sheet, 'attach'),
+            ),
+            ListTile(
+              leading: Icon(Icons.poll_outlined, color: context.det.accent),
+              title: Text(sheet.l10n.createPoll),
+              onTap: () => Navigator.pop(sheet, 'poll'),
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.location_on_outlined,
+                color: context.det.accent,
+              ),
+              title: Text(sheet.l10n.shareLocation),
+              onTap: () => Navigator.pop(sheet, 'location'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'attach':
+        await _pickAttachment();
+      case 'poll':
+        await _createPoll();
+      case 'location':
+        await _shareLocation();
+    }
   }
 
   Future<void> _shareLocation() async {
@@ -481,6 +527,9 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final room = widget.room;
     final textTheme = Theme.of(context).textTheme;
+    final needsKeys =
+        room.encrypted &&
+        (_timeline?.events.any((event) => event.isUnableToDecrypt) ?? false);
     final subtitle = room.encrypted
         ? context.l10n.encrypted
         : room.isDirectChat
@@ -563,16 +612,48 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
+          if (needsKeys)
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              color: context.det.surfaceHigh,
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 18, color: context.det.danger),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.l10n.encryptedNoKeysTitle,
+                          style: textTheme.labelLarge,
+                        ),
+                        Text(
+                          context.l10n.encryptedNoKeysBody,
+                          style: textTheme.labelSmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SecurityPage(client: _client),
+                      ),
+                    ),
+                    child: Text(context.l10n.openSecurity),
+                  ),
+                ],
+              ),
+            ),
           Expanded(child: _buildTimeline()),
           _Composer(
             controller: _input,
             focusNode: _focus,
             enabled: !_sending,
             onSend: _send,
-            onAttach: _pickAttachment,
             onEmoji: _openEmojiPicker,
-            onPoll: _createPoll,
-            onLocation: _shareLocation,
+            onMore: _showComposeMenu,
             emojiBoard: _emojiBoard,
             banner: _composerBanner(context),
             typing: _typingText(context),
@@ -1414,10 +1495,8 @@ class _Composer extends StatefulWidget {
     required this.focusNode,
     required this.enabled,
     required this.onSend,
-    required this.onAttach,
     required this.onEmoji,
-    required this.onPoll,
-    required this.onLocation,
+    required this.onMore,
     required this.emojiBoard,
     this.banner,
     this.typing,
@@ -1428,10 +1507,8 @@ class _Composer extends StatefulWidget {
   final FocusNode focusNode;
   final bool enabled;
   final VoidCallback onSend;
-  final VoidCallback onAttach;
   final VoidCallback onEmoji;
-  final VoidCallback onPoll;
-  final VoidCallback onLocation;
+  final VoidCallback onMore;
   final Widget Function(VoidCallback close) emojiBoard;
   final Widget? banner;
   final String? typing;
@@ -1529,7 +1606,9 @@ class _ComposerState extends State<_Composer> {
                                   child: TextField(
                                     controller: widget.controller,
                                     focusNode: widget.focusNode,
-                                    enabled: widget.enabled,
+                                    // Keep the field enabled while a send is
+                                    // in flight: disabling it drops focus and
+                                    // hides the Android keyboard.
                                     minLines: 1,
                                     maxLines: 6,
                                     textCapitalization:
@@ -1552,29 +1631,11 @@ class _ComposerState extends State<_Composer> {
                               ),
                               IconButton(
                                 onPressed: widget.enabled
-                                    ? widget.onLocation
-                                    : null,
-                                tooltip: context.l10n.shareLocation,
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.location_on_outlined),
-                                color: context.det.textDim,
-                              ),
-                              IconButton(
-                                onPressed: widget.enabled
-                                    ? widget.onPoll
-                                    : null,
-                                tooltip: context.l10n.createPoll,
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.poll_outlined),
-                                color: context.det.textDim,
-                              ),
-                              IconButton(
-                                onPressed: widget.enabled
-                                    ? widget.onAttach
+                                    ? widget.onMore
                                     : null,
                                 tooltip: context.l10n.attach,
                                 visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.attach_file),
+                                icon: const Icon(Icons.add),
                                 color: context.det.textDim,
                               ),
                             ],
