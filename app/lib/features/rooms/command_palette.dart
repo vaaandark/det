@@ -7,7 +7,14 @@ import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 
-enum CommandPaletteAction { createRoom, joinRoom, appearance, accounts }
+enum CommandPaletteAction {
+  startDm,
+  createRoom,
+  joinRoom,
+  exploreRooms,
+  appearance,
+  accounts,
+}
 
 sealed class CommandPaletteResult {
   const CommandPaletteResult();
@@ -82,8 +89,10 @@ class _CommandPaletteState extends State<_CommandPalette> {
 
   String _actionLabel(BuildContext context, CommandPaletteAction action) {
     return switch (action) {
+      CommandPaletteAction.startDm => context.l10n.startDirectChat,
       CommandPaletteAction.createRoom => context.l10n.createRoom,
       CommandPaletteAction.joinRoom => context.l10n.joinRoom,
+      CommandPaletteAction.exploreRooms => context.l10n.exploreRooms,
       CommandPaletteAction.appearance => context.l10n.appearance,
       CommandPaletteAction.accounts => context.l10n.switchAccount,
     };
@@ -91,8 +100,10 @@ class _CommandPaletteState extends State<_CommandPalette> {
 
   IconData _actionIcon(CommandPaletteAction action) {
     return switch (action) {
+      CommandPaletteAction.startDm => Icons.person_add_alt_1_outlined,
       CommandPaletteAction.createRoom => Icons.add_box_outlined,
       CommandPaletteAction.joinRoom => Icons.login,
+      CommandPaletteAction.exploreRooms => Icons.explore_outlined,
       CommandPaletteAction.appearance => Icons.palette_outlined,
       CommandPaletteAction.accounts => Icons.people_outline,
     };

@@ -431,6 +431,130 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     }
   }
 
+  Future<void> _setPushRule(PushRuleState state) async {
+    await _save(() async {
+      await room.setPushRuleState(state);
+      await _client.oneShotSync();
+    });
+  }
+
+  Future<void> _setJoinRule(JoinRules rule) async {
+    await _save(() async {
+      await room.setJoinRules(rule);
+      await _client.oneShotSync();
+    });
+  }
+
+  Future<void> _setHistoryVisibility(HistoryVisibility visibility) async {
+    await _save(() async {
+      await room.setHistoryVisibility(visibility);
+      await _client.oneShotSync();
+    });
+  }
+
+  Future<void> _enableEncryption() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.enableEncryptionTitle),
+        content: Text(context.l10n.enableEncryptionBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.enableEncryption),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      await room.enableEncryption();
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.encryptionEnabledToast)),
+      );
+      setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleIgnore(User member) async {
+    final ignored = _client.ignoredUsers.contains(member.id);
+    setState(() => _busy = true);
+    try {
+      if (ignored) {
+        await _client.unignoreUser(member.id);
+      } else {
+        await _client.ignoreUser(member.id);
+      }
+      await _client.oneShotSync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
+          ),
+        ),
+      );
+      setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _messageUser(User member) async {
+    setState(() => _busy = true);
+    try {
+      final dmId = await _client.startDirectChat(member.id);
+      await _client.oneShotSync();
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        DetNotifications.onOpenRoom?.call(dmId.toString());
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _joinRuleLabel(BuildContext context, JoinRules rule) => switch (rule) {
+    JoinRules.public => context.l10n.joinRulePublic,
+    JoinRules.invite => context.l10n.joinRuleInvite,
+    JoinRules.knock => context.l10n.joinRuleKnock,
+    JoinRules.restricted => context.l10n.joinRuleRestricted,
+    _ => rule.name,
+  };
+
+  String _historyLabel(BuildContext context, HistoryVisibility vis) =>
+      switch (vis) {
+        HistoryVisibility.worldReadable => context.l10n.historyWorldReadable,
+        HistoryVisibility.shared => context.l10n.historyShared,
+        HistoryVisibility.invited => context.l10n.historyInvited,
+        HistoryVisibility.joined => context.l10n.historyJoined,
+      };
+
   Future<void> _refreshMembers() async {
     setState(() => _busy = true);
     try {
@@ -628,6 +752,178 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 8),
                 child: Text(
+                  context.l10n.roomSettings,
+                  style: textTheme.titleSmall,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: palette.line),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      context.l10n.roomNotifications,
+                      style: textTheme.labelSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<PushRuleState>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: PushRuleState.notify,
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                            size: 15,
+                          ),
+                          label: Text(context.l10n.notifyAll),
+                        ),
+                        ButtonSegment(
+                          value: PushRuleState.mentionsOnly,
+                          icon: const Icon(Icons.alternate_email, size: 15),
+                          label: Text(context.l10n.notifyMentions),
+                        ),
+                        ButtonSegment(
+                          value: PushRuleState.dontNotify,
+                          icon: const Icon(
+                            Icons.notifications_off_outlined,
+                            size: 15,
+                          ),
+                          label: Text(context.l10n.notifyMute),
+                        ),
+                      ],
+                      selected: {room.pushRuleState},
+                      onSelectionChanged: _busy
+                          ? null
+                          : (values) => _setPushRule(values.first),
+                    ),
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: palette.line),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.l10n.joinRuleLabel,
+                            style: textTheme.bodyMedium,
+                          ),
+                        ),
+                        DropdownButtonHideUnderline(
+                          child: DropdownButton<JoinRules>(
+                            value:
+                                const [
+                                  JoinRules.public,
+                                  JoinRules.invite,
+                                  JoinRules.knock,
+                                  JoinRules.restricted,
+                                ].contains(room.joinRules)
+                                ? room.joinRules
+                                : JoinRules.invite,
+                            isDense: true,
+                            dropdownColor: palette.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            onChanged: _busy || !room.canChangeJoinRules
+                                ? null
+                                : (value) {
+                                    if (value != null &&
+                                        value != room.joinRules) {
+                                      _setJoinRule(value);
+                                    }
+                                  },
+                            items: [
+                              for (final rule in const [
+                                JoinRules.public,
+                                JoinRules.invite,
+                                JoinRules.knock,
+                                JoinRules.restricted,
+                              ])
+                                DropdownMenuItem(
+                                  value: rule,
+                                  child: Text(
+                                    _joinRuleLabel(context, rule),
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: room.canChangeJoinRules
+                                          ? palette.text
+                                          : palette.textDim,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Divider(height: 1, color: palette.line),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.l10n.historyVisibilityLabel,
+                            style: textTheme.bodyMedium,
+                          ),
+                        ),
+                        DropdownButtonHideUnderline(
+                          child: DropdownButton<HistoryVisibility>(
+                            value:
+                                room.historyVisibility ??
+                                HistoryVisibility.shared,
+                            isDense: true,
+                            dropdownColor: palette.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            onChanged: _busy || !room.canChangeHistoryVisibility
+                                ? null
+                                : (value) {
+                                    if (value != null &&
+                                        value != room.historyVisibility) {
+                                      _setHistoryVisibility(value);
+                                    }
+                                  },
+                            items: [
+                              for (final vis in HistoryVisibility.values)
+                                DropdownMenuItem(
+                                  value: vis,
+                                  child: Text(
+                                    _historyLabel(context, vis),
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: room.canChangeHistoryVisibility
+                                          ? palette.text
+                                          : palette.textDim,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!room.encrypted &&
+                        room.canChangeStateEvent(EventTypes.Encryption)) ...[
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: palette.line),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _enableEncryption,
+                        icon: Icon(
+                          Icons.enhanced_encryption_outlined,
+                          size: 16,
+                          color: palette.accent,
+                        ),
+                        label: Text(context.l10n.enableEncryption),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
                   '${context.l10n.members} · ${members.length}',
                   style: textTheme.titleSmall,
                 ),
@@ -650,6 +946,9 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                         room: room,
                         member: members[i],
                         busy: _busy,
+                        ignored: _client.ignoredUsers.contains(members[i].id),
+                        onMessage: () => _messageUser(members[i]),
+                        onToggleIgnore: () => _toggleIgnore(members[i]),
                         onSetRole: (level) => _setRole(members[i], level),
                         onKick: () => _kick(members[i]),
                         onBan: () => _ban(members[i]),
@@ -716,6 +1015,9 @@ class _MemberTile extends StatelessWidget {
     required this.room,
     required this.member,
     required this.busy,
+    required this.ignored,
+    required this.onMessage,
+    required this.onToggleIgnore,
     required this.onSetRole,
     required this.onKick,
     required this.onBan,
@@ -724,6 +1026,9 @@ class _MemberTile extends StatelessWidget {
   final Room room;
   final User member;
   final bool busy;
+  final bool ignored;
+  final VoidCallback onMessage;
+  final VoidCallback onToggleIgnore;
   final void Function(int level) onSetRole;
   final VoidCallback onKick;
   final VoidCallback onBan;
@@ -731,10 +1036,9 @@ class _MemberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final own = room.ownPowerLevel;
+    final isSelf = member.id == room.client.userID;
     final canManage =
-        member.id != room.client.userID &&
-        own >= PowerLevel.admin &&
-        member.powerLevel < own;
+        !isSelf && own >= PowerLevel.admin && member.powerLevel < own;
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -756,7 +1060,7 @@ class _MemberTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _RoleChip(role: member.powerLevel.role),
-          if (canManage)
+          if (!isSelf)
             PopupMenuButton<int>(
               enabled: !busy,
               icon: Icon(Icons.more_vert, size: 18, color: context.det.textDim),
@@ -765,41 +1069,60 @@ class _MemberTile extends StatelessWidget {
                   onKick();
                 } else if (level == -2) {
                   onBan();
+                } else if (level == -3) {
+                  onMessage();
+                } else if (level == -4) {
+                  onToggleIgnore();
                 } else {
                   onSetRole(level);
                 }
               },
               itemBuilder: (context) => [
-                if (own > PowerLevel.admin)
-                  PopupMenuItem(
-                    value: PowerLevel.defaultAdminLevel,
-                    child: Text(context.l10n.roleAdmin),
-                  ),
-                if (own > PowerLevel.moderator)
-                  PopupMenuItem(
-                    value: PowerLevel.defaultModeratorLevel,
-                    child: Text(context.l10n.roleModerator),
-                  ),
                 PopupMenuItem(
-                  value: PowerLevel.defaultUserLevel,
-                  child: Text(context.l10n.roleMember),
+                  value: -3,
+                  child: Text(context.l10n.startDirectChat),
                 ),
-                if (room.canKick)
-                  PopupMenuItem(
-                    value: -1,
-                    child: Text(
-                      context.l10n.removeFromRoom,
-                      style: TextStyle(color: context.det.danger),
-                    ),
+                PopupMenuItem(
+                  value: -4,
+                  child: Text(
+                    ignored
+                        ? context.l10n.unignoreUser
+                        : context.l10n.ignoreUser,
                   ),
-                if (room.canBan)
-                  PopupMenuItem(
-                    value: -2,
-                    child: Text(
-                      context.l10n.ban,
-                      style: TextStyle(color: context.det.danger),
+                ),
+                if (canManage) ...[
+                  const PopupMenuDivider(),
+                  if (own > PowerLevel.admin)
+                    PopupMenuItem(
+                      value: PowerLevel.defaultAdminLevel,
+                      child: Text(context.l10n.roleAdmin),
                     ),
+                  if (own > PowerLevel.moderator)
+                    PopupMenuItem(
+                      value: PowerLevel.defaultModeratorLevel,
+                      child: Text(context.l10n.roleModerator),
+                    ),
+                  PopupMenuItem(
+                    value: PowerLevel.defaultUserLevel,
+                    child: Text(context.l10n.roleMember),
                   ),
+                  if (room.canKick)
+                    PopupMenuItem(
+                      value: -1,
+                      child: Text(
+                        context.l10n.removeFromRoom,
+                        style: TextStyle(color: context.det.danger),
+                      ),
+                    ),
+                  if (room.canBan)
+                    PopupMenuItem(
+                      value: -2,
+                      child: Text(
+                        context.l10n.ban,
+                        style: TextStyle(color: context.det.danger),
+                      ),
+                    ),
+                ],
               ],
             ),
         ],

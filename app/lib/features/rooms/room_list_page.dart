@@ -21,7 +21,10 @@ import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
+import 'explore_page.dart';
 import 'room_info_page.dart';
+import 'start_dm_dialog.dart';
+import '../settings/ignored_users_page.dart';
 import '../settings/profile_page.dart';
 import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
@@ -30,16 +33,18 @@ import '../settings/verification_page.dart';
 enum _MenuAction {
   accounts,
   search,
+  explore,
   appearance,
   language,
   notifications,
   unifiedPush,
   security,
+  ignoredUsers,
   about,
   logout,
 }
 
-enum _AddRoomAction { create, join }
+enum _AddRoomAction { startDm, create, join, explore }
 
 enum _AddSpaceAction { create, join }
 
@@ -144,7 +149,21 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
+  Future<void> _setRoomPushRule(Room room, PushRuleState state) async {
+    try {
+      await room.setPushRuleState(state);
+      await widget.client.oneShotSync();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
   void _showRoomMenu(BuildContext context, Room room) {
+    final currentRule = room.pushRuleState;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
@@ -152,7 +171,53 @@ class _RoomListPageState extends State<RoomListPage> {
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sheet.l10n.roomNotifications,
+                    style: Theme.of(sheet).textTheme.labelSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<PushRuleState>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: PushRuleState.notify,
+                        icon: const Icon(
+                          Icons.notifications_active_outlined,
+                          size: 15,
+                        ),
+                        label: Text(sheet.l10n.notifyAll),
+                      ),
+                      ButtonSegment(
+                        value: PushRuleState.mentionsOnly,
+                        icon: const Icon(Icons.alternate_email, size: 15),
+                        label: Text(sheet.l10n.notifyMentions),
+                      ),
+                      ButtonSegment(
+                        value: PushRuleState.dontNotify,
+                        icon: const Icon(
+                          Icons.notifications_off_outlined,
+                          size: 15,
+                        ),
+                        label: Text(sheet.l10n.notifyMute),
+                      ),
+                    ],
+                    selected: {currentRule},
+                    onSelectionChanged: (values) {
+                      Navigator.pop(sheet);
+                      _setRoomPushRule(room, values.first);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: sheet.det.line),
             ListTile(
               leading: Icon(
                 room.isFavourite ? Icons.star : Icons.star_border,
@@ -287,10 +352,14 @@ class _RoomListPageState extends State<RoomListPage> {
         _openRoom(room);
       case CommandPaletteActionResult(:final action):
         switch (action) {
+          case CommandPaletteAction.startDm:
+            await _startDm();
           case CommandPaletteAction.createRoom:
             await _createRoom();
           case CommandPaletteAction.joinRoom:
             await _joinRoom();
+          case CommandPaletteAction.exploreRooms:
+            _openExplore();
           case CommandPaletteAction.appearance:
             await _showAppearance();
           case CommandPaletteAction.accounts:
@@ -529,6 +598,28 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
+  Future<void> _startDm() async {
+    final roomId = await showStartDmDialog(
+      context: context,
+      client: widget.client,
+    );
+    if (!mounted || roomId == null) return;
+    final room = widget.client.getRoomById(RoomId(roomId));
+    if (room != null) {
+      await Future<void>.delayed(Duration.zero);
+      if (mounted) _openRoom(room);
+    }
+  }
+
+  void _openExplore() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ExploreRoomsPage(client: widget.client, onOpenRoom: _openRoom),
+      ),
+    );
+  }
+
   Future<void> _showAddRoom() async {
     final action = await showModalBottomSheet<_AddRoomAction>(
       context: context,
@@ -539,6 +630,14 @@ class _RoomListPageState extends State<RoomListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: Icon(
+                Icons.person_add_alt_1_outlined,
+                color: context.det.accent,
+              ),
+              title: Text(context.l10n.startDirectChat),
+              onTap: () => Navigator.pop(context, _AddRoomAction.startDm),
+            ),
+            ListTile(
               leading: Icon(Icons.add_box_outlined, color: context.det.accent),
               title: Text(context.l10n.createRoom),
               onTap: () => Navigator.pop(context, _AddRoomAction.create),
@@ -548,16 +647,25 @@ class _RoomListPageState extends State<RoomListPage> {
               title: Text(context.l10n.joinRoom),
               onTap: () => Navigator.pop(context, _AddRoomAction.join),
             ),
+            ListTile(
+              leading: Icon(Icons.explore_outlined, color: context.det.accent),
+              title: Text(context.l10n.exploreRooms),
+              onTap: () => Navigator.pop(context, _AddRoomAction.explore),
+            ),
             const SizedBox(height: 12),
           ],
         ),
       ),
     );
     switch (action) {
+      case _AddRoomAction.startDm:
+        await _startDm();
       case _AddRoomAction.create:
         await _createRoom();
       case _AddRoomAction.join:
         await _joinRoom();
+      case _AddRoomAction.explore:
+        _openExplore();
       case null:
         break;
     }
@@ -779,6 +887,11 @@ class _RoomListPageState extends State<RoomListPage> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Container(width: 26, height: 1, color: palette.line),
+          ),
+          _RailIconButton(
+            tooltip: context.l10n.exploreRooms,
+            icon: Icons.explore_outlined,
+            onTap: _openExplore,
           ),
           _RailIconButton(
             tooltip: context.l10n.appearance,
@@ -1214,6 +1327,8 @@ class _RoomListPageState extends State<RoomListPage> {
     final normal = rooms
         .where((room) => !room.isFavourite && !room.isLowPriority)
         .toList();
+    final directMessages = normal.where((room) => room.isDirectChat).toList();
+    final groupRooms = normal.where((room) => !room.isDirectChat).toList();
     final entries = <Widget>[];
 
     Widget header(
@@ -1287,11 +1402,32 @@ class _RoomListPageState extends State<RoomListPage> {
         addRoom(room);
       }
     }
-    if (normal.isNotEmpty) {
-      if (favorites.isNotEmpty || lowPriority.isNotEmpty) {
-        entries.add(header(context.l10n.roomsSection));
+    if (directMessages.isNotEmpty) {
+      entries.add(
+        header(
+          context.l10n.directMessages,
+          icon: Icons.chat_bubble_outline,
+          trailing: InkWell(
+            onTap: _startDm,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(Icons.add, size: 15, color: context.det.textDim),
+            ),
+          ),
+        ),
+      );
+      for (final room in directMessages) {
+        addRoom(room);
       }
-      for (final room in normal) {
+    }
+    if (groupRooms.isNotEmpty) {
+      if (favorites.isNotEmpty ||
+          directMessages.isNotEmpty ||
+          lowPriority.isNotEmpty) {
+        entries.add(header(context.l10n.roomsSection, icon: Icons.tag));
+      }
+      for (final room in groupRooms) {
         addRoom(room);
       }
     }
@@ -1540,6 +1676,8 @@ class _RoomListPageState extends State<RoomListPage> {
                             builder: (_) => SearchPage(client: widget.client),
                           ),
                         );
+                      case _MenuAction.explore:
+                        _openExplore();
                       case _MenuAction.appearance:
                         _showAppearance();
                       case _MenuAction.language:
@@ -1558,6 +1696,13 @@ class _RoomListPageState extends State<RoomListPage> {
                             builder: (_) => SecurityPage(client: widget.client),
                           ),
                         );
+                      case _MenuAction.ignoredUsers:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                IgnoredUsersPage(client: widget.client),
+                          ),
+                        );
                       case _MenuAction.about:
                         _showAbout();
                       case _MenuAction.logout:
@@ -1568,6 +1713,10 @@ class _RoomListPageState extends State<RoomListPage> {
                     PopupMenuItem(
                       value: _MenuAction.accounts,
                       child: Text(context.l10n.switchAccount),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.explore,
+                      child: Text(context.l10n.exploreRooms),
                     ),
                     PopupMenuItem(
                       value: _MenuAction.appearance,
@@ -1592,6 +1741,10 @@ class _RoomListPageState extends State<RoomListPage> {
                     PopupMenuItem(
                       value: _MenuAction.security,
                       child: Text(context.l10n.securityTitle),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.ignoredUsers,
+                      child: Text(context.l10n.ignoredUsers),
                     ),
                     PopupMenuItem(
                       value: _MenuAction.about,
@@ -2092,6 +2245,8 @@ class _RoomTile extends StatelessWidget {
     final name = roomName(room);
     final invite = room.membership == Membership.invite;
     final unread = room.notificationCount;
+    final highlight = room.highlightCount;
+    final muted = room.pushRuleState == PushRuleState.dontNotify;
     final time = room.latestEventReceivedTime;
 
     return Material(
@@ -2182,9 +2337,17 @@ class _RoomTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (muted) ...[
+                          const SizedBox(width: 5),
+                          Icon(
+                            Icons.notifications_off_outlined,
+                            size: 13.5,
+                            color: palette.textDim,
+                          ),
+                        ],
                         if (unread > 0) ...[
                           const SizedBox(width: 6),
-                          _Badge(count: unread),
+                          _Badge(count: unread, highlight: highlight > 0),
                         ] else if (room.isUnread) ...[
                           const SizedBox(width: 6),
                           Container(
@@ -2228,22 +2391,24 @@ class _RoomTile extends StatelessWidget {
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge({required this.count});
+  const _Badge({required this.count, this.highlight = false});
 
   final int count;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.det;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: context.det.accent,
+        color: highlight ? palette.danger : palette.accent,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
         count > 99 ? '99+' : '$count',
         style: TextStyle(
-          color: context.det.accentInk,
+          color: highlight ? Colors.white : palette.accentInk,
           fontSize: 11,
           fontWeight: FontWeight.w700,
           height: 1.3,

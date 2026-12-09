@@ -500,5 +500,92 @@
   },
   "removeAttachment": "Remove attachment",
   "today": "Today",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "directMessages": "Direct messages",
+  "startDirectChat": "New direct message",
+  "startDirectChatHint": "Search users or enter @user:server",
+  "noUsersFound": "No matching users",
+  "exploreRooms": "Explore public rooms",
+  "exploreSearchHint": "Search public rooms…",
+  "exploreServerHint": "Server (default: your homeserver)",
+  "noPublicRooms": "No public rooms found",
+  "roomNotifications": "Notifications",
+  "notifyAll": "All messages",
+  "notifyMentions": "Mentions only",
+  "notifyMute": "Muted",
+  "pinMessage": "Pin message",
+  "unpinMessage": "Unpin message",
+  "pinnedMessages": "Pinned messages",
+  "pinnedCount": "{count} pinned",
+  "@pinnedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "messagePinned": "Message pinned",
+  "messageUnpinned": "Message unpinned",
+  "renameDevice": "Rename device",
+  "deviceNameLabel": "Device name",
+  "deleteDevice": "Sign out device",
+  "deleteDeviceTitle": "Sign out this device?",
+  "deleteDeviceBody": "The device {device} will be logged out immediately.",
+  "@deleteDeviceBody": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceDeleted": "Device signed out",
+  "deviceRenamed": "Device renamed",
+  "lastSeen": "Last seen {time}",
+  "@lastSeen": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "ignoredUsers": "Ignored users",
+  "ignoreUser": "Ignore user",
+  "unignoreUser": "Unignore",
+  "userIgnored": "User ignored",
+  "userUnignored": "User unignored",
+  "noIgnoredUsers": "No ignored users",
+  "ignoredUsersHint": "Messages from ignored users are hidden in your timelines.",
+  "roomSettings": "Room settings",
+  "joinRuleLabel": "Who can join",
+  "joinRulePublic": "Public (anyone)",
+  "joinRuleInvite": "Invite only",
+  "joinRuleKnock": "Ask to join (knock)",
+  "joinRuleRestricted": "Space members",
+  "historyVisibilityLabel": "Message history visibility",
+  "historyWorldReadable": "Anyone (even before joining)",
+  "historyShared": "Members (full history)",
+  "historyInvited": "Since invited",
+  "historyJoined": "Since joined",
+  "enableEncryption": "Enable encryption",
+  "enableEncryptionTitle": "Enable end-to-end encryption?",
+  "enableEncryptionBody": "Once enabled for this room, encryption cannot be turned off.",
+  "encryptionEnabledToast": "Encryption enabled",
+  "allEmoji": "All emoji",
+  "unknownCommand": "Unknown command: {cmd}",
+  "@unknownCommand": {
+    "placeholders": {
+      "cmd": {
+        "type": "String"
+      }
+    }
+  },
+  "commandUsage": "Usage: {usage}",
+  "@commandUsage": {
+    "placeholders": {
+      "usage": {
+        "type": "String"
+      }
+    }
+  },
+  "commandDone": "Done"
 }

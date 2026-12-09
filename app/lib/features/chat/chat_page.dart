@@ -20,11 +20,15 @@ import '../settings/security_page.dart';
 import 'attachments.dart';
 import 'clipboard_attachments_bar.dart';
 import 'clipboard_paste.dart';
+import 'composer_autocomplete.dart';
+import 'emoji_data.dart';
 import 'emoji_picker.dart';
 import 'image_packs.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'poll_card.dart';
+import 'reaction_picker.dart';
+import 'slash_commands.dart';
 import 'thread_page.dart';
 
 class ChatPage extends StatefulWidget {
@@ -59,6 +63,10 @@ class _ChatPageState extends State<ChatPage> {
   bool _loadingPacks = false;
   final List<PastedAttachment> _pendingAttachments = [];
   void Function()? _disposeWebPaste;
+  EmojiCatalog? _emojiCatalog;
+  AutocompleteTrigger? _autocompleteTrigger;
+  int _autocompleteIndex = 0;
+  bool _autocompleteDismissed = false;
 
   Client get _client => widget.room.client;
 
@@ -74,12 +82,17 @@ class _ChatPageState extends State<ChatPage> {
     if (!kIsWeb) {
       HardwareKeyboard.instance.addHandler(_handlePagePasteKey);
     }
+    _input.addListener(_updateAutocomplete);
+    EmojiCatalog.load().then((catalog) {
+      if (mounted) setState(() => _emojiCatalog = catalog);
+    });
     _loadTimeline();
     _loadPacks();
   }
 
   @override
   void dispose() {
+    _input.removeListener(_updateAutocomplete);
     if (!kIsWeb) {
       HardwareKeyboard.instance.removeHandler(_handlePagePasteKey);
     }
@@ -318,6 +331,189 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _updateAutocomplete() {
+    final selection = _input.selection;
+    final cursor = selection.isCollapsed ? selection.baseOffset : -1;
+    final next = detectAutocompleteTrigger(_input.text, cursor);
+    final changed =
+        next?.kind != _autocompleteTrigger?.kind ||
+        next?.query != _autocompleteTrigger?.query ||
+        next?.start != _autocompleteTrigger?.start;
+    if (!changed) return;
+    setState(() {
+      _autocompleteTrigger = next;
+      _autocompleteIndex = 0;
+      _autocompleteDismissed = false;
+    });
+  }
+
+  void _applyAutocompleteItem(AutocompleteItem item) {
+    final trigger = _autocompleteTrigger;
+    if (trigger == null) return;
+    _input.value = applyAutocomplete(_input.value, trigger, item.insertText);
+    setState(() {
+      _autocompleteTrigger = null;
+      _autocompleteIndex = 0;
+    });
+    _focus.requestFocus();
+  }
+
+  Future<void> _togglePin(Event event) async {
+    final current = List<EventId>.from(widget.room.pinnedEventIds);
+    final wasPinned = current.contains(event.eventId);
+    if (wasPinned) {
+      current.remove(event.eventId);
+    } else {
+      current.add(event.eventId);
+    }
+    try {
+      await widget.room.setPinnedEvents(current);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasPinned
+                ? context.l10n.messageUnpinned
+                : context.l10n.messagePinned,
+          ),
+        ),
+      );
+      setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  void _showPinnedMessagesSheet() {
+    final pinnedIds = widget.room.pinnedEventIds.reversed.toList();
+    final canPin = widget.room.canChangeStateEvent(EventTypes.RoomPinnedEvents);
+    final timeline = _timeline;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final palette = sheet.det;
+        final textTheme = Theme.of(sheet).textTheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheet).height * 0.65,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                  child: Text(
+                    '${sheet.l10n.pinnedMessages} · ${pinnedIds.length}',
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+                Divider(height: 1, color: palette.line),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                    itemCount: pinnedIds.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final eventId = pinnedIds[index];
+                      Event? matched;
+                      if (timeline != null) {
+                        for (final candidate in timeline.events) {
+                          if (candidate.eventId == eventId) {
+                            matched = candidate;
+                            break;
+                          }
+                        }
+                      }
+                      final sender = matched != null
+                          ? eventSenderName(matched)
+                          : eventId;
+                      final body = matched != null
+                          ? (matched.inReplyToEventId() != null
+                                ? stripReplyFallback(
+                                    matched.getDisplayEvent(timeline!).body,
+                                  )
+                                : matched.getDisplayEvent(timeline!).body)
+                          : eventId;
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: palette.inkSoft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: palette.line),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.push_pin_outlined,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    sender,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: palette.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    body,
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: palette.text,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (canPin)
+                              IconButton(
+                                tooltip: sheet.l10n.unpinMessage,
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 17,
+                                  color: palette.textDim,
+                                ),
+                                onPressed: () async {
+                                  Navigator.pop(sheet);
+                                  final next = List<EventId>.from(
+                                    widget.room.pinnedEventIds,
+                                  )..remove(eventId);
+                                  try {
+                                    await widget.room.setPinnedEvents(next);
+                                    if (mounted) setState(() {});
+                                  } catch (_) {}
+                                },
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
     final attachments = List<PastedAttachment>.from(_pendingAttachments);
@@ -325,16 +521,38 @@ class _ChatPageState extends State<ChatPage> {
 
     final replyTo = _replyTo;
     final editing = _editing;
+    final slash = editing == null && attachments.isEmpty
+        ? parseSlashCommand(text)
+        : null;
     _input.clear();
     setState(() {
       _sending = true;
       _replyTo = null;
       _editing = null;
       _pendingAttachments.clear();
+      _autocompleteTrigger = null;
     });
     final failedAttachments = <PastedAttachment>[];
     var textSent = text.isEmpty;
     try {
+      if (slash != null) {
+        final outcome = await executeSlashCommand(
+          room: widget.room,
+          command: slash,
+          l10n: context.l10n,
+          replyTo: replyTo,
+        );
+        textSent = true;
+        if (!mounted) return;
+        if (outcome.message != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(outcome.message!)));
+        }
+        if (outcome.leftRoom && !widget.embedded) {
+          Navigator.of(context).pop();
+        }
+        return;
+      }
       for (var i = 0; i < attachments.length; i++) {
         try {
           await sendPastedAttachment(widget.room, attachments[i]);
@@ -344,10 +562,19 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
       if (text.isNotEmpty) {
+        final body = unescapeSlash(text);
         if (editing != null) {
-          await widget.room.sendTextEvent(text, editEventId: editing.eventId);
+          await widget.room.sendTextEvent(
+            body,
+            editEventId: editing.eventId,
+            parseCommands: false,
+          );
         } else {
-          await widget.room.sendTextEvent(text, inReplyTo: replyTo);
+          await widget.room.sendTextEvent(
+            body,
+            inReplyTo: replyTo,
+            parseCommands: false,
+          );
         }
         textSent = true;
       }
@@ -363,9 +590,10 @@ class _ChatPageState extends State<ChatPage> {
           _pendingAttachments.insertAll(0, failedAttachments);
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
-      );
+      final message = '$error'.replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.sendFailed(message))));
     } finally {
       _stopTyping();
       if (mounted) {
@@ -725,6 +953,38 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
+          if (room.pinnedEventIds.isNotEmpty)
+            InkWell(
+              onTap: _showPinnedMessagesSheet,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  border: Border(bottom: BorderSide(color: palette.line)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.push_pin_outlined,
+                      size: 15,
+                      color: palette.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.l10n.pinnedCount(room.pinnedEventIds.length),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: palette.text,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, size: 17, color: palette.textDim),
+                  ],
+                ),
+              ),
+            ),
           if (needsKeys)
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
@@ -767,25 +1027,63 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           Expanded(child: _buildTimeline(layout)),
-          _Composer(
-            controller: _input,
-            focusNode: _focus,
-            enabled: !_sending,
-            onSend: _send,
-            onEmoji: _openEmojiPicker,
-            onMore: _showComposeMenu,
-            onPaste: () => _pasteFromClipboard(fallbackToText: true),
-            emojiBoard: _emojiBoard,
-            banner: _composerBanner(context),
-            pendingAttachments: _pendingAttachments,
-            onRemoveAttachment: (index) {
-              setState(() => _pendingAttachments.removeAt(index));
+          Builder(
+            builder: (context) {
+              final trigger = _autocompleteDismissed
+                  ? null
+                  : _autocompleteTrigger;
+              final suggestions = trigger == null
+                  ? const <AutocompleteItem>[]
+                  : buildAutocompleteItems(
+                      trigger: trigger,
+                      room: room,
+                      packs: _packs,
+                      catalog: _emojiCatalog,
+                      palette: palette,
+                    );
+              final clampedIndex = suggestions.isEmpty
+                  ? 0
+                  : _autocompleteIndex.clamp(0, suggestions.length - 1);
+              return _Composer(
+                controller: _input,
+                focusNode: _focus,
+                enabled: !_sending,
+                onSend: _send,
+                onEmoji: _openEmojiPicker,
+                onMore: _showComposeMenu,
+                onPaste: () => _pasteFromClipboard(fallbackToText: true),
+                emojiBoard: _emojiBoard,
+                banner: _composerBanner(context),
+                pendingAttachments: _pendingAttachments,
+                onRemoveAttachment: (index) {
+                  setState(() => _pendingAttachments.removeAt(index));
+                },
+                onClearAttachments: () {
+                  setState(() => _pendingAttachments.clear());
+                },
+                autocompleteItems: suggestions,
+                autocompleteIndex: clampedIndex,
+                onAutocompleteMove: (delta) {
+                  if (suggestions.isEmpty) return;
+                  setState(() {
+                    _autocompleteIndex =
+                        (clampedIndex + delta) % suggestions.length;
+                    if (_autocompleteIndex < 0) {
+                      _autocompleteIndex += suggestions.length;
+                    }
+                  });
+                },
+                onAutocompleteSelect: _applyAutocompleteItem,
+                onAutocompleteHover: (index) {
+                  setState(() => _autocompleteIndex = index);
+                },
+                onAutocompleteDismiss: () {
+                  setState(() => _autocompleteDismissed = true);
+                },
+                typing: _typingText(context),
+                onChanged: _onInputChanged,
+              );
             },
-            onClearAttachments: () {
-              setState(() => _pendingAttachments.clear());
-            },
-            typing: _typingText(context),
-            onChanged: _onInputChanged,
           ),
         ],
       ),
@@ -829,8 +1127,12 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
+    final ignored = _client.ignoredUsers.toSet();
     final visibleEvents = timeline.events
-        .where((event) => !_isHiddenEvent(event))
+        .where(
+          (event) =>
+              !_isHiddenEvent(event) && !ignored.contains(event.senderId),
+        )
         .toList();
     if (visibleEvents.isEmpty) {
       return _CenteredMessage(
@@ -888,6 +1190,7 @@ class _ChatPageState extends State<ChatPage> {
           onDelete: _deleteEvent,
           onCopy: _copyEvent,
           onOpenThread: _openThread,
+          onTogglePin: _togglePin,
         );
 
         if (!showDayDivider) return row;
@@ -992,6 +1295,7 @@ class _EventRow extends StatefulWidget {
     required this.onDelete,
     required this.onCopy,
     required this.onOpenThread,
+    required this.onTogglePin,
   });
 
   final Event event;
@@ -1007,6 +1311,7 @@ class _EventRow extends StatefulWidget {
   final void Function(Event event) onDelete;
   final void Function(Event event) onCopy;
   final void Function(Event event) onOpenThread;
+  final void Function(Event event) onTogglePin;
 
   @override
   State<_EventRow> createState() => _EventRowState();
@@ -1557,6 +1862,8 @@ class _EventRowState extends State<_EventRow> {
     final canEdit = widget.own && event.messageType == MessageTypes.Text;
     final canDelete =
         widget.own || room.canChangeStateEvent(EventTypes.RoomPowerLevels);
+    final canPin = room.canChangeStateEvent(EventTypes.RoomPinnedEvents);
+    final pinned = room.pinnedEventIds.contains(event.eventId);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
@@ -1609,6 +1916,20 @@ class _EventRowState extends State<_EventRow> {
                 widget.onOpenThread(event);
               },
             ),
+            if (canPin)
+              ListTile(
+                leading: Icon(
+                  pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  color: sheet.det.accent,
+                ),
+                title: Text(
+                  pinned ? sheet.l10n.unpinMessage : sheet.l10n.pinMessage,
+                ),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  widget.onTogglePin(event);
+                },
+              ),
             if (canDelete)
               ListTile(
                 leading: Icon(Icons.delete_outline, color: sheet.det.danger),
@@ -1699,82 +2020,7 @@ class _EventRowState extends State<_EventRow> {
   }
 
   void _showPicker(BuildContext context) {
-    const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🤔', '😢', '🙏', '✅'];
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final emoji in emojis)
-                    InkWell(
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        _react(emoji);
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          color: context.det.surfaceHigh,
-                        ),
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(fontSize: 22),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              if (widget.packs.emoticons.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  context.l10n.customEmojiTab,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final emote in widget.packs.emoticons)
-                      InkWell(
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          _react(':${emote.shortcode}:');
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            color: context.det.surfaceHigh,
-                          ),
-                          child: CustomEmojiImage(emoji: emote, size: 30),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+    showReactionPicker(context: context, packs: widget.packs, onSelect: _react);
   }
 }
 
@@ -2009,6 +2255,12 @@ class _Composer extends StatefulWidget {
     required this.pendingAttachments,
     required this.onRemoveAttachment,
     required this.onClearAttachments,
+    required this.autocompleteItems,
+    required this.autocompleteIndex,
+    required this.onAutocompleteMove,
+    required this.onAutocompleteSelect,
+    required this.onAutocompleteHover,
+    required this.onAutocompleteDismiss,
     this.banner,
     this.typing,
     required this.onChanged,
@@ -2025,6 +2277,12 @@ class _Composer extends StatefulWidget {
   final List<PastedAttachment> pendingAttachments;
   final void Function(int index) onRemoveAttachment;
   final VoidCallback onClearAttachments;
+  final List<AutocompleteItem> autocompleteItems;
+  final int autocompleteIndex;
+  final ValueChanged<int> onAutocompleteMove;
+  final ValueChanged<AutocompleteItem> onAutocompleteSelect;
+  final ValueChanged<int> onAutocompleteHover;
+  final VoidCallback onAutocompleteDismiss;
   final Widget? banner;
   final String? typing;
   final ValueChanged<String> onChanged;
@@ -2049,13 +2307,38 @@ class _ComposerState extends State<_Composer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final boardWidth = math.min(420.0, constraints.maxWidth - 24);
+        final hasAutocomplete = widget.autocompleteItems.isNotEmpty;
         final field = CallbackShortcuts(
           bindings: {
+            if (hasAutocomplete) ...{
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  widget.onAutocompleteMove(1),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  widget.onAutocompleteMove(-1),
+              const SingleActivator(LogicalKeyboardKey.tab): () =>
+                  widget.onAutocompleteSelect(
+                    widget.autocompleteItems[widget.autocompleteIndex],
+                  ),
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  widget.onAutocompleteDismiss,
+            },
             const SingleActivator(LogicalKeyboardKey.enter): () {
-              if (widget.enabled) widget.onSend();
+              if (hasAutocomplete) {
+                widget.onAutocompleteSelect(
+                  widget.autocompleteItems[widget.autocompleteIndex],
+                );
+              } else if (widget.enabled) {
+                widget.onSend();
+              }
             },
             const SingleActivator(LogicalKeyboardKey.numpadEnter): () {
-              if (widget.enabled) widget.onSend();
+              if (hasAutocomplete) {
+                widget.onAutocompleteSelect(
+                  widget.autocompleteItems[widget.autocompleteIndex],
+                );
+              } else if (widget.enabled) {
+                widget.onSend();
+              }
             },
           },
           child: TextField(
@@ -2121,6 +2404,12 @@ class _ComposerState extends State<_Composer> {
                       ),
                     ),
                   ?widget.banner,
+                  ComposerAutocompleteBar(
+                    items: widget.autocompleteItems,
+                    selectedIndex: widget.autocompleteIndex,
+                    onSelect: widget.onAutocompleteSelect,
+                    onHover: widget.onAutocompleteHover,
+                  ),
                   PendingAttachmentsBar(
                     attachments: widget.pendingAttachments,
                     onRemove: widget.onRemoveAttachment,

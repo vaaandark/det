@@ -22,6 +22,11 @@ abstract final class DetClient {
     return Client(
       clientName,
       database: database,
+      importantStateEvents: {
+        EventTypes.RoomPinnedEvents,
+        EventTypes.RoomJoinRules,
+        EventTypes.HistoryVisibility,
+      },
       verificationMethods: {
         KeyVerificationMethod.emoji,
         KeyVerificationMethod.numbers,

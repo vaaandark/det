@@ -1,0 +1,200 @@
+// Headless live verification of Matrix APIs added in v0.2.0:
+// devices list/rename, public room directory, user directory search,
+// per-room push rules, pinned events, join rules, history visibility,
+// room encryption enablement, and ignored users.
+//
+// Run via:
+//   set -a && source .env.local && set +a && cd app && dart run tool/smoke_features.dart
+import 'dart:io';
+
+import 'package:matrix/matrix.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<void> _syncUntil(
+  Client client,
+  bool Function() ready, {
+  int maxRounds = 5,
+}) async {
+  for (var i = 0; i < maxRounds; i++) {
+    if (ready()) return;
+    await client.oneShotSync(timeout: const Duration(seconds: 10));
+    if (ready()) return;
+  }
+}
+
+Future<void> main() async {
+  final server = Platform.environment['DET_HOMESERVER'];
+  final user = Platform.environment['DET_USER'];
+  final password = Platform.environment['DET_PASSWORD'];
+
+  if (server == null || user == null || password == null) {
+    stderr.writeln(
+      'missing DET_HOMESERVER / DET_USER / DET_PASSWORD in the environment',
+    );
+    exit(2);
+  }
+
+  sqfliteFfiInit();
+  final database = await MatrixSdkDatabase.init(
+    'det_smoke_features',
+    database: await databaseFactoryFfi.openDatabase(inMemoryDatabasePath),
+  );
+  final client = Client(
+    'Det Feature Smoke',
+    database: database,
+    importantStateEvents: {
+      EventTypes.RoomPinnedEvents,
+      EventTypes.RoomJoinRules,
+      EventTypes.HistoryVisibility,
+      EventTypes.Encryption,
+    },
+  );
+  await client.init(waitForFirstSync: false);
+
+  String? tempRoomId;
+  try {
+    await client.checkHomeserver(Uri.parse(server));
+    await client.login(
+      LoginType.mLoginPassword,
+      identifier: AuthenticationUserIdentifier(user: user),
+      password: password,
+      initialDeviceDisplayName: 'det-feature-smoke',
+    );
+    await client.oneShotSync(timeout: const Duration(seconds: 20));
+    stdout.writeln('1. login + sync ok');
+
+    // Device list & rename on our temporary smoke device.
+    final devices = await client.getDevices();
+    if (devices == null || devices.isEmpty) {
+      throw StateError('getDevices returned empty');
+    }
+    await client.updateDevice(
+      client.deviceID!,
+      displayName: 'det-feature-smoke-renamed',
+    );
+    final refreshed = await client.getDevices();
+    final selfDevice = refreshed?.firstWhere(
+      (d) => d.deviceId == client.deviceID,
+    );
+    if (selfDevice?.displayName != 'det-feature-smoke-renamed') {
+      throw StateError('device rename did not stick');
+    }
+    stdout.writeln('2. devices list (${devices.length}) + rename ok');
+
+    // Public rooms directory (Explore).
+    final pub = await client.queryPublicRooms(limit: 5);
+    stdout.writeln('3. queryPublicRooms ok (${pub.chunk.length} returned)');
+
+    // User directory search (Start DM).
+    final localpart = client.userID!.localpart;
+    final users = await client.searchUserDirectory(
+      localpart.isEmpty ? 'a' : localpart,
+      limit: 5,
+    );
+    stdout.writeln('4. searchUserDirectory ok (${users.results.length} found)');
+
+    // Create a temporary unencrypted room to exercise room APIs cleanly.
+    tempRoomId = await client.createGroupChat(
+      groupName: 'det-smoke-temp',
+      preset: CreateRoomPreset.privateChat,
+      visibility: Visibility.private,
+      enableEncryption: false,
+    );
+    await _syncUntil(
+      client,
+      () => client.getRoomById(RoomId(tempRoomId!)) != null,
+    );
+    final room = client.getRoomById(RoomId(tempRoomId))!;
+
+    // Send emote (/me) + pin + unpin.
+    final eventId = await room.sendTextEvent(
+      'tests features',
+      msgtype: MessageTypes.Emote,
+      parseCommands: false,
+    );
+    if (eventId == null) throw StateError('sendTextEvent returned null');
+    await room.setPinnedEvents([EventId(eventId)]);
+    await _syncUntil(
+      client,
+      () => room.pinnedEventIds.contains(EventId(eventId)),
+    );
+    if (!room.pinnedEventIds.contains(EventId(eventId))) {
+      throw StateError(
+        'pinned event not synced: sent=$eventId synced=${room.pinnedEventIds}',
+      );
+    }
+    await room.setPinnedEvents([]);
+    await _syncUntil(client, () => room.pinnedEventIds.isEmpty);
+    stdout.writeln('5. emote + pin/unpin ok');
+
+    // Per-room push rules.
+    await room.setPushRuleState(PushRuleState.dontNotify);
+    await _syncUntil(
+      client,
+      () => room.pushRuleState == PushRuleState.dontNotify,
+    );
+    if (room.pushRuleState != PushRuleState.dontNotify) {
+      throw StateError('mute push rule did not apply');
+    }
+    await room.setPushRuleState(PushRuleState.mentionsOnly);
+    await _syncUntil(
+      client,
+      () => room.pushRuleState == PushRuleState.mentionsOnly,
+    );
+    if (room.pushRuleState != PushRuleState.mentionsOnly) {
+      throw StateError('mentionsOnly push rule did not apply');
+    }
+    await room.setPushRuleState(PushRuleState.notify);
+    stdout.writeln('6. room push rules (mute/mentions/all) ok');
+
+    // Join rules + history visibility + enable encryption.
+    await room.setJoinRules(JoinRules.knock);
+    await room.setHistoryVisibility(HistoryVisibility.joined);
+    await _syncUntil(
+      client,
+      () =>
+          room.joinRules == JoinRules.knock &&
+          room.historyVisibility == HistoryVisibility.joined,
+    );
+    if (room.joinRules != JoinRules.knock) {
+      throw StateError('joinRules did not update to knock');
+    }
+    if (room.historyVisibility != HistoryVisibility.joined) {
+      throw StateError('historyVisibility did not update to joined');
+    }
+    await room.enableEncryption();
+    await _syncUntil(client, () => room.encrypted);
+    if (!room.encrypted) {
+      throw StateError('enableEncryption did not stick');
+    }
+    stdout.writeln('7. join rules + history visibility + enableEncryption ok');
+
+    // Ignored user round-trip (restore cleanly afterwards).
+    final dummyId = UserId('@det_smoke_dummy:${client.userID!.domain}');
+    await client.ignoreUser(dummyId);
+    await _syncUntil(client, () => client.ignoredUsers.contains(dummyId));
+    if (!client.ignoredUsers.contains(dummyId)) {
+      throw StateError('ignoreUser did not stick');
+    }
+    await client.unignoreUser(dummyId);
+    await _syncUntil(client, () => !client.ignoredUsers.contains(dummyId));
+    if (client.ignoredUsers.contains(dummyId)) {
+      throw StateError('unignoreUser did not clear');
+    }
+    stdout.writeln('8. ignore/unignore user ok');
+  } finally {
+    if (tempRoomId != null && client.isLogged()) {
+      try {
+        await client.leaveRoom(RoomId(tempRoomId));
+        await client.forgetRoom(RoomId(tempRoomId));
+      } catch (_) {}
+    }
+    if (client.isLogged()) {
+      try {
+        await client.logout();
+      } catch (_) {}
+    }
+  }
+  stdout.writeln('ALL LIVE MATRIX FEATURE CHECKS PASSED');
+  exit(0);
+}

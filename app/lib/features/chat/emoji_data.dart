@@ -39,6 +39,21 @@ class EmojiCatalog {
 
   final List<EmojiGroup> groups;
 
+  List<EmojiEntry> forCategory(String id) {
+    for (final group in groups) {
+      if (group.id == id) return group.emojis;
+    }
+    return groups.isEmpty ? const [] : groups.first.emojis;
+  }
+
+  Iterable<EmojiEntry> search(String query) sync* {
+    for (final group in groups) {
+      for (final entry in group.emojis) {
+        if (entry.matches(query)) yield entry;
+      }
+    }
+  }
+
   static EmojiCatalog? _cache;
 
   static Future<EmojiCatalog> load() async {

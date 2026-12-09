@@ -8,7 +8,9 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
+import '../../ui/format.dart';
 import '../../ui/theme.dart';
+import 'ignored_users_page.dart';
 import 'verification_page.dart';
 
 typedef _IdentityState = ({
@@ -29,6 +31,7 @@ class SecurityPage extends StatefulWidget {
 
 class _SecurityPageState extends State<SecurityPage> {
   _IdentityState? _state;
+  List<Device> _serverDevices = const [];
   Object? _error;
   bool _loading = true;
   bool _working = false;
@@ -110,12 +113,19 @@ class _SecurityPageState extends State<SecurityPage> {
       });
     }
     try {
-      final state = await widget.client.getCryptoIdentityState().timeout(
-        const Duration(seconds: 30),
-      );
+      final results = await Future.wait([
+        widget.client.getCryptoIdentityState().timeout(
+          const Duration(seconds: 30),
+        ),
+        widget.client
+            .getDevices()
+            .timeout(const Duration(seconds: 20))
+            .catchError((_) => null),
+      ]);
       if (!mounted) return;
       setState(() {
-        _state = state;
+        _state = results[0] as _IdentityState;
+        _serverDevices = (results[1] as List<Device>?) ?? const [];
         _loading = false;
       });
     } catch (error) {
@@ -306,6 +316,138 @@ class _SecurityPageState extends State<SecurityPage> {
     );
   }
 
+  Future<String?> _promptPassword() async {
+    final controller = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: context.det.surface,
+        title: Text(context.l10n.uiaTitle),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          decoration: InputDecoration(labelText: context.l10n.accountPassword),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: Text(context.l10n.continueLabel),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (password == null || password.isEmpty) return null;
+    return password;
+  }
+
+  Future<void> _renameDevice(String deviceId, String currentName) async {
+    final controller = TextEditingController(text: currentName);
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.renameDevice),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: context.l10n.deviceNameLabel),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.l10n.save),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (nextName == null || nextName.isEmpty || nextName == currentName) return;
+
+    setState(() => _working = true);
+    try {
+      await widget.client.updateDevice(deviceId, displayName: nextName);
+      if (!mounted) return;
+      _info(context.l10n.deviceRenamed);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.saveFailed('$error'));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _deleteDevice(String deviceId, String label) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.deleteDeviceTitle),
+        content: Text(context.l10n.deleteDeviceBody(label)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.det.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.deleteDevice),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _working = true);
+    try {
+      try {
+        await widget.client.deleteDevice(deviceId);
+      } on MatrixException catch (error) {
+        if (!error.requireAdditionalAuthentication || error.session == null) {
+          rethrow;
+        }
+        if (!mounted) return;
+        final password = await _promptPassword();
+        if (password == null) return;
+        await widget.client.deleteDevice(
+          deviceId,
+          auth: AuthenticationData(
+            type: AuthenticationTypes.password,
+            session: error.session,
+            additionalFields: {
+              'identifier': {
+                'type': AuthenticationIdentifierTypes.userId,
+                'user': widget.client.userID,
+              },
+              'password': password,
+            },
+          ),
+        );
+      }
+      if (!mounted) return;
+      _info(context.l10n.deviceDeleted);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.actionFailed('$error'));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Future<void> _verifyDevice(DeviceKeys device) async {
     final encryption = widget.client.encryption;
     final userId = widget.client.userID;
@@ -476,7 +618,36 @@ class _SecurityPageState extends State<SecurityPage> {
             const SizedBox(height: 8),
             ..._devices(context, textTheme),
           ],
-          const SizedBox(height: 26),
+          const SizedBox(height: 24),
+          Container(
+            decoration: BoxDecoration(
+              color: context.det.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: context.det.line),
+            ),
+            child: ListTile(
+              leading: Icon(
+                Icons.person_off_outlined,
+                color: context.det.accent,
+              ),
+              title: Text(context.l10n.ignoredUsers),
+              subtitle: Text(
+                '${widget.client.ignoredUsers.length}',
+                style: textTheme.labelSmall,
+              ),
+              trailing: Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: context.det.textDim,
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => IgnoredUsersPage(client: widget.client),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
           Text(
             context.l10n.recoveryKeyFootnote,
             style: textTheme.labelSmall?.copyWith(height: 1.5),
@@ -489,68 +660,157 @@ class _SecurityPageState extends State<SecurityPage> {
   List<Widget> _devices(BuildContext context, TextTheme textTheme) {
     final userId = widget.client.userID;
     if (userId == null) return const [];
-    final devices =
-        widget.client.userDeviceKeys[userId]?.deviceKeys.values.toList() ??
-        <DeviceKeys>[];
-    if (devices.isEmpty) {
+    final keyMap =
+        widget.client.userDeviceKeys[userId]?.deviceKeys ??
+        const <String, DeviceKeys>{};
+    final byId = <String, ({Device? meta, DeviceKeys? keys})>{};
+    for (final dev in _serverDevices) {
+      byId[dev.deviceId] = (meta: dev, keys: keyMap[dev.deviceId]);
+    }
+    for (final entry in keyMap.entries) {
+      byId.putIfAbsent(entry.key, () => (meta: null, keys: entry.value));
+    }
+    if (byId.isEmpty) {
       return [Text(context.l10n.devicesNotLoaded, style: textTheme.bodySmall)];
     }
-    devices.sort((a, b) {
-      final aSelf = a.deviceId == widget.client.deviceID;
-      final bSelf = b.deviceId == widget.client.deviceID;
-      if (aSelf != bSelf) return aSelf ? -1 : 1;
-      return (a.deviceId ?? '').compareTo(b.deviceId ?? '');
-    });
+
+    final entries = byId.entries.toList()
+      ..sort((a, b) {
+        final aSelf = a.key == widget.client.deviceID;
+        final bSelf = b.key == widget.client.deviceID;
+        if (aSelf != bSelf) return aSelf ? -1 : 1;
+        final aTs = a.value.meta?.lastSeenTs ?? 0;
+        final bTs = b.value.meta?.lastSeenTs ?? 0;
+        if (aTs != bTs) return bTs.compareTo(aTs);
+        return a.key.compareTo(b.key);
+      });
+
+    final locale = Localizations.localeOf(context).toString();
+    final palette = context.det;
 
     return [
-      for (final device in devices)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Icon(
-                device.verified
-                    ? Icons.verified_outlined
-                    : Icons.devices_other_outlined,
-                size: 18,
-                color: device.verified
-                    ? context.det.accent
-                    : context.det.textDim,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (device.unsigned?['device_display_name'] as String?) ??
-                          device.deviceId ??
-                          context.l10n.unknownDevice,
-                      style: textTheme.bodyMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      device.deviceId ?? '',
-                      style: textTheme.labelSmall?.copyWith(
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (device.deviceId == widget.client.deviceID)
-                _Tag(text: context.l10n.thisMachine)
-              else if (!device.verified)
-                TextButton(
-                  onPressed: _working ? null : () => _verifyDevice(device),
-                  child: Text(context.l10n.verify),
-                )
-              else
-                _Tag(text: context.l10n.trusted),
-            ],
-          ),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: palette.line),
         ),
+        child: Column(
+          children: [
+            for (var i = 0; i < entries.length; i++) ...[
+              if (i > 0) Divider(height: 1, color: palette.line),
+              Builder(
+                builder: (context) {
+                  final deviceId = entries[i].key;
+                  final meta = entries[i].value.meta;
+                  final keys = entries[i].value.keys;
+                  final isSelf = deviceId == widget.client.deviceID;
+                  final verified = keys?.verified ?? false;
+                  final displayName =
+                      meta?.displayName?.trim().isNotEmpty == true
+                      ? meta!.displayName!.trim()
+                      : (keys?.unsigned?['device_display_name'] as String?) ??
+                            deviceId;
+                  final lastSeen = meta?.lastSeenTs != null
+                      ? formatStamp(
+                          DateTime.fromMillisecondsSinceEpoch(
+                            meta!.lastSeenTs!,
+                          ),
+                          locale,
+                        )
+                      : null;
+                  final details = <String>[
+                    deviceId,
+                    if (meta?.lastSeenIp != null &&
+                        meta!.lastSeenIp!.isNotEmpty)
+                      meta.lastSeenIp!,
+                    if (lastSeen != null) context.l10n.lastSeen(lastSeen),
+                  ].join(' · ');
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          verified
+                              ? Icons.verified_outlined
+                              : Icons.devices_other_outlined,
+                          size: 18,
+                          color: verified ? palette.accent : palette.textDim,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                displayName,
+                                style: textTheme.bodyMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                details,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isSelf)
+                          _Tag(text: context.l10n.thisMachine)
+                        else if (keys != null && !verified)
+                          TextButton(
+                            onPressed: _working
+                                ? null
+                                : () => _verifyDevice(keys),
+                            child: Text(context.l10n.verify),
+                          )
+                        else if (verified)
+                          _Tag(text: context.l10n.trusted),
+                        PopupMenuButton<String>(
+                          enabled: !_working,
+                          icon: Icon(
+                            Icons.more_vert,
+                            size: 18,
+                            color: palette.textDim,
+                          ),
+                          onSelected: (action) {
+                            if (action == 'rename') {
+                              _renameDevice(deviceId, displayName);
+                            } else if (action == 'delete') {
+                              _deleteDevice(deviceId, displayName);
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text(context.l10n.renameDevice),
+                            ),
+                            if (!isSelf)
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(
+                                  context.l10n.deleteDevice,
+                                  style: TextStyle(color: palette.danger),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
     ];
   }
 }
