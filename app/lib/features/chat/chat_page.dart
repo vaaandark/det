@@ -17,6 +17,7 @@ import '../../ui/theme.dart';
 import 'attachments.dart';
 import 'emoji_picker.dart';
 import 'image_packs.dart';
+import 'location_card.dart';
 import 'media_players.dart';
 import 'poll_card.dart';
 
@@ -302,6 +303,26 @@ class _ChatPageState extends State<ChatPage> {
     return showCreatePollDialog(context: context, room: widget.room);
   }
 
+  Future<void> _shareLocation() async {
+    final location = await showShareLocationDialog(context);
+    if (!mounted || location == null) return;
+    final body =
+        location.description ??
+        '${location.latitude.toStringAsFixed(5)}, '
+            '${location.longitude.toStringAsFixed(5)}';
+    try {
+      await widget.room.sendLocation(
+        body,
+        'geo:${location.latitude},${location.longitude}',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
+      );
+    }
+  }
+
   void _openThread(Event root) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -551,6 +572,7 @@ class _ChatPageState extends State<ChatPage> {
             onAttach: _pickAttachment,
             onEmoji: _openEmojiPicker,
             onPoll: _createPoll,
+            onLocation: _shareLocation,
             emojiBoard: _emojiBoard,
             banner: _composerBanner(context),
             typing: _typingText(context),
@@ -921,6 +943,9 @@ class _EventRow extends StatelessWidget {
     }
     if (event.messageType == MessageTypes.Image) {
       return AttachmentImage(event: event);
+    }
+    if (event.messageType == MessageTypes.Location) {
+      return LocationCard(event: event);
     }
     if (_isMedia) {
       if (event.messageType == MessageTypes.Video) {
@@ -1392,6 +1417,7 @@ class _Composer extends StatefulWidget {
     required this.onAttach,
     required this.onEmoji,
     required this.onPoll,
+    required this.onLocation,
     required this.emojiBoard,
     this.banner,
     this.typing,
@@ -1405,6 +1431,7 @@ class _Composer extends StatefulWidget {
   final VoidCallback onAttach;
   final VoidCallback onEmoji;
   final VoidCallback onPoll;
+  final VoidCallback onLocation;
   final Widget Function(VoidCallback close) emojiBoard;
   final Widget? banner;
   final String? typing;
@@ -1522,6 +1549,15 @@ class _ComposerState extends State<_Composer> {
                                     ),
                                   ),
                                 ),
+                              ),
+                              IconButton(
+                                onPressed: widget.enabled
+                                    ? widget.onLocation
+                                    : null,
+                                tooltip: context.l10n.shareLocation,
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.location_on_outlined),
+                                color: context.det.textDim,
                               ),
                               IconButton(
                                 onPressed: widget.enabled

@@ -325,5 +325,12 @@
   "removeFavorite": "取消收藏",
   "setLowPriority": "设为低优先级",
   "unsetLowPriority": "移出低优先级",
-  "lowPriorityEmpty": "没有低优先级房间"
+  "lowPriorityEmpty": "没有低优先级房间",
+  "location": "位置",
+  "shareLocation": "分享位置",
+  "latitude": "纬度",
+  "longitude": "经度",
+  "locationDescription": "描述（可选）",
+  "locationInvalid": "请输入有效纬度（-90…90）和经度（-180…180）",
+  "openInMaps": "在地图中打开"
 }

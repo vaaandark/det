@@ -126,6 +126,7 @@ String previewFor(Room room, AppLocalizations l10n) {
   final media = switch (event.messageType) {
     MessageTypes.Image => l10n.image,
     MessageTypes.Sticker => l10n.sticker,
+    MessageTypes.Location => l10n.location,
     MessageTypes.Video => l10n.video,
     MessageTypes.Audio => l10n.audio,
     MessageTypes.File => l10n.file,

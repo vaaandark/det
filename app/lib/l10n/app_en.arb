@@ -447,5 +447,12 @@
   "removeFavorite": "Remove from favorites",
   "setLowPriority": "Move to low priority",
   "unsetLowPriority": "Remove from low priority",
-  "lowPriorityEmpty": "No low priority rooms"
+  "lowPriorityEmpty": "No low priority rooms",
+  "location": "Location",
+  "shareLocation": "Share location",
+  "latitude": "Latitude",
+  "longitude": "Longitude",
+  "locationDescription": "Description (optional)",
+  "locationInvalid": "Enter a valid latitude (-90…90) and longitude (-180…180)",
+  "openInMaps": "Open in maps"
 }
