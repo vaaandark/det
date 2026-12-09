@@ -192,14 +192,17 @@ class _DetRootState extends State<DetRoot> {
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) {
           final media = MediaQuery.of(context);
-          return MediaQuery(
-            data: media.copyWith(
-              textScaler: media.textScaler.clamp(
-                minScaleFactor: 0.9,
-                maxScaleFactor: 1.4,
+          return AppSettingsScope(
+            settings: settings,
+            child: MediaQuery(
+              data: media.copyWith(
+                textScaler: media.textScaler.clamp(
+                  minScaleFactor: 0.9,
+                  maxScaleFactor: 1.4,
+                ),
               ),
+              child: child ?? const SizedBox.shrink(),
             ),
-            child: child ?? const SizedBox.shrink(),
           );
         },
         home: _home(),

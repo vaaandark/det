@@ -2,25 +2,30 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
+import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
-import '../rooms/room_info_page.dart';
-import '../settings/security_page.dart';
-import '../search/search_page.dart';
-import 'thread_page.dart';
+import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../rooms/room_info_page.dart';
+import '../search/search_page.dart';
+import '../settings/security_page.dart';
 import 'attachments.dart';
+import 'clipboard_attachments_bar.dart';
+import 'clipboard_paste.dart';
 import 'emoji_picker.dart';
 import 'image_packs.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'poll_card.dart';
+import 'thread_page.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.room, this.embedded = false});
@@ -52,6 +57,8 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _threadProbed = {};
   ImagePacks _packs = const ImagePacks();
   bool _loadingPacks = false;
+  final List<PastedAttachment> _pendingAttachments = [];
+  void Function()? _disposeWebPaste;
 
   Client get _client => widget.room.client;
 
@@ -63,12 +70,20 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {});
       _loadPacks();
     });
+    _disposeWebPaste = listenWebPaste(_stageAttachments);
+    if (!kIsWeb) {
+      HardwareKeyboard.instance.addHandler(_handlePagePasteKey);
+    }
     _loadTimeline();
     _loadPacks();
   }
 
   @override
   void dispose() {
+    if (!kIsWeb) {
+      HardwareKeyboard.instance.removeHandler(_handlePagePasteKey);
+    }
+    _disposeWebPaste?.call();
     if (DetNotifications.activeRoomId.value == widget.room.id) {
       DetNotifications.activeRoomId.value = null;
     }
@@ -80,6 +95,46 @@ class _ChatPageState extends State<ChatPage> {
     _input.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Allows pasting images/files with Ctrl/Cmd+V even before the input field
+  /// is focused (for example right after selecting a room).
+  bool _handlePagePasteKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted || _focus.hasFocus) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final modifier = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (!modifier ||
+        keyboard.isAltPressed ||
+        event.logicalKey != LogicalKeyboardKey.keyV) {
+      return false;
+    }
+    // Only handle if this route is currently active.
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    _pasteFromClipboard(fallbackToText: false);
+    return true;
+  }
+
+  void _stageAttachments(List<PastedAttachment> items) {
+    if (!mounted || items.isEmpty) return;
+    setState(() => _pendingAttachments.addAll(items));
+    _focus.requestFocus();
+  }
+
+  Future<void> _pasteFromClipboard({required bool fallbackToText}) async {
+    final attachments = await readClipboardAttachments();
+    if (!mounted) return;
+    if (attachments.isNotEmpty) {
+      _stageAttachments(attachments);
+      return;
+    }
+    if (!fallbackToText) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text;
+    if (text != null && text.isNotEmpty) {
+      _insertText(text);
+      _onInputChanged(_input.text);
+    }
   }
 
   Future<void> _loadPacks() async {
@@ -265,7 +320,8 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
+    final attachments = List<PastedAttachment>.from(_pendingAttachments);
+    if ((text.isEmpty && attachments.isEmpty) || _sending) return;
 
     final replyTo = _replyTo;
     final editing = _editing;
@@ -274,19 +330,38 @@ class _ChatPageState extends State<ChatPage> {
       _sending = true;
       _replyTo = null;
       _editing = null;
+      _pendingAttachments.clear();
     });
+    final failedAttachments = <PastedAttachment>[];
+    var textSent = text.isEmpty;
     try {
-      if (editing != null) {
-        await widget.room.sendTextEvent(text, editEventId: editing.eventId);
-      } else {
-        await widget.room.sendTextEvent(text, inReplyTo: replyTo);
+      for (var i = 0; i < attachments.length; i++) {
+        try {
+          await sendPastedAttachment(widget.room, attachments[i]);
+        } catch (error) {
+          failedAttachments.addAll(attachments.sublist(i));
+          rethrow;
+        }
+      }
+      if (text.isNotEmpty) {
+        if (editing != null) {
+          await widget.room.sendTextEvent(text, editEventId: editing.eventId);
+        } else {
+          await widget.room.sendTextEvent(text, inReplyTo: replyTo);
+        }
+        textSent = true;
       }
     } catch (error) {
       if (!mounted) return;
-      _input.text = text;
+      if (!textSent) _input.text = text;
       setState(() {
-        _replyTo = replyTo;
-        _editing = editing;
+        if (!textSent) {
+          _replyTo = replyTo;
+          _editing = editing;
+        }
+        if (failedAttachments.isNotEmpty) {
+          _pendingAttachments.insertAll(0, failedAttachments);
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.sendFailed('$error'))),
@@ -472,18 +547,14 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _sending = true);
     try {
       final bytes = await picked.readAsBytes();
-      final mime = picked.mimeType ?? '';
+      final mime = picked.mimeType ?? inferMimeType(name);
       final file = mime.startsWith('image/')
           ? await MatrixImageFile.create(
               bytes: bytes,
               name: name,
               mimeType: mime,
             )
-          : MatrixFile.fromMimeType(
-              bytes: bytes,
-              name: name,
-              mimeType: picked.mimeType,
-            );
+          : MatrixFile.fromMimeType(bytes: bytes, name: name, mimeType: mime);
       await widget.room.sendFileEvent(file);
     } catch (error) {
       if (mounted) {
@@ -526,22 +597,33 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
+    final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
+    final layout = AppSettingsScope.chatLayoutOf(context);
     final needsKeys =
         room.encrypted &&
         (_timeline?.events.any((event) => event.isUnableToDecrypt) ?? false);
-    final subtitle = room.encrypted
+    final topic = room.topic.trim();
+    final subtitle = topic.isNotEmpty
+        ? topic
+        : room.encrypted
         ? context.l10n.encrypted
         : room.isDirectChat
         ? context.l10n.directChat
         : context.l10n.groupChat;
 
     return Scaffold(
+      backgroundColor: palette.ink,
       appBar: AppBar(
-        backgroundColor: context.det.ink,
+        toolbarHeight: 58,
+        backgroundColor: palette.ink,
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? 16 : 4,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: palette.line),
+        ),
         actions: [
           IconButton(
             onPressed: () => Navigator.of(context).push(
@@ -550,39 +632,67 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             tooltip: context.l10n.search,
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.search, size: 20),
+            color: palette.textDim,
           ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
             ),
             tooltip: context.l10n.roomInfo,
-            icon: const Icon(Icons.info_outline),
+            icon: const Icon(Icons.info_outline, size: 20),
+            color: palette.textDim,
           ),
+          const SizedBox(width: 6),
         ],
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              roomName(room),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleMedium,
-            ),
-            Row(
+        title: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Row(
               children: [
-                if (room.encrypted) ...[
-                  Icon(
-                    Icons.lock_outline,
-                    size: 11,
-                    color: context.det.textDim,
+                RoomAvatar(room: room, size: 34, radius: 10),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          if (room.encrypted) ...[
+                            Icon(
+                              Icons.lock_outline,
+                              size: 13,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          Expanded(
+                            child: Text(
+                              roomName(room),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 3),
-                ],
-                Text(subtitle, style: textTheme.labelSmall),
+                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
       body: Column(
@@ -592,11 +702,14 @@ class _ChatPageState extends State<ChatPage> {
                   ?.content['replacement_room']
               case final String replacement)
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-              color: context.det.surfaceHigh,
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(bottom: BorderSide(color: palette.line)),
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.upgrade, size: 16, color: context.det.accent),
+                  Icon(Icons.upgrade, size: 16, color: palette.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -614,11 +727,18 @@ class _ChatPageState extends State<ChatPage> {
             ),
           if (needsKeys)
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-              color: context.det.surfaceHigh,
+              padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: palette.danger.withValues(alpha: 0.08),
+                border: Border(
+                  bottom: BorderSide(
+                    color: palette.danger.withValues(alpha: 0.25),
+                  ),
+                ),
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.lock_outline, size: 18, color: context.det.danger),
+                  Icon(Icons.lock_outline, size: 18, color: palette.danger),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -646,7 +766,7 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
-          Expanded(child: _buildTimeline()),
+          Expanded(child: _buildTimeline(layout)),
           _Composer(
             controller: _input,
             focusNode: _focus,
@@ -654,8 +774,16 @@ class _ChatPageState extends State<ChatPage> {
             onSend: _send,
             onEmoji: _openEmojiPicker,
             onMore: _showComposeMenu,
+            onPaste: () => _pasteFromClipboard(fallbackToText: true),
             emojiBoard: _emojiBoard,
             banner: _composerBanner(context),
+            pendingAttachments: _pendingAttachments,
+            onRemoveAttachment: (index) {
+              setState(() => _pendingAttachments.removeAt(index));
+            },
+            onClearAttachments: () {
+              setState(() => _pendingAttachments.clear());
+            },
             typing: _typingText(context),
             onChanged: _onInputChanged,
           ),
@@ -664,7 +792,21 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildTimeline() {
+  static bool _isSameDay(DateTime a, DateTime b) {
+    final la = a.toLocal();
+    final lb = b.toLocal();
+    return la.year == lb.year && la.month == lb.month && la.day == lb.day;
+  }
+
+  static bool _isHiddenEvent(Event event) {
+    return event.type == EventTypes.Reaction ||
+        event.type == PollEventContent.responseType ||
+        event.type == PollEventContent.endType ||
+        event.relationshipType == RelationshipTypes.edit ||
+        event.relationshipType == RelationshipTypes.thread;
+  }
+
+  Widget _buildTimeline(ChatLayout layout) {
     if (_error != null) {
       return _CenteredMessage(
         title: context.l10n.loadMessagesFailed,
@@ -687,45 +829,81 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
-    final events = timeline.events;
-    if (events.isEmpty) {
+    final visibleEvents = timeline.events
+        .where((event) => !_isHiddenEvent(event))
+        .toList();
+    if (visibleEvents.isEmpty) {
       return _CenteredMessage(
         title: context.l10n.noMessages,
         detail: context.l10n.saySomething,
       );
     }
 
-    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.78, 620.0);
+    final width = MediaQuery.sizeOf(context).width;
+    final maxBubbleWidth = math.min(width * 0.72, 620.0);
+    final locale = Localizations.localeOf(context).toString();
 
     return ListView.builder(
       reverse: true,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      itemCount: events.length + 1,
+      padding: EdgeInsets.fromLTRB(
+        layout == ChatLayout.stream ? 16 : 14,
+        12,
+        layout == ChatLayout.stream ? 16 : 14,
+        12,
+      ),
+      itemCount: visibleEvents.length + 1,
       itemBuilder: (context, index) {
-        if (index == events.length) {
+        if (index == visibleEvents.length) {
           return _historyLoader(timeline);
         }
 
-        final event = events[index];
-        final older = index + 1 < events.length ? events[index + 1] : null;
-        final showSender =
+        final event = visibleEvents[index];
+        final older = index + 1 < visibleEvents.length
+            ? visibleEvents[index + 1]
+            : null;
+        final showDayDivider =
             older == null ||
+            !_isSameDay(event.originServerTs, older.originServerTs);
+        final closeInTime =
+            older != null &&
+            event.originServerTs.difference(older.originServerTs).inMinutes <=
+                5;
+        final showHeader =
+            showDayDivider ||
             older.senderId != event.senderId ||
-            older.type != event.type;
+            older.type != event.type ||
+            !closeInTime;
 
-        return _EventRow(
+        final row = _EventRow(
           event: event,
           room: widget.room,
           timeline: timeline,
+          layout: layout,
           own: event.senderId == _client.userID,
-          showSender: showSender,
-          maxWidth: maxWidth,
+          showHeader: showHeader,
+          maxBubbleWidth: maxBubbleWidth,
           packs: _packs,
           onReply: _startReply,
           onEdit: _startEdit,
           onDelete: _deleteEvent,
           onCopy: _copyEvent,
           onOpenThread: _openThread,
+        );
+
+        if (!showDayDivider) return row;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DayDivider(
+              label: formatDayDivider(
+                event.originServerTs,
+                locale,
+                context.l10n,
+              ),
+            ),
+            row,
+          ],
         );
       },
     );
@@ -753,6 +931,40 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
+class _DayDivider extends StatelessWidget {
+  const _DayDivider({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, color: palette.line)),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.line),
+            ),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(fontSize: 11),
+            ),
+          ),
+          Expanded(child: Divider(height: 1, color: palette.line)),
+        ],
+      ),
+    );
+  }
+}
+
 String? _reactionKeyOf(dynamic content) {
   if (content is! Map) return null;
   final direct = content['key'];
@@ -765,14 +977,15 @@ String? _reactionKeyOf(dynamic content) {
   return null;
 }
 
-class _EventRow extends StatelessWidget {
+class _EventRow extends StatefulWidget {
   const _EventRow({
     required this.event,
     required this.room,
     required this.timeline,
+    required this.layout,
     required this.own,
-    required this.showSender,
-    required this.maxWidth,
+    required this.showHeader,
+    required this.maxBubbleWidth,
     required this.packs,
     required this.onReply,
     required this.onEdit,
@@ -784,15 +997,27 @@ class _EventRow extends StatelessWidget {
   final Event event;
   final Room room;
   final Timeline timeline;
+  final ChatLayout layout;
   final bool own;
-  final bool showSender;
-  final double maxWidth;
+  final bool showHeader;
+  final double maxBubbleWidth;
   final ImagePacks packs;
   final void Function(Event event) onReply;
   final void Function(Event event) onEdit;
   final void Function(Event event) onDelete;
   final void Function(Event event) onCopy;
   final void Function(Event event) onOpenThread;
+
+  @override
+  State<_EventRow> createState() => _EventRowState();
+}
+
+class _EventRowState extends State<_EventRow> {
+  bool _hovered = false;
+
+  Event get event => widget.event;
+  Room get room => widget.room;
+  Timeline get timeline => widget.timeline;
 
   bool get _isMedia =>
       event.type == EventTypes.Message &&
@@ -827,13 +1052,6 @@ class _EventRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (event.type == EventTypes.Reaction ||
-        event.type == PollEventContent.responseType ||
-        event.type == PollEventContent.endType ||
-        event.relationshipType == RelationshipTypes.edit ||
-        event.relationshipType == RelationshipTypes.thread) {
-      return const SizedBox.shrink();
-    }
     final isPoll = event.type == PollEventContent.startType;
     if (!isPoll &&
         event.type != EventTypes.Message &&
@@ -843,12 +1061,19 @@ class _EventRow extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: context.det.textDim,
-              height: 1.4,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: context.det.inkSoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: context.det.textDim,
+                height: 1.4,
+              ),
             ),
           ),
         ),
@@ -857,18 +1082,53 @@ class _EventRow extends StatelessWidget {
 
     if (event.redacted) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Text(
-          context.l10n.messageDeleted,
-          style: TextStyle(
-            fontSize: 12,
-            fontStyle: FontStyle.italic,
-            color: context.det.textDim,
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+        child: Align(
+          alignment: widget.layout == ChatLayout.bubble && widget.own
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: Text(
+            context.l10n.messageDeleted,
+            style: TextStyle(
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+              color: context.det.textDim,
+            ),
           ),
         ),
       );
     }
 
+    final bodyWidget = widget.layout == ChatLayout.stream
+        ? _buildStreamRow(context, isPoll: isPoll)
+        : _buildBubbleRow(context, isPoll: isPoll);
+
+    final compact = MediaQuery.sizeOf(context).width < 700;
+    return MouseRegion(
+      onEnter: compact ? null : (_) => setState(() => _hovered = true),
+      onExit: compact ? null : (_) => setState(() => _hovered = false),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          bodyWidget,
+          if (!compact && _hovered)
+            Positioned(
+              top: 0,
+              right: 4,
+              child: _HoverActionBar(
+                onReact: () => _showPicker(context),
+                onReply: () => widget.onReply(event),
+                onThread: () => widget.onOpenThread(event),
+                onMore: () => _showActions(context),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStreamRow(BuildContext context, {required bool isPoll}) {
+    final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
     final display = event.getDisplayEvent(timeline);
     final body = event.inReplyToEventId() != null
@@ -877,137 +1137,128 @@ class _EventRow extends StatelessWidget {
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
     final reactions = _reactions();
     final quote = _replyQuote(context);
+    final sender = event.senderFromMemoryOrFallback;
+    final senderName = sender.calcDisplayname();
+    final locale = Localizations.localeOf(context).toString();
+    final time = formatTimeOnly(event.originServerTs, locale);
+    final nameColor = senderAccentColor(
+      event.senderId,
+      Theme.of(context).brightness,
+    );
 
-    return Align(
-      alignment: own ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Column(
-            crossAxisAlignment: own
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
+    return Container(
+      decoration: BoxDecoration(
+        color: _hovered ? palette.hover : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        8,
+        widget.showHeader ? 8 : 2,
+        8,
+        widget.showHeader ? 4 : 2,
+      ),
+      child: _SwipeReply(
+        enabled: MediaQuery.sizeOf(context).width < 700,
+        onReply: () => widget.onReply(event),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPress: () => _showActions(context),
+          onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (showSender && !own)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, bottom: 4),
-                  child: Text(
-                    eventSenderName(event),
-                    style: textTheme.labelSmall?.copyWith(
-                      color: context.det.secondary,
-                    ),
-                  ),
-                ),
-              ?quote,
-              _SwipeReply(
-                enabled: MediaQuery.sizeOf(context).width < 700,
-                onReply: () => onReply(event),
-                child: GestureDetector(
-                  onLongPress: () => _showActions(context),
-                  onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
-                  child: isPoll
-                      ? PollCard(event: event, timeline: timeline)
-                      : _content(context, textTheme, body),
-                ),
+              SizedBox(
+                width: 40,
+                child: widget.showHeader
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: UserAvatar(
+                          client: room.client,
+                          userId: event.senderId,
+                          displayName: senderName,
+                          avatarUrl: sender.avatarUrl,
+                          size: 34,
+                          radius: 10,
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Opacity(
+                          opacity: _hovered ? 1 : 0,
+                          child: Text(
+                            time,
+                            style: textTheme.labelSmall?.copyWith(fontSize: 10),
+                          ),
+                        ),
+                      ),
               ),
-              if (_threadCount() > 0)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: InkWell(
-                    onTap: () => onOpenThread(event),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.det.surfaceHigh,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: context.det.line),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.forum_outlined,
-                            size: 13,
-                            color: context.det.accent,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            context.l10n.threadReplies(_threadCount()),
-                            style: textTheme.labelSmall?.copyWith(
-                              color: context.det.accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (reactions.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final summary in reactions)
-                        _ReactionChip(
-                          summary: summary,
-                          onTap: () => _toggleReaction(summary),
-                        ),
-                    ],
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.only(top: 3, left: 6, right: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      formatStamp(
-                        event.originServerTs,
-                        Localizations.localeOf(context).toString(),
-                      ),
-                      style: textTheme.labelSmall,
-                    ),
-                    if (own) ...[
-                      const SizedBox(width: 6),
-                      _StatusIcon(event: event),
-                    ],
-                    if (edited) ...[
-                      const SizedBox(width: 6),
-                      Text(context.l10n.edited, style: textTheme.labelSmall),
-                    ],
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: () => _showPicker(context),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(
-                          Icons.add_reaction_outlined,
-                          size: 13,
-                          color: context.det.textDim,
+                    if (widget.showHeader)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                senderName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: nameColor,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              time,
+                              style: textTheme.labelSmall?.copyWith(
+                                fontSize: 11,
+                              ),
+                            ),
+                            if (widget.own) ...[
+                              const SizedBox(width: 6),
+                              _StatusIcon(event: event),
+                            ],
+                            if (edited) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                context.l10n.edited,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    InkWell(
-                      onTap: () => _showActions(context),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(
-                          Icons.more_horiz,
-                          size: 14,
-                          color: context.det.textDim,
+                    ?quote,
+                    isPoll
+                        ? PollCard(event: event, timeline: timeline)
+                        : _streamContent(context, textTheme, body),
+                    if (!widget.showHeader && (edited || widget.own))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.own) _StatusIcon(event: event),
+                            if (edited) ...[
+                              if (widget.own) const SizedBox(width: 4),
+                              Text(
+                                context.l10n.edited,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ),
+                    ..._footerExtras(context, textTheme, reactions),
                   ],
                 ),
               ),
@@ -1018,7 +1269,170 @@ class _EventRow extends StatelessWidget {
     );
   }
 
-  Widget _content(BuildContext context, TextTheme textTheme, String body) {
+  Widget _buildBubbleRow(BuildContext context, {required bool isPoll}) {
+    final textTheme = Theme.of(context).textTheme;
+    final palette = context.det;
+    final display = event.getDisplayEvent(timeline);
+    final body = event.inReplyToEventId() != null
+        ? stripReplyFallback(display.body)
+        : display.body;
+    final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
+    final reactions = _reactions();
+    final quote = _replyQuote(context);
+    final sender = event.senderFromMemoryOrFallback;
+    final senderName = sender.calcDisplayname();
+    final locale = Localizations.localeOf(context).toString();
+    final time = formatTimeOnly(event.originServerTs, locale);
+    final nameColor = senderAccentColor(
+      event.senderId,
+      Theme.of(context).brightness,
+    );
+
+    final bubbleColumn = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: widget.maxBubbleWidth),
+      child: Column(
+        crossAxisAlignment: widget.own
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          if (widget.showHeader && !widget.own)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 4),
+              child: Text(
+                senderName,
+                style: textTheme.labelSmall?.copyWith(
+                  color: nameColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ?quote,
+          _SwipeReply(
+            enabled: MediaQuery.sizeOf(context).width < 700,
+            onReply: () => widget.onReply(event),
+            child: GestureDetector(
+              onLongPress: () => _showActions(context),
+              onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
+              child: isPoll
+                  ? PollCard(event: event, timeline: timeline)
+                  : _bubbleContent(context, textTheme, body),
+            ),
+          ),
+          ..._footerExtras(context, textTheme, reactions),
+          Padding(
+            padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  time,
+                  style: textTheme.labelSmall?.copyWith(fontSize: 10.5),
+                ),
+                if (widget.own) ...[
+                  const SizedBox(width: 5),
+                  _StatusIcon(event: event),
+                ],
+                if (edited) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    context.l10n.edited,
+                    style: textTheme.labelSmall?.copyWith(fontSize: 10.5),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(top: widget.showHeader ? 8 : 2, bottom: 2),
+      child: widget.own
+          ? Align(alignment: Alignment.centerRight, child: bubbleColumn)
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 36,
+                  child: widget.showHeader
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 18),
+                          child: UserAvatar(
+                            client: room.client,
+                            userId: event.senderId,
+                            displayName: senderName,
+                            avatarUrl: sender.avatarUrl,
+                            size: 30,
+                            radius: 9,
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                Flexible(child: bubbleColumn),
+                // Small hover breathing space on the right for incoming bubbles.
+                SizedBox(width: palette.line.a > 0 ? 12 : 0),
+              ],
+            ),
+    );
+  }
+
+  List<Widget> _footerExtras(
+    BuildContext context,
+    TextTheme textTheme,
+    List<_ReactionSummary> reactions,
+  ) {
+    final palette = context.det;
+    return [
+      if (_threadCount() > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: InkWell(
+            onTap: () => widget.onOpenThread(event),
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: palette.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.forum_outlined, size: 13, color: palette.accent),
+                  const SizedBox(width: 5),
+                  Text(
+                    context.l10n.threadReplies(_threadCount()),
+                    style: textTheme.labelSmall?.copyWith(
+                      color: palette.accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      if (reactions.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            children: [
+              for (final summary in reactions)
+                _ReactionChip(
+                  summary: summary,
+                  onTap: () => _toggleReaction(summary),
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  Widget _mediaContent() {
     if (event.messageType == MessageTypes.Sticker) {
       return AttachmentImage(event: event, maxWidth: 180, maxHeight: 180);
     }
@@ -1028,37 +1442,75 @@ class _EventRow extends StatelessWidget {
     if (event.messageType == MessageTypes.Location) {
       return LocationCard(event: event);
     }
-    if (_isMedia) {
-      if (event.messageType == MessageTypes.Video) {
-        return AttachmentVideo(event: event);
-      }
-      if (event.messageType == MessageTypes.Audio) {
-        return AttachmentAudio(event: event);
-      }
-      return AttachmentFileCard(event: event);
+    if (event.messageType == MessageTypes.Video) {
+      return AttachmentVideo(event: event);
+    }
+    if (event.messageType == MessageTypes.Audio) {
+      return AttachmentAudio(event: event);
+    }
+    return AttachmentFileCard(event: event);
+  }
+
+  Widget _streamContent(
+    BuildContext context,
+    TextTheme textTheme,
+    String body,
+  ) {
+    if (event.messageType == MessageTypes.Location || _isMedia) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: _mediaContent(),
+      );
+    }
+    final emote = event.messageType == MessageTypes.Emote;
+    final palette = context.det;
+    return MarkdownText(
+      text: emote ? '${eventSenderName(event)} $body' : body,
+      style: textTheme.bodyMedium?.copyWith(
+        color: palette.text,
+        fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+      ),
+      linkColor: palette.secondary,
+      mentionColor: palette.accent,
+      emotes: widget.packs.emoticonMap,
+    );
+  }
+
+  Widget _bubbleContent(
+    BuildContext context,
+    TextTheme textTheme,
+    String body,
+  ) {
+    if (event.messageType == MessageTypes.Location || _isMedia) {
+      return _mediaContent();
     }
 
     final emote = event.messageType == MessageTypes.Emote;
+    final palette = context.det;
+    final own = widget.own;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
       decoration: BoxDecoration(
-        color: own ? context.det.accent : context.det.surfaceHigh,
+        color: own ? palette.bubbleOwn : palette.bubbleOther,
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
+          topLeft: Radius.circular(own ? 16 : (widget.showHeader ? 16 : 6)),
+          topRight: Radius.circular(own ? (widget.showHeader ? 16 : 6) : 16),
           bottomLeft: Radius.circular(own ? 16 : 5),
           bottomRight: Radius.circular(own ? 5 : 16),
+        ),
+        border: Border.all(
+          color: own ? palette.accent.withValues(alpha: 0.22) : palette.line,
         ),
       ),
       child: MarkdownText(
         text: emote ? '${eventSenderName(event)} $body' : body,
         style: textTheme.bodyMedium?.copyWith(
-          color: own ? context.det.accentInk : context.det.text,
+          color: own ? palette.bubbleOwnText : palette.text,
           fontStyle: emote ? FontStyle.italic : FontStyle.normal,
         ),
-        linkColor: own ? context.det.accentInk : context.det.secondary,
-        mentionColor: own ? context.det.accentInk : context.det.accent,
-        emotes: packs.emoticonMap,
+        linkColor: own ? palette.accent : palette.secondary,
+        mentionColor: palette.accent,
+        emotes: widget.packs.emoticonMap,
       ),
     );
   }
@@ -1078,13 +1530,19 @@ class _EventRow extends StatelessWidget {
     final parentBody = parent.inReplyToEventId() != null
         ? stripReplyFallback(parentDisplay.body)
         : parentDisplay.body;
+    final palette = context.det;
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      padding: const EdgeInsets.fromLTRB(9, 5, 10, 5),
       decoration: BoxDecoration(
-        color: context.det.surfaceHigh,
-        borderRadius: BorderRadius.circular(10),
-        border: Border(left: BorderSide(color: context.det.accent, width: 3)),
+        color: palette.inkSoft,
+        borderRadius: BorderRadius.circular(9),
+        border: Border(
+          left: BorderSide(color: palette.accent, width: 2.5),
+          top: BorderSide(color: palette.line),
+          right: BorderSide(color: palette.line),
+          bottom: BorderSide(color: palette.line),
+        ),
       ),
       child: Text(
         '${eventSenderName(parent)}: $parentBody',
@@ -1096,9 +1554,9 @@ class _EventRow extends StatelessWidget {
   }
 
   void _showActions(BuildContext context) {
-    final canEdit = own && event.messageType == MessageTypes.Text;
+    final canEdit = widget.own && event.messageType == MessageTypes.Text;
     final canDelete =
-        own || room.canChangeStateEvent(EventTypes.RoomPowerLevels);
+        widget.own || room.canChangeStateEvent(EventTypes.RoomPowerLevels);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
@@ -1112,7 +1570,7 @@ class _EventRow extends StatelessWidget {
               title: Text(sheet.l10n.reply),
               onTap: () {
                 Navigator.pop(sheet);
-                onReply(event);
+                widget.onReply(event);
               },
             ),
             ListTile(
@@ -1120,7 +1578,7 @@ class _EventRow extends StatelessWidget {
               title: Text(sheet.l10n.copyMessage),
               onTap: () {
                 Navigator.pop(sheet);
-                onCopy(event);
+                widget.onCopy(event);
               },
             ),
             ListTile(
@@ -1140,7 +1598,7 @@ class _EventRow extends StatelessWidget {
                 title: Text(sheet.l10n.editMessage),
                 onTap: () {
                   Navigator.pop(sheet);
-                  onEdit(event);
+                  widget.onEdit(event);
                 },
               ),
             ListTile(
@@ -1148,7 +1606,7 @@ class _EventRow extends StatelessWidget {
               title: Text(sheet.l10n.replyInThread),
               onTap: () {
                 Navigator.pop(sheet);
-                onOpenThread(event);
+                widget.onOpenThread(event);
               },
             ),
             if (canDelete)
@@ -1160,7 +1618,7 @@ class _EventRow extends StatelessWidget {
                 ),
                 onTap: () {
                   Navigator.pop(sheet);
-                  onDelete(event);
+                  widget.onDelete(event);
                 },
               ),
             const SizedBox(height: 8),
@@ -1192,8 +1650,6 @@ class _EventRow extends StatelessWidget {
     final grouped = <String, _ReactionSummary>{};
     final seen = <String>{};
 
-    // The server aggregates relations on recent events; use them so reactions
-    // from before this timeline was opened still show up.
     final relations = event.unsigned?['m.relations'];
     if (relations is Map) {
       final annotation = relations['m.annotation'];
@@ -1282,7 +1738,7 @@ class _EventRow extends StatelessWidget {
                     ),
                 ],
               ),
-              if (packs.emoticons.isNotEmpty) ...[
+              if (widget.packs.emoticons.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
                   context.l10n.customEmojiTab,
@@ -1293,7 +1749,7 @@ class _EventRow extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final emote in packs.emoticons)
+                    for (final emote in widget.packs.emoticons)
                       InkWell(
                         onTap: () {
                           Navigator.pop(sheetContext);
@@ -1316,6 +1772,60 @@ class _EventRow extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HoverActionBar extends StatelessWidget {
+  const _HoverActionBar({
+    required this.onReact,
+    required this.onReply,
+    required this.onThread,
+    required this.onMore,
+  });
+
+  final VoidCallback onReact;
+  final VoidCallback onReply;
+  final VoidCallback onThread;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    Widget button(IconData icon, String tooltip, VoidCallback onTap) {
+      return Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Icon(icon, size: 15, color: palette.textDim),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: palette.surface,
+      elevation: 3,
+      shadowColor: Colors.black.withValues(alpha: 0.2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(9),
+        side: BorderSide(color: palette.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            button(Icons.add_reaction_outlined, context.l10n.react, onReact),
+            button(Icons.reply, context.l10n.reply, onReply),
+            button(Icons.forum_outlined, context.l10n.replyInThread, onThread),
+            button(Icons.more_horiz, context.l10n.roomInfo, onMore),
+          ],
         ),
       ),
     );
@@ -1434,6 +1944,7 @@ class _ReactionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.det;
     final mine = summary.mineEventId != null;
     return InkWell(
       onTap: onTap,
@@ -1441,13 +1952,9 @@ class _ReactionChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: mine
-              ? context.det.accent.withValues(alpha: 0.16)
-              : context.det.surfaceHigh,
+          color: mine ? palette.selected : palette.surface,
           border: Border.all(
-            color: mine
-                ? context.det.accent.withValues(alpha: 0.5)
-                : context.det.line,
+            color: mine ? palette.accent.withValues(alpha: 0.5) : palette.line,
           ),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -1456,7 +1963,7 @@ class _ReactionChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             height: 1.3,
-            color: mine ? context.det.accent : context.det.text,
+            color: mine ? palette.accent : palette.text,
           ),
         ),
       ),
@@ -1497,7 +2004,11 @@ class _Composer extends StatefulWidget {
     required this.onSend,
     required this.onEmoji,
     required this.onMore,
+    required this.onPaste,
     required this.emojiBoard,
+    required this.pendingAttachments,
+    required this.onRemoveAttachment,
+    required this.onClearAttachments,
     this.banner,
     this.typing,
     required this.onChanged,
@@ -1509,7 +2020,11 @@ class _Composer extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onEmoji;
   final VoidCallback onMore;
+  final VoidCallback onPaste;
   final Widget Function(VoidCallback close) emojiBoard;
+  final List<PastedAttachment> pendingAttachments;
+  final void Function(int index) onRemoveAttachment;
+  final VoidCallback onClearAttachments;
   final Widget? banner;
   final String? typing;
   final ValueChanged<String> onChanged;
@@ -1530,14 +2045,63 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final palette = context.det;
     return LayoutBuilder(
       builder: (context, constraints) {
         final boardWidth = math.min(420.0, constraints.maxWidth - 24);
+        final field = CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter): () {
+              if (widget.enabled) widget.onSend();
+            },
+            const SingleActivator(LogicalKeyboardKey.numpadEnter): () {
+              if (widget.enabled) widget.onSend();
+            },
+          },
+          child: TextField(
+            controller: widget.controller,
+            focusNode: widget.focusNode,
+            onChanged: widget.onChanged,
+            minLines: 1,
+            maxLines: 6,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: false,
+              hintText: context.l10n.messageHint,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 2,
+                vertical: 12,
+              ),
+            ),
+          ),
+        );
+
+        final inputWidget = kIsWeb
+            ? field
+            : Actions(
+                actions: <Type, Action<Intent>>{
+                  PasteTextIntent: CallbackAction<PasteTextIntent>(
+                    onInvoke: (_) {
+                      widget.onPaste();
+                      return null;
+                    },
+                  ),
+                },
+                child: field,
+              );
+
         return CompositedTransformTarget(
           link: _emojiLink,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
-            color: context.det.ink,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            decoration: BoxDecoration(
+              color: palette.ink,
+              border: Border(top: BorderSide(color: palette.line)),
+            ),
             child: SafeArea(
               top: false,
               child: Column(
@@ -1545,7 +2109,7 @@ class _ComposerState extends State<_Composer> {
                 children: [
                   if (widget.typing != null)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
@@ -1557,21 +2121,35 @@ class _ComposerState extends State<_Composer> {
                       ),
                     ),
                   ?widget.banner,
+                  PendingAttachmentsBar(
+                    attachments: widget.pendingAttachments,
+                    onRemove: widget.onRemoveAttachment,
+                    onClearAll: widget.onClearAttachments,
+                  ),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
-                        // Telegram-style pill: emoji and attach live inside
-                        // the input, the send button sits outside it.
                         child: Container(
                           decoration: BoxDecoration(
-                            color: context.det.surfaceHigh,
-                            borderRadius: BorderRadius.circular(24),
+                            color: palette.inkSoft,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: palette.line),
                           ),
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
+                              IconButton(
+                                onPressed: widget.enabled
+                                    ? widget.onMore
+                                    : null,
+                                tooltip: context.l10n.attach,
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.add_circle_outline),
+                                color: palette.textDim,
+                              ),
+                              Expanded(child: inputWidget),
                               Builder(
                                 builder: (context) => IconButton(
                                   onPressed: !widget.enabled
@@ -1586,57 +2164,8 @@ class _ComposerState extends State<_Composer> {
                                   icon: const Icon(
                                     Icons.emoji_emotions_outlined,
                                   ),
-                                  color: context.det.textDim,
+                                  color: palette.textDim,
                                 ),
-                              ),
-                              Expanded(
-                                child: CallbackShortcuts(
-                                  bindings: {
-                                    const SingleActivator(
-                                      LogicalKeyboardKey.enter,
-                                    ): () {
-                                      if (widget.enabled) widget.onSend();
-                                    },
-                                    const SingleActivator(
-                                      LogicalKeyboardKey.numpadEnter,
-                                    ): () {
-                                      if (widget.enabled) widget.onSend();
-                                    },
-                                  },
-                                  child: TextField(
-                                    controller: widget.controller,
-                                    focusNode: widget.focusNode,
-                                    // Keep the field enabled while a send is
-                                    // in flight: disabling it drops focus and
-                                    // hides the Android keyboard.
-                                    minLines: 1,
-                                    maxLines: 6,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      filled: false,
-                                      hintText: context.l10n.messageHint,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 2,
-                                            vertical: 12,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: widget.enabled
-                                    ? widget.onMore
-                                    : null,
-                                tooltip: context.l10n.attach,
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.add),
-                                color: context.det.textDim,
                               ),
                             ],
                           ),
@@ -1646,14 +2175,16 @@ class _ComposerState extends State<_Composer> {
                       IconButton.filled(
                         onPressed: widget.enabled ? widget.onSend : null,
                         tooltip: context.l10n.send,
-                        icon: const Icon(Icons.arrow_upward),
+                        icon: const Icon(Icons.arrow_upward, size: 20),
                         style: IconButton.styleFrom(
-                          backgroundColor: context.det.accent,
-                          foregroundColor: context.det.accentInk,
-                          disabledBackgroundColor: context.det.line,
-                          minimumSize: const Size(46, 46),
-                          maximumSize: const Size(46, 46),
-                          shape: const CircleBorder(),
+                          backgroundColor: palette.accent,
+                          foregroundColor: palette.accentInk,
+                          disabledBackgroundColor: palette.line,
+                          minimumSize: const Size(44, 44),
+                          maximumSize: const Size(44, 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
                       ),
                     ],
@@ -1672,13 +2203,16 @@ class _ComposerState extends State<_Composer> {
                           CompositedTransformFollower(
                             link: _emojiLink,
                             showWhenUnlinked: false,
-                            targetAnchor: Alignment.topLeft,
-                            followerAnchor: Alignment.bottomLeft,
-                            offset: const Offset(8, -4),
+                            targetAnchor: Alignment.topRight,
+                            followerAnchor: Alignment.bottomRight,
+                            offset: const Offset(-56, -6),
                             child: Material(
                               elevation: 10,
-                              color: context.det.surface,
-                              borderRadius: BorderRadius.circular(14),
+                              color: palette.surface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: BorderSide(color: palette.line),
+                              ),
                               clipBehavior: Clip.antiAlias,
                               child: SizedBox(
                                 width: boardWidth,
@@ -1712,15 +2246,22 @@ class _ComposerBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+    final palette = context.det;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.line),
+      ),
       child: Row(
         children: [
           Container(
             width: 3,
-            height: 34,
+            height: 30,
             decoration: BoxDecoration(
-              color: context.det.accent,
+              color: palette.accent,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -1732,7 +2273,7 @@ class _ComposerBanner extends StatelessWidget {
                 Text(
                   title,
                   style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: context.det.accent),
+                      ?.copyWith(color: palette.accent),
                 ),
                 Text(
                   body.replaceAll('\n', ' '),
@@ -1746,8 +2287,9 @@ class _ComposerBanner extends StatelessWidget {
           IconButton(
             onPressed: onClose,
             tooltip: context.l10n.cancel,
-            icon: const Icon(Icons.close, size: 18),
-            color: context.det.textDim,
+            icon: const Icon(Icons.close, size: 17),
+            color: palette.textDim,
+            visualDensity: VisualDensity.compact,
           ),
         ],
       ),

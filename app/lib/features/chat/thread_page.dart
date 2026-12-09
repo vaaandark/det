@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -123,11 +124,15 @@ class _ThreadPageState extends State<ThreadPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.l10n.thread),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: context.det.line),
+        ),
         actions: [
           IconButton(
             onPressed: _loading ? null : _load,
             tooltip: context.l10n.retry,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh, size: 20),
           ),
         ],
       ),
@@ -190,7 +195,7 @@ class _ThreadPageState extends State<ThreadPage> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 14, 14),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             decoration: BoxDecoration(
               color: context.det.ink,
               border: Border(top: BorderSide(color: context.det.line)),
@@ -201,32 +206,59 @@ class _ThreadPageState extends State<ThreadPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _input,
-                      focusNode: _focus,
-                      enabled: !_sending,
-                      minLines: 1,
-                      maxLines: 5,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: context.l10n.messageHint,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: context.det.inkSoft,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: context.det.line),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.enter): () {
+                            if (!_sending) _send();
+                          },
+                          const SingleActivator(
+                            LogicalKeyboardKey.numpadEnter,
+                          ): () {
+                            if (!_sending) _send();
+                          },
+                        },
+                        child: TextField(
+                          controller: _input,
+                          focusNode: _focus,
+                          enabled: !_sending,
+                          minLines: 1,
+                          maxLines: 5,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: false,
+                            hintText: context.l10n.messageHint,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   IconButton.filled(
                     onPressed: _sending ? null : _send,
                     tooltip: context.l10n.send,
-                    icon: const Icon(Icons.arrow_upward),
+                    icon: const Icon(Icons.arrow_upward, size: 20),
                     style: IconButton.styleFrom(
                       backgroundColor: context.det.accent,
                       foregroundColor: context.det.accentInk,
                       disabledBackgroundColor: context.det.line,
-                      minimumSize: const Size(48, 48),
+                      minimumSize: const Size(44, 44),
+                      maximumSize: const Size(44, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                   ),
                 ],

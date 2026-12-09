@@ -4,12 +4,12 @@ import 'package:matrix/matrix.dart';
 import 'format.dart';
 
 /// Room avatar with a graceful initials fallback. Uses authenticated media.
-class RoomAvatar extends StatefulWidget {
+class RoomAvatar extends StatelessWidget {
   const RoomAvatar({
     super.key,
     required this.room,
-    this.size = 46,
-    this.radius = 15,
+    this.size = 44,
+    this.radius = 13,
   });
 
   final Room room;
@@ -17,10 +17,75 @@ class RoomAvatar extends StatefulWidget {
   final double radius;
 
   @override
-  State<RoomAvatar> createState() => _RoomAvatarState();
+  Widget build(BuildContext context) {
+    return MatrixAvatar(
+      client: room.client,
+      mxc: room.avatar,
+      id: room.id,
+      label: roomName(room),
+      size: size,
+      radius: radius,
+    );
+  }
 }
 
-class _RoomAvatarState extends State<RoomAvatar> {
+/// User avatar with authenticated Matrix media and deterministic initials
+/// fallback.
+class UserAvatar extends StatelessWidget {
+  const UserAvatar({
+    super.key,
+    required this.client,
+    required this.userId,
+    required this.displayName,
+    this.avatarUrl,
+    this.size = 36,
+    this.radius = 11,
+  });
+
+  final Client client;
+  final String userId;
+  final String displayName;
+  final Uri? avatarUrl;
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return MatrixAvatar(
+      client: client,
+      mxc: avatarUrl,
+      id: userId,
+      label: displayName,
+      size: size,
+      radius: radius,
+    );
+  }
+}
+
+/// Generic authenticated Matrix media avatar with initials fallback.
+class MatrixAvatar extends StatefulWidget {
+  const MatrixAvatar({
+    super.key,
+    required this.client,
+    required this.id,
+    required this.label,
+    this.mxc,
+    this.size = 44,
+    this.radius = 13,
+  });
+
+  final Client client;
+  final Uri? mxc;
+  final String id;
+  final String label;
+  final double size;
+  final double radius;
+
+  @override
+  State<MatrixAvatar> createState() => _MatrixAvatarState();
+}
+
+class _MatrixAvatarState extends State<MatrixAvatar> {
   Future<Uri>? _future;
 
   @override
@@ -30,15 +95,17 @@ class _RoomAvatarState extends State<RoomAvatar> {
   }
 
   @override
-  void didUpdateWidget(covariant RoomAvatar oldWidget) {
+  void didUpdateWidget(covariant MatrixAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.room.avatar != widget.room.avatar) _update();
+    if (oldWidget.mxc != widget.mxc || oldWidget.size != widget.size) {
+      _update();
+    }
   }
 
   void _update() {
-    final mxc = widget.room.avatar;
+    final mxc = widget.mxc;
     _future = mxc?.getThumbnailUri(
-      widget.room.client,
+      widget.client,
       width: (widget.size * 2).round(),
       height: (widget.size * 2).round(),
     );
@@ -47,8 +114,8 @@ class _RoomAvatarState extends State<RoomAvatar> {
   @override
   Widget build(BuildContext context) {
     final fallback = InitialAvatar(
-      id: widget.room.id,
-      label: roomName(widget.room),
+      id: widget.id,
+      label: widget.label,
       size: widget.size,
       radius: widget.radius,
     );
@@ -67,9 +134,7 @@ class _RoomAvatarState extends State<RoomAvatar> {
             width: widget.size,
             height: widget.size,
             fit: BoxFit.cover,
-            headers: {
-              'authorization': 'Bearer ${widget.room.client.accessToken}',
-            },
+            headers: {'authorization': 'Bearer ${widget.client.accessToken}'},
             errorBuilder: (context, error, stack) => fallback,
           ),
         );

@@ -424,49 +424,53 @@ class _RoomListPageState extends State<RoomListPage> {
                               settings.setThemeMode(value.first);
                             },
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 20),
+                          Text(
+                            inner.l10n.chatLayout,
+                            style: textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 10),
+                          SegmentedButton<ChatLayout>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(
+                                value: ChatLayout.bubble,
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline,
+                                  size: 16,
+                                ),
+                                label: Text(inner.l10n.chatLayoutBubble),
+                              ),
+                              ButtonSegment(
+                                value: ChatLayout.stream,
+                                icon: const Icon(
+                                  Icons.view_agenda_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(inner.l10n.chatLayoutStream),
+                              ),
+                            ],
+                            selected: {settings.chatLayout},
+                            onSelectionChanged: (value) {
+                              settings.setChatLayout(value.first);
+                            },
+                          ),
+                          const SizedBox(height: 20),
                           Text(
                             inner.l10n.appearance,
                             style: textTheme.titleMedium,
                           ),
                           const SizedBox(height: 12),
                           Wrap(
-                            spacing: 16,
+                            spacing: 12,
                             runSpacing: 12,
                             children: [
                               for (final id in DetThemeId.values)
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(12),
+                                _ThemeSwatchCard(
+                                  label: _themeName(inner, id),
+                                  preview: DetTheme.palette(id, brightness),
+                                  selected: settings.themeId == id,
                                   onTap: () => settings.setTheme(id),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 46,
-                                        height: 46,
-                                        decoration: BoxDecoration(
-                                          color: DetTheme.palette(
-                                            id,
-                                            brightness,
-                                          ).accent,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: settings.themeId == id
-                                                ? palette.text
-                                                : palette.line,
-                                            width: settings.themeId == id
-                                                ? 2.5
-                                                : 1,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        _themeName(inner, id),
-                                        style: textTheme.labelSmall,
-                                      ),
-                                    ],
-                                  ),
                                 ),
                             ],
                           ),
@@ -691,30 +695,123 @@ class _RoomListPageState extends State<RoomListPage> {
   Widget _spaceBar(BuildContext context) {
     final spaces = _spaces;
     return SizedBox(
-      height: 58,
+      height: 54,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
         children: [
-          _SpaceButton(
-            tooltip: context.l10n.home,
-            selected: _selectedSpace == null,
+          _SpacePill(
+            label: context.l10n.home,
             icon: Icons.home_outlined,
+            selected: _selectedSpace == null,
             onTap: () => setState(() => _selectedSpaceId = null),
           ),
           for (final space in spaces)
-            _SpaceButton(
-              tooltip: roomName(space),
-              selected: _selectedSpace?.id == space.id,
-              id: space.id,
+            _SpacePill(
               label: roomName(space),
+              space: space,
+              selected: _selectedSpace?.id == space.id,
               onTap: () => setState(() => _selectedSpaceId = space.id),
             ),
-          _SpaceButton(
-            tooltip: context.l10n.createSpace,
+          _SpacePill(
+            label: context.l10n.createSpace,
             icon: Icons.add,
+            selected: false,
+            compact: true,
             onTap: _showSpaceSheet,
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _spaceRail(BuildContext context) {
+    final palette = context.det;
+    final spaces = _spaces;
+    final userId = widget.client.userID ?? '';
+
+    return Container(
+      width: 66,
+      decoration: BoxDecoration(
+        color: palette.rail,
+        border: Border(right: BorderSide(color: palette.line)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 12),
+          _RailItem(
+            tooltip: context.l10n.home,
+            selected: _selectedSpace == null,
+            onTap: () => setState(() => _selectedSpaceId = null),
+            child: DetMark(
+              size: 24,
+              color: _selectedSpace == null ? palette.accent : palette.textDim,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Container(width: 26, height: 1, color: palette.line),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              children: [
+                for (final space in spaces)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _RailItem(
+                      tooltip: roomName(space),
+                      selected: _selectedSpace?.id == space.id,
+                      onTap: () => setState(() => _selectedSpaceId = space.id),
+                      child: RoomAvatar(room: space, size: 38, radius: 11),
+                    ),
+                  ),
+                const SizedBox(height: 2),
+                _RailItem(
+                  tooltip: context.l10n.createSpace,
+                  selected: false,
+                  onTap: _showSpaceSheet,
+                  child: Icon(Icons.add, size: 20, color: palette.textDim),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Container(width: 26, height: 1, color: palette.line),
+          ),
+          _RailIconButton(
+            tooltip: context.l10n.appearance,
+            icon: Icons.palette_outlined,
+            onTap: _showAppearance,
+          ),
+          _RailIconButton(
+            tooltip: context.l10n.securityTitle,
+            icon: Icons.shield_outlined,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SecurityPage(client: widget.client),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Tooltip(
+            message: userId.isEmpty ? context.l10n.switchAccount : userId,
+            child: InkWell(
+              onTap: _showAccounts,
+              borderRadius: BorderRadius.circular(13),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: InitialAvatar(
+                  id: userId,
+                  label: userId.isEmpty ? 'U' : userId.replaceFirst('@', ''),
+                  size: 36,
+                  radius: 11,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -1161,11 +1258,13 @@ class _RoomListPageState extends State<RoomListPage> {
       final directChild =
           space != null &&
           space.spaceChildren.any((child) => child.roomId == room.id);
+      final selected = _isWide(context) && _selectedRoom?.id == room.id;
       entries.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 2),
           child: _RoomTile(
             room: room,
+            selected: selected,
             onTap: () => _openRoom(room),
             onShowMenu: () => _showRoomMenu(context, room),
             onRemoveFromSpace: canManage && directChild
@@ -1348,221 +1447,293 @@ class _RoomListPageState extends State<RoomListPage> {
         .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room)));
   }
 
-  Widget _listPane(BuildContext context) {
+  Widget _listPane(BuildContext context, {required bool wide}) {
     final rooms = _visibleRooms();
     final unjoined = _unjoinedChildren();
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.det;
+    final space = _selectedSpace;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
-          child: Row(
-            children: [
-              const DetMark(size: 30),
-              const SizedBox(width: 10),
-              const DetWordmark(size: 24),
-              const Spacer(),
-              const _SyncDot(),
-              IconButton(
-                tooltip: context.l10n.commandPalette,
-                onPressed: _openCommandPalette,
-                icon: const Icon(Icons.keyboard_command_key),
-                color: context.det.textDim,
-              ),
-              IconButton(
-                tooltip: context.l10n.searchMessages,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SearchPage(client: widget.client),
-                  ),
+    return ColoredBox(
+      color: wide ? palette.sidebar : palette.ink,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 58,
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: wide ? palette.line : Colors.transparent,
                 ),
-                icon: const Icon(Icons.search),
-                color: context.det.textDim,
               ),
-              IconButton(
-                tooltip: context.l10n.createRoom,
-                onPressed: _showAddRoom,
-                icon: const Icon(Icons.add),
-                color: context.det.textDim,
-              ),
-              PopupMenuButton<_MenuAction>(
-                color: context.det.surfaceHigh,
-                icon: Icon(Icons.more_horiz, color: context.det.textDim),
-                onSelected: (action) {
-                  switch (action) {
-                    case _MenuAction.accounts:
-                      _showAccounts();
-                    case _MenuAction.search:
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => SearchPage(client: widget.client),
-                        ),
-                      );
-                    case _MenuAction.appearance:
-                      _showAppearance();
-                    case _MenuAction.language:
-                      _showLanguage();
-                    case _MenuAction.notifications:
-                      _toggleNotifications();
-                    case _MenuAction.unifiedPush:
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const UnifiedPushPage(),
-                        ),
-                      );
-                    case _MenuAction.security:
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => SecurityPage(client: widget.client),
-                        ),
-                      );
-                    case _MenuAction.about:
-                      _showAbout();
-                    case _MenuAction.logout:
-                      _logout();
-                  }
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: _MenuAction.accounts,
-                    child: Text(context.l10n.switchAccount),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.appearance,
-                    child: Text(context.l10n.appearance),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.language,
-                    child: Text(context.l10n.language),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.notifications,
-                    child: Text(
-                      DetNotifications.isEnabled
-                          ? context.l10n.turnOffNotifications
-                          : context.l10n.turnOnNotifications,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.unifiedPush,
-                    child: Text(context.l10n.unifiedPush),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.security,
-                    child: Text(context.l10n.securityTitle),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.about,
-                    child: Text(context.l10n.aboutDet),
-                  ),
-                  PopupMenuItem(
-                    value: _MenuAction.logout,
-                    child: Text(context.l10n.logout),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        _spaceBar(context),
-        if (_selectedSpace != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 8, 0),
+            ),
             child: Row(
               children: [
+                if (!wide) ...[
+                  const DetMark(size: 28),
+                  const SizedBox(width: 9),
+                ],
                 Expanded(
-                  child: Text(
-                    roomName(_selectedSpace!),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium,
-                  ),
+                  child: space != null
+                      ? Text(
+                          roomName(space),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleLarge,
+                        )
+                      : const DetWordmark(size: 22),
                 ),
-                if (_selectedSpace!.canChangeStateEvent(EventTypes.SpaceChild))
+                if (space != null &&
+                    space.canChangeStateEvent(EventTypes.SpaceChild))
                   IconButton(
-                    onPressed: () => _addRoomsToSpace(_selectedSpace!),
+                    onPressed: () => _addRoomsToSpace(space),
                     tooltip: context.l10n.addRoomsToSpace,
-                    icon: Icon(
-                      Icons.playlist_add,
-                      size: 18,
-                      color: context.det.textDim,
+                    icon: const Icon(Icons.playlist_add, size: 19),
+                    color: palette.textDim,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                if (space != null)
+                  IconButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RoomInfoPage(room: space),
+                      ),
                     ),
+                    tooltip: context.l10n.roomInfo,
+                    icon: const Icon(Icons.info_outline, size: 18),
+                    color: palette.textDim,
+                    visualDensity: VisualDensity.compact,
                   ),
                 IconButton(
+                  tooltip: context.l10n.searchMessages,
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => RoomInfoPage(room: _selectedSpace!),
+                      builder: (_) => SearchPage(client: widget.client),
                     ),
                   ),
-                  tooltip: context.l10n.roomInfo,
+                  icon: const Icon(Icons.search, size: 19),
+                  color: palette.textDim,
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  tooltip: context.l10n.createRoom,
+                  onPressed: _showAddRoom,
+                  icon: const Icon(Icons.add, size: 20),
+                  color: palette.textDim,
+                  visualDensity: VisualDensity.compact,
+                ),
+                PopupMenuButton<_MenuAction>(
                   icon: Icon(
-                    Icons.info_outline,
+                    Icons.more_horiz,
+                    size: 19,
+                    color: palette.textDim,
+                  ),
+                  onSelected: (action) {
+                    switch (action) {
+                      case _MenuAction.accounts:
+                        _showAccounts();
+                      case _MenuAction.search:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SearchPage(client: widget.client),
+                          ),
+                        );
+                      case _MenuAction.appearance:
+                        _showAppearance();
+                      case _MenuAction.language:
+                        _showLanguage();
+                      case _MenuAction.notifications:
+                        _toggleNotifications();
+                      case _MenuAction.unifiedPush:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const UnifiedPushPage(),
+                          ),
+                        );
+                      case _MenuAction.security:
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SecurityPage(client: widget.client),
+                          ),
+                        );
+                      case _MenuAction.about:
+                        _showAbout();
+                      case _MenuAction.logout:
+                        _logout();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _MenuAction.accounts,
+                      child: Text(context.l10n.switchAccount),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.appearance,
+                      child: Text(context.l10n.appearance),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.language,
+                      child: Text(context.l10n.language),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.notifications,
+                      child: Text(
+                        DetNotifications.isEnabled
+                            ? context.l10n.turnOffNotifications
+                            : context.l10n.turnOnNotifications,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.unifiedPush,
+                      child: Text(context.l10n.unifiedPush),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.security,
+                      child: Text(context.l10n.securityTitle),
+                    ),
+                    PopupMenuItem(
+                      value: _MenuAction.about,
+                      child: Text(context.l10n.aboutDet),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: _MenuAction.logout,
+                      child: Text(
+                        context.l10n.logout,
+                        style: TextStyle(color: palette.danger),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (!wide) _spaceBar(context),
+          if (widget.client.rooms.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              child: TextField(
+                onChanged: (value) => setState(() => _query = value),
+                style: textTheme.bodySmall?.copyWith(color: palette.text),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: context.l10n.searchRooms,
+                  prefixIcon: Icon(
+                    Icons.search,
                     size: 18,
-                    color: context.det.textDim,
+                    color: palette.textDim,
+                  ),
+                  suffixIcon: wide
+                      ? Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
+                            onTap: _openCommandPalette,
+                            borderRadius: BorderRadius.circular(7),
+                            child: Center(
+                              widthFactor: 1,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.surfaceHigh,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: palette.line),
+                                ),
+                                child: Text(
+                                  'Ctrl+K',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : null,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: rooms.isEmpty && unjoined.isEmpty
+                ? _EmptyState(
+                    hasQuery: _query.trim().isNotEmpty,
+                    spaceSelected: space != null,
+                  )
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
+                    children: _roomListEntries(context, rooms, unjoined),
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: palette.line)),
+            ),
+            child: Row(
+              children: [
+                const _SyncDot(),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    widget.client.userID == null
+                        ? ''
+                        : context.l10n.roomsCount(
+                            widget.client.userID ?? '',
+                            rooms.length,
+                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall,
                   ),
                 ),
               ],
             ),
           ),
-        if (widget.client.rooms.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: TextField(
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: context.l10n.searchRooms,
-                prefixIcon: Icon(Icons.search, size: 20),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-              ),
-            ),
-          ),
-        Expanded(
-          child: rooms.isEmpty && unjoined.isEmpty
-              ? _EmptyState(
-                  hasQuery: _query.trim().isNotEmpty,
-                  spaceSelected: _selectedSpace != null,
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                  children: _roomListEntries(context, rooms, unjoined),
-                ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
-          child: Text(
-            widget.client.userID == null
-                ? ''
-                : context.l10n.roomsCount(
-                    widget.client.userID ?? '',
-                    rooms.length,
-                  ),
-            style: textTheme.labelSmall,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _detailPane(BuildContext context) {
     final room = _selectedRoom;
     if (room == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DetMark(size: 48, color: context.det.line),
-            const SizedBox(height: 16),
-            Text(
-              context.l10n.selectRoom,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+      final palette = context.det;
+      final textTheme = Theme.of(context).textTheme;
+      return ColoredBox(
+        color: palette.ink,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DetMark(size: 52, color: palette.line),
+              const SizedBox(height: 16),
+              Text(context.l10n.selectRoom, style: textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.line),
+                ),
+                child: Text(
+                  context.l10n.commandShortcuts,
+                  style: textTheme.labelSmall,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -1572,13 +1743,14 @@ class _RoomListPageState extends State<RoomListPage> {
   @override
   Widget build(BuildContext context) {
     if (!_isWide(context)) {
-      return Scaffold(body: SafeArea(child: _listPane(context)));
+      return Scaffold(body: SafeArea(child: _listPane(context, wide: false)));
     }
     return Scaffold(
       body: SafeArea(
         child: Row(
           children: [
-            SizedBox(width: 340, child: _listPane(context)),
+            _spaceRail(context),
+            SizedBox(width: 312, child: _listPane(context, wide: true)),
             VerticalDivider(width: 1, color: context.det.line),
             Expanded(child: _detailPane(context)),
           ],
@@ -1588,59 +1760,248 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 }
 
-class _SpaceButton extends StatelessWidget {
-  const _SpaceButton({
-    required this.tooltip,
+class _ThemeSwatchCard extends StatelessWidget {
+  const _ThemeSwatchCard({
+    required this.label,
+    required this.preview,
+    required this.selected,
     required this.onTap,
-    this.selected = false,
-    this.icon,
-    this.label,
-    this.id,
   });
 
-  final String tooltip;
-  final VoidCallback onTap;
+  final String label;
+  final DetPalette preview;
   final bool selected;
-  final IconData? icon;
-  final String? label;
-  final String? id;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    const size = 42.0;
-    return Tooltip(
-      message: tooltip,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? context.det.accent : Colors.transparent,
-                width: 2,
+    final palette = context.det;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        width: 82,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: selected ? palette.selected : palette.inkSoft,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? palette.accent : palette.line,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 30,
+              decoration: BoxDecoration(
+                color: preview.ink,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: preview.line),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: preview.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Container(
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: preview.bubbleOwn,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: icon != null
-                ? Container(
-                    width: size,
-                    height: size,
-                    decoration: BoxDecoration(
-                      color: context.det.surfaceHigh,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: context.det.line),
-                    ),
-                    child: Icon(icon, size: 20, color: context.det.textDim),
-                  )
-                : InitialAvatar(
-                    id: id ?? label ?? '',
-                    label: label ?? '',
-                    size: size,
-                    radius: 10,
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: selected ? palette.accent : palette.text),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailItem extends StatelessWidget {
+  const _RailItem({
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 350),
+      child: SizedBox(
+        height: 46,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned(
+              left: 0,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 3,
+                height: selected ? 24 : 0,
+                decoration: BoxDecoration(
+                  color: palette.accent,
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(3),
                   ),
+                ),
+              ),
+            ),
+            InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(13),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? palette.selected : palette.surface,
+                  borderRadius: BorderRadius.circular(selected ? 12 : 14),
+                  border: Border.all(
+                    color: selected
+                        ? palette.accent.withValues(alpha: 0.6)
+                        : palette.line,
+                  ),
+                ),
+                child: child,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailIconButton extends StatelessWidget {
+  const _RailIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: IconButton(
+        onPressed: onTap,
+        icon: Icon(icon, size: 19),
+        color: context.det.textDim,
+        style: IconButton.styleFrom(
+          minimumSize: const Size(40, 40),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpacePill extends StatelessWidget {
+  const _SpacePill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.space,
+    this.icon,
+    this.compact = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Room? space;
+  final IconData? icon;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 10 : 10,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? palette.selected : palette.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? palette.accent.withValues(alpha: 0.6)
+                  : palette.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (space != null)
+                RoomAvatar(room: space!, size: 22, radius: 6)
+              else if (icon != null)
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected ? palette.accent : palette.textDim,
+                ),
+              if (!compact) ...[
+                const SizedBox(width: 7),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: selected ? palette.accent : palette.text,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -1712,12 +2073,14 @@ class _SyncDot extends StatelessWidget {
 class _RoomTile extends StatelessWidget {
   const _RoomTile({
     required this.room,
+    required this.selected,
     required this.onTap,
     required this.onShowMenu,
     this.onRemoveFromSpace,
   });
 
   final Room room;
+  final bool selected;
   final VoidCallback onTap;
   final VoidCallback onShowMenu;
   final VoidCallback? onRemoveFromSpace;
@@ -1725,132 +2088,139 @@ class _RoomTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.det;
     final name = roomName(room);
     final invite = room.membership == Membership.invite;
     final unread = room.notificationCount;
     final time = room.latestEventReceivedTime;
 
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onShowMenu,
-      onSecondaryTap: onShowMenu,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-        child: Row(
-          children: [
-            invite
-                ? InitialAvatar(
-                    id: room.id,
-                    label: name,
-                    icon: Icons.mail_outline,
-                  )
-                : RoomAvatar(room: room),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (room.encrypted) ...[
-                        Icon(
-                          Icons.lock_outline,
-                          size: 13,
-                          color: context.det.textDim,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: unread > 0
-                                ? FontWeight.w600
-                                : FontWeight.w500,
+    return Material(
+      color: selected ? palette.selected : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onShowMenu,
+        onSecondaryTap: onShowMenu,
+        hoverColor: selected ? palette.selected : palette.hover,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: selected
+                ? Border.all(color: palette.accent.withValues(alpha: 0.28))
+                : null,
+          ),
+          child: Row(
+            children: [
+              invite
+                  ? InitialAvatar(
+                      id: room.id,
+                      label: name,
+                      size: 42,
+                      radius: 12,
+                      icon: Icons.mail_outline,
+                    )
+                  : RoomAvatar(room: room, size: 42, radius: 12),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (room.encrypted) ...[
+                          Icon(
+                            Icons.lock_outline,
+                            size: 12.5,
+                            color: selected ? palette.accent : palette.textDim,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: unread > 0 || selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: selected ? palette.text : null,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        formatStamp(
-                          time,
-                          Localizations.localeOf(context).toString(),
-                        ),
-                        style: textTheme.labelSmall?.copyWith(
-                          color: unread > 0
-                              ? context.det.accent
-                              : context.det.textDim,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          invite
-                              ? context.l10n.invitePreview
-                              : previewFor(room, context.l10n),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall,
-                        ),
-                      ),
-                      if (unread > 0) ...[
-                        const SizedBox(width: 8),
-                        _Badge(count: unread),
-                      ] else if (room.isUnread) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: context.det.accent,
-                            shape: BoxShape.circle,
+                        const SizedBox(width: 6),
+                        Text(
+                          formatStamp(
+                            time,
+                            Localizations.localeOf(context).toString(),
+                          ),
+                          style: textTheme.labelSmall?.copyWith(
+                            fontSize: 11,
+                            color: unread > 0
+                                ? palette.accent
+                                : palette.textDim,
                           ),
                         ),
                       ],
-                      if (onRemoveFromSpace != null) ...[
-                        const SizedBox(width: 2),
-                        IconButton(
-                          onPressed: onRemoveFromSpace,
-                          tooltip: context.l10n.removeFromSpace,
-                          icon: const Icon(
-                            Icons.remove_circle_outline,
-                            size: 15,
-                          ),
-                          color: context.det.textDim,
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
-                          constraints: const BoxConstraints(
-                            minWidth: 22,
-                            minHeight: 22,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            invite
+                                ? context.l10n.invitePreview
+                                : previewFor(room, context.l10n),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: unread > 0
+                                  ? palette.text.withValues(alpha: 0.85)
+                                  : palette.textDim,
+                            ),
                           ),
                         ),
+                        if (unread > 0) ...[
+                          const SizedBox(width: 6),
+                          _Badge(count: unread),
+                        ] else if (room.isUnread) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: palette.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                        if (onRemoveFromSpace != null) ...[
+                          const SizedBox(width: 2),
+                          IconButton(
+                            onPressed: onRemoveFromSpace,
+                            tooltip: context.l10n.removeFromSpace,
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 15,
+                            ),
+                            color: palette.textDim,
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 22,
+                              minHeight: 22,
+                            ),
+                          ),
+                        ],
                       ],
-                      const SizedBox(width: 2),
-                      IconButton(
-                        onPressed: onShowMenu,
-                        tooltip: context.l10n.roomInfo,
-                        icon: const Icon(Icons.more_horiz, size: 16),
-                        color: context.det.textDim,
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(
-                          minWidth: 24,
-                          minHeight: 24,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -3,16 +3,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/theme.dart';
 
-/// User preferences that affect the whole app: palette, brightness and locale.
+/// How messages are arranged inside a room timeline.
+enum ChatLayout { bubble, stream }
+
+/// User preferences that affect the whole app: palette, brightness, chat
+/// layout, and locale.
 class AppSettings extends ChangeNotifier {
   AppSettings({
     required this.themeId,
     required this.themeMode,
     required this.locale,
+    this.chatLayout = ChatLayout.bubble,
   });
 
   DetThemeId themeId;
   ThemeMode themeMode;
+  ChatLayout chatLayout;
 
   /// `null` means "follow the system locale".
   Locale? locale;
@@ -20,10 +26,12 @@ class AppSettings extends ChangeNotifier {
   static const String _themeKey = 'appearance.theme';
   static const String _modeKey = 'appearance.mode';
   static const String _localeKey = 'appearance.locale';
+  static const String _layoutKey = 'appearance.chatLayout';
 
   static Future<AppSettings> load() async {
     var themeId = DetThemeId.lime;
     var themeMode = ThemeMode.system;
+    var chatLayout = ChatLayout.bubble;
     Locale? locale;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -36,6 +44,10 @@ class AppSettings extends ChangeNotifier {
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       };
+      chatLayout = switch (prefs.getString(_layoutKey)) {
+        'stream' => ChatLayout.stream,
+        _ => ChatLayout.bubble,
+      };
       locale = switch (prefs.getString(_localeKey)) {
         'zh' => const Locale('zh'),
         'en' => const Locale('en'),
@@ -44,7 +56,12 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       // Defaults are fine when preferences are unavailable.
     }
-    return AppSettings(themeId: themeId, themeMode: themeMode, locale: locale);
+    return AppSettings(
+      themeId: themeId,
+      themeMode: themeMode,
+      locale: locale,
+      chatLayout: chatLayout,
+    );
   }
 
   Future<void> setTheme(DetThemeId value) async {
@@ -61,6 +78,13 @@ class AppSettings extends ChangeNotifier {
     await _write(_modeKey, value.name);
   }
 
+  Future<void> setChatLayout(ChatLayout value) async {
+    if (chatLayout == value) return;
+    chatLayout = value;
+    notifyListeners();
+    await _write(_layoutKey, value.name);
+  }
+
   Future<void> setLocale(Locale? value) async {
     if (locale?.languageCode == value?.languageCode) return;
     locale = value;
@@ -75,5 +99,25 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       // In-memory value still applies.
     }
+  }
+}
+
+/// Makes [AppSettings] available to any descendant without threading it
+/// through every route constructor.
+class AppSettingsScope extends InheritedNotifier<AppSettings> {
+  const AppSettingsScope({
+    super.key,
+    required AppSettings settings,
+    required super.child,
+  }) : super(notifier: settings);
+
+  static AppSettings? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<AppSettingsScope>()
+        ?.notifier;
+  }
+
+  static ChatLayout chatLayoutOf(BuildContext context) {
+    return maybeOf(context)?.chatLayout ?? ChatLayout.bubble;
   }
 }

@@ -1,3 +1,4 @@
+import 'package:det/core/settings.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,8 @@ void main() {
         expect(theme.colorScheme.primary, palette!.accent);
         expect(theme.scaffoldBackgroundColor, palette.ink);
         expect(theme.textTheme.bodyMedium?.fontFamily, 'Inter');
+        expect(palette.rail, isNot(equals(palette.surface)));
+        expect(palette.bubbleOwn, isNot(equals(palette.bubbleOwnText)));
       }
     }
   });
@@ -24,5 +27,21 @@ void main() {
 
     expect(dark.lerp(light, 0).accent, dark.accent);
     expect(dark.lerp(light, 1).accent, light.accent);
+    expect(dark.lerp(light, 0).rail, dark.rail);
+    expect(dark.lerp(light, 1).rail, light.rail);
+  });
+
+  test('AppSettings notifies when toggling chat layout', () async {
+    final settings = AppSettings(
+      themeId: DetThemeId.lime,
+      themeMode: ThemeMode.dark,
+      locale: null,
+    );
+    expect(settings.chatLayout, ChatLayout.bubble);
+    var notified = 0;
+    settings.addListener(() => notified++);
+    await settings.setChatLayout(ChatLayout.stream);
+    expect(settings.chatLayout, ChatLayout.stream);
+    expect(notified, 1);
   });
 }

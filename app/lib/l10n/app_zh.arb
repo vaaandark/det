@@ -364,5 +364,12 @@
   "unifiedPushAndroidOnly": "仅在安装了 UnifiedPush 分发器的 Android 上可用。",
   "encryptedNoKeysTitle": "此设备还没有加密密钥",
   "encryptedNoKeysBody": "验证此设备或用恢复密钥解锁后，才能解密历史消息；设备受信任后新消息会正常同步。",
-  "openSecurity": "打开安全设置"
+  "openSecurity": "打开安全设置",
+  "chatLayout": "消息排版",
+  "chatLayoutBubble": "现代气泡",
+  "chatLayoutStream": "紧凑消息流",
+  "pendingAttachments": "{count} 个待发送附件",
+  "removeAttachment": "移除附件",
+  "today": "今天",
+  "yesterday": "昨天"
 }

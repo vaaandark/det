@@ -4,14 +4,15 @@ import 'package:matrix/matrix.dart';
 
 import '../l10n/app_localizations.dart';
 
-/// Deterministic, readable avatar for a room or user id.
+/// Deterministic, readable avatar for a room or user id, tuned for both dark
+/// and light surfaces.
 class InitialAvatar extends StatelessWidget {
   const InitialAvatar({
     super.key,
     required this.id,
     required this.label,
-    this.size = 46,
-    this.radius = 15,
+    this.size = 44,
+    this.radius = 13,
     this.icon,
   });
 
@@ -23,14 +24,15 @@ class InitialAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _colorFor(id);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = _colorFor(id, dark: dark);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: dark ? 0.16 : 0.13),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: color.withValues(alpha: 0.36)),
+        border: Border.all(color: color.withValues(alpha: dark ? 0.34 : 0.28)),
       ),
       alignment: Alignment.center,
       child: icon != null
@@ -54,15 +56,24 @@ class InitialAvatar extends StatelessWidget {
     return String.fromCharCode(rune).toUpperCase();
   }
 
-  static Color _colorFor(String id) {
-    const palette = <Color>[
-      Color(0xFFC9F65A),
-      Color(0xFF9A8CFF),
+  static Color _colorFor(String id, {required bool dark}) {
+    const darkPalette = <Color>[
+      Color(0xFFB7EC51),
+      Color(0xFFA799FF),
       Color(0xFF5AD8C0),
-      Color(0xFFFFB86B),
+      Color(0xFFF6AE69),
       Color(0xFF7FB2FF),
-      Color(0xFFFF8FA3),
+      Color(0xFFF58CA4),
     ];
+    const lightPalette = <Color>[
+      Color(0xFF426A14),
+      Color(0xFF5A3ED6),
+      Color(0xFF0D766A),
+      Color(0xFFB85412),
+      Color(0xFF2855B8),
+      Color(0xFFB52B5C),
+    ];
+    final palette = dark ? darkPalette : lightPalette;
     if (id.isEmpty) return palette.first;
     var hash = 0;
     for (final unit in id.codeUnits) {
@@ -76,6 +87,11 @@ String roomName(Room room) => room.getLocalizedDisplayname();
 
 String eventSenderName(Event event) =>
     event.senderFromMemoryOrFallback.calcDisplayname();
+
+/// Deterministic sender name color that stays legible in both dark and light
+/// themes.
+Color senderAccentColor(String userId, Brightness brightness) =>
+    InitialAvatar._colorFor(userId, dark: brightness == Brightness.dark);
 
 String formatStamp(DateTime time, String locale) {
   final now = DateTime.now();
@@ -97,6 +113,38 @@ String formatStamp(DateTime time, String locale) {
     final day = local.day.toString().padLeft(2, '0');
     if (now.year == local.year) return '$month-$day';
     return '${local.year}-$month-$day';
+  }
+}
+
+/// Time-only label (HH:mm) used inside a day section of the chat timeline.
+String formatTimeOnly(DateTime time, String locale) {
+  final local = time.toLocal();
+  try {
+    return DateFormat.Hm(locale).format(local);
+  } catch (_) {
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+}
+
+/// Human-friendly day label for timeline date dividers.
+String formatDayDivider(DateTime time, String locale, AppLocalizations l10n) {
+  final now = DateTime.now();
+  final local = time.toLocal();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(local.year, local.month, local.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return l10n.today;
+  if (diff == 1) return l10n.yesterday;
+  try {
+    if (now.year == local.year) return DateFormat.MMMd(locale).format(local);
+    return DateFormat.yMMMd(locale).format(local);
+  } catch (_) {
+    final month = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    if (now.year == local.year) return '$month-$d';
+    return '${local.year}-$month-$d';
   }
 }
 

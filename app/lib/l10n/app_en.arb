@@ -486,5 +486,19 @@
   "unifiedPushAndroidOnly": "Available on Android with a UnifiedPush distributor installed.",
   "encryptedNoKeysTitle": "This device has no encryption keys yet",
   "encryptedNoKeysBody": "Verify this device or restore your recovery key to decrypt history. New messages will sync after the device is trusted.",
-  "openSecurity": "Open security settings"
+  "openSecurity": "Open security settings",
+  "chatLayout": "Message layout",
+  "chatLayoutBubble": "Bubbles",
+  "chatLayoutStream": "Stream",
+  "pendingAttachments": "{count} attachments ready",
+  "@pendingAttachments": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removeAttachment": "Remove attachment",
+  "today": "Today",
+  "yesterday": "Yesterday"
 }

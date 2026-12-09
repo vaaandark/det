@@ -281,250 +281,242 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.det;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
 
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [context.det.ink, context.det.surface, context.det.inkSoft],
+    final form = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const DetMark(size: 42),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const DetWordmark(size: 26),
+                Text(
+                  context.l10n.matrixClient,
+                  style: textTheme.labelSmall?.copyWith(letterSpacing: 1.1),
+                ),
+              ],
+            ),
+            const Spacer(),
+            if (widget.onCancel != null)
+              TextButton(
+                onPressed: widget.onCancel,
+                child: Text(context.l10n.back),
+              ),
+          ],
+        ),
+        const SizedBox(height: 30),
+        Text(
+          _register ? context.l10n.register : context.l10n.login,
+          style: textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _register
+              ? context.l10n.registerSubtitle
+              : context.l10n.loginSubtitle,
+          style: textTheme.bodySmall,
+        ),
+        if (widget.notice != null) ...[
+          const SizedBox(height: 16),
+          _Notice(message: widget.notice!),
+        ],
+        const SizedBox(height: 22),
+        TextField(
+          controller: _server,
+          enabled: !_busy,
+          autocorrect: false,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: context.l10n.homeserver,
+            hintText: 'your-homeserver.tld',
+            prefixIcon: const Icon(Icons.dns_outlined, size: 20),
           ),
         ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const DetMark(size: 46),
-                        const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const DetWordmark(size: 30),
-                            Text(
-                              context.l10n.matrixClient,
-                              style: textTheme.labelSmall?.copyWith(
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        if (widget.onCancel != null)
-                          TextButton(
-                            onPressed: widget.onCancel,
-                            child: Text(context.l10n.back),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 40),
-                    Text(
-                      _register ? context.l10n.register : context.l10n.login,
-                      style: textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _register
-                          ? context.l10n.registerSubtitle
-                          : context.l10n.loginSubtitle,
-                      style: textTheme.bodySmall,
-                    ),
-                    if (widget.notice != null) ...[
-                      const SizedBox(height: 18),
-                      _Notice(message: widget.notice!),
-                    ],
-                    const SizedBox(height: 26),
-                    TextField(
-                      controller: _server,
-                      enabled: !_busy,
-                      autocorrect: false,
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.homeserver,
-                        hintText: 'your-homeserver.tld',
-                        prefixIcon: Icon(Icons.dns_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _user,
-                      enabled: !_busy,
-                      autocorrect: false,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.username],
-                      decoration: InputDecoration(
-                        labelText: context.l10n.username,
-                        hintText: context.l10n.usernameHint,
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _password,
-                      enabled: !_busy,
-                      obscureText: _obscure,
-                      autofillHints: const [AutofillHints.password],
-                      textInputAction: TextInputAction.go,
-                      onSubmitted: (_) {
-                        if (!_register) _submit();
-                      },
-                      decoration: InputDecoration(
-                        labelText: context.l10n.password,
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_register) ...[
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _confirm,
-                        enabled: !_busy,
-                        obscureText: _obscure,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.confirmPassword,
-                          prefixIcon: const Icon(Icons.lock_outline),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _token,
-                        enabled: !_busy,
-                        autocorrect: false,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.registrationToken,
-                          prefixIcon: const Icon(Icons.key_outlined),
-                        ),
-                      ),
-                    ],
-                    if (_discovered != null) ...[
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle_outline,
-                            size: 16,
-                            color: context.det.accent,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              context.l10n.discovered(_discovered!),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: context.det.accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (_error != null) ...[
-                      const SizedBox(height: 16),
-                      _ErrorBox(message: _error!),
-                    ],
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: _busy ? null : _submit,
-                        child: _busy
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: context.det.accentInk,
-                                ),
-                              )
-                            : Text(
-                                _register
-                                    ? context.l10n.register
-                                    : context.l10n.login,
-                              ),
-                      ),
-                    ),
-                    if (!_register && !kIsWeb) ...[
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: _busy ? null : _ssoLogin,
-                          icon: const Icon(Icons.account_circle_outlined),
-                          label: Text(context.l10n.ssoLogin),
-                        ),
-                      ),
-                    ],
-                    if (_ssoWaiting) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: context.det.surfaceHigh,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: context.det.line),
-                        ),
-                        child: Row(
-                          children: [
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                context.l10n.ssoWaiting,
-                                style: textTheme.bodySmall,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: _cancelSso,
-                              child: Text(context.l10n.cancel),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Center(
-                      child: TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _register = !_register;
-                                _error = null;
-                              }),
-                        child: Text(
-                          _register
-                              ? context.l10n.haveAccountLogin
-                              : context.l10n.noAccountRegister,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Center(
-                      child: Text(
-                        'det(A) ≠ 0 · v$detVersion',
-                        style: textTheme.labelSmall,
-                      ),
-                    ),
-                  ],
+        const SizedBox(height: 12),
+        TextField(
+          controller: _user,
+          enabled: !_busy,
+          autocorrect: false,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.username],
+          decoration: InputDecoration(
+            labelText: context.l10n.username,
+            hintText: context.l10n.usernameHint,
+            prefixIcon: const Icon(Icons.person_outline, size: 20),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _password,
+          enabled: !_busy,
+          obscureText: _obscure,
+          autofillHints: const [AutofillHints.password],
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) {
+            if (!_register) _submit();
+          },
+          decoration: InputDecoration(
+            labelText: context.l10n.password,
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              onPressed: () => setState(() => _obscure = !_obscure),
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                size: 20,
+              ),
+            ),
+          ),
+        ),
+        if (_register) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _confirm,
+            enabled: !_busy,
+            obscureText: _obscure,
+            decoration: InputDecoration(
+              labelText: context.l10n.confirmPassword,
+              prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _token,
+            enabled: !_busy,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: context.l10n.registrationToken,
+              prefixIcon: const Icon(Icons.key_outlined, size: 20),
+            ),
+          ),
+        ],
+        if (_discovered != null) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(Icons.check_circle_outline, size: 16, color: palette.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  context.l10n.discovered(_discovered!),
+                  style: textTheme.bodySmall?.copyWith(color: palette.accent),
                 ),
               ),
+            ],
+          ),
+        ],
+        if (_error != null) ...[
+          const SizedBox(height: 14),
+          _ErrorBox(message: _error!),
+        ],
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: palette.accentInk,
+                    ),
+                  )
+                : Text(_register ? context.l10n.register : context.l10n.login),
+          ),
+        ),
+        if (!_register && !kIsWeb) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : _ssoLogin,
+              icon: const Icon(Icons.account_circle_outlined, size: 18),
+              label: Text(context.l10n.ssoLogin),
+            ),
+          ),
+        ],
+        if (_ssoWaiting) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.inkSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.line),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    context.l10n.ssoWaiting,
+                    style: textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _cancelSso,
+                  child: Text(context.l10n.cancel),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Center(
+          child: TextButton(
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                    _register = !_register;
+                    _error = null;
+                  }),
+            child: Text(
+              _register
+                  ? context.l10n.haveAccountLogin
+                  : context.l10n.noAccountRegister,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Text('det(A) ≠ 0 · v$detVersion', style: textTheme.labelSmall),
+        ),
+      ],
+    );
+
+    return Scaffold(
+      backgroundColor: wide ? palette.rail : palette.ink,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: wide
+                  ? Container(
+                      padding: const EdgeInsets.all(28),
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: palette.line),
+                      ),
+                      child: form,
+                    )
+                  : form,
             ),
           ),
         ),
