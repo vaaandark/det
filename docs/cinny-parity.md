@@ -55,7 +55,7 @@
 | 提及 / pill | ✅ | @用户 / @room / #房间 以 pill 渲染 |
 | 线程 | ✅ | 话题面板、在话题中回复、回复计数，主时间线隐藏话题回复 |
 | 投票 | ✅ | MSC3381：创建、单选/多选、投票、结束 |
-| 位置分享 | 🟡 | 手动坐标、地图卡片、OpenStreetMap 打开；设备 GPS 未接 |
+| 位置分享 | ✅ | 手动坐标 + 设备 GPS（Android/Windows/Web）+ 地图卡片 + OpenStreetMap 打开；Linux 手动输入 |
 | Spoiler / LaTeX | ✅ | `||spoiler||` 点击展开；行内 `$...$` 与块级 `$$...$$` 用 KaTeX 渲染 |
 
 ## 发现与导航
@@ -84,6 +84,6 @@
 
 ## 下一步优先级
 
-1. 设备 GPS 定位
-2. SSO / OIDC、UnifiedPush
-3. 注册（registration token）
+1. SSO / OIDC、UnifiedPush（需服务端/分发器）
+2. 注册（需有效 registration token）
+3. Windows 播放的人工点击验证

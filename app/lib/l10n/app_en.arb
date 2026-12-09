@@ -454,5 +454,8 @@
   "longitude": "Longitude",
   "locationDescription": "Description (optional)",
   "locationInvalid": "Enter a valid latitude (-90…90) and longitude (-180…180)",
-  "openInMaps": "Open in maps"
+  "openInMaps": "Open in maps",
+  "useCurrentLocation": "Use current location",
+  "locationServiceDisabled": "Location services are disabled",
+  "locationPermissionDenied": "Location permission was denied"
 }

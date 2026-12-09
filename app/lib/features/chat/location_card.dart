@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,8 +13,8 @@ typedef SharedLocation = ({
   String? description,
 });
 
-/// Dialog for sharing a coordinate. Device GPS integration can fill these
-/// fields later; the message format is already MSC3488 compatible.
+/// Dialog for sharing a coordinate. On platforms with a location provider the
+/// current GPS position can be filled in; manual coordinates work everywhere.
 Future<SharedLocation?> showShareLocationDialog(BuildContext context) {
   return showDialog<SharedLocation>(
     context: context,
@@ -32,6 +34,49 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
   final _longitude = TextEditingController();
   final _description = TextEditingController();
   String? _error;
+  bool _locating = false;
+
+  bool get _supportsGps =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.windows;
+
+  Future<void> _useCurrentLocation() async {
+    if (_locating) return;
+    final l10n = context.l10n;
+    setState(() {
+      _locating = true;
+      _error = null;
+    });
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw Exception(l10n.locationServiceDisabled);
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception(l10n.locationPermissionDenied);
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+      if (!mounted) return;
+      _latitude.text = position.latitude.toStringAsFixed(6);
+      _longitude.text = position.longitude.toStringAsFixed(6);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = l10n.actionFailed('$error'));
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -108,6 +153,21 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
                 labelText: context.l10n.locationDescription,
               ),
             ),
+            if (_supportsGps)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _locating ? null : _useCurrentLocation,
+                  icon: _locating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location, size: 18),
+                  label: Text(context.l10n.useCurrentLocation),
+                ),
+              ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Align(
@@ -171,7 +231,13 @@ class LocationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final coords = _coordinates;
-    final description = event.body;
+    final description = event.body.trim();
+    final coordinateText = coords == null
+        ? null
+        : '${coords.latitude.toStringAsFixed(5)}, '
+              '${coords.longitude.toStringAsFixed(5)}';
+    final showDescription =
+        description.isNotEmpty && description != coordinateText;
     return Container(
       constraints: const BoxConstraints(maxWidth: 340),
       clipBehavior: Clip.antiAlias,
@@ -210,16 +276,16 @@ class LocationCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                if (coords != null)
+                if (showDescription)
                   Text(
-                    '${coords.latitude.toStringAsFixed(5)}, '
-                    '${coords.longitude.toStringAsFixed(5)}',
+                    description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                if (coordinateText != null)
+                  Text(
+                    coordinateText,
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 Align(
