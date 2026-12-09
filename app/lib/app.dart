@@ -14,7 +14,7 @@ import 'features/rooms/room_list_page.dart';
 import 'ui/det_mark.dart';
 import 'ui/theme.dart';
 
-const String detVersion = '0.2.1';
+const String detVersion = '0.2.2';
 
 /// Owns the active [Client] and swaps it when the user changes accounts.
 class DetRoot extends StatefulWidget {
