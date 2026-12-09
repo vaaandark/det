@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/drafts.dart';
 import '../../core/notifications.dart';
 import '../../core/settings.dart';
 import '../../core/voip_manager.dart';
@@ -30,12 +31,14 @@ import 'clipboard_paste.dart';
 import 'composer_autocomplete.dart';
 import 'emoji_data.dart';
 import 'emoji_picker.dart';
+import 'forward_sheet.dart';
 import 'image_packs.dart';
 import 'jitsi_call.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'member_profile_sheet.dart';
 import 'members_drawer.dart';
+import 'message_sheets.dart';
 import 'photo_picker.dart';
 import 'poll_card.dart';
 import 'reaction_picker.dart';
@@ -158,6 +161,26 @@ class _ChatPageState extends State<ChatPage> {
     _disposeWebPaste = listenWebPaste(_stageAttachments);
     HardwareKeyboard.instance.addHandler(_handlePageKey);
     _input.addListener(_updateAutocomplete);
+    final initialDraft = RoomDrafts.instance.get(
+      widget.room.id,
+      userId: _client.userID,
+    );
+    if (initialDraft != null) {
+      _input.text = initialDraft;
+      _input.selection = TextSelection.collapsed(offset: initialDraft.length);
+    } else if (!RoomDrafts.instance.isLoaded) {
+      RoomDrafts.instance.ensureLoaded().then((_) {
+        if (!mounted || _editing != null || _input.text.isNotEmpty) return;
+        final loaded = RoomDrafts.instance.get(
+          widget.room.id,
+          userId: _client.userID,
+        );
+        if (loaded != null) {
+          _input.text = loaded;
+          _input.selection = TextSelection.collapsed(offset: loaded.length);
+        }
+      });
+    }
     EmojiCatalog.load().then((catalog) {
       if (mounted) setState(() => _emojiCatalog = catalog);
     });
@@ -197,12 +220,20 @@ class _ChatPageState extends State<ChatPage> {
       } catch (_) {}
     }
     _syncSub?.cancel();
+    if (_editing == null) {
+      RoomDrafts.instance.set(
+        widget.room.id,
+        _input.text,
+        userId: _client.userID,
+      );
+    }
     _input.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   Future<void> _openRoomSearch() async {
+    _focus.unfocus();
     final targetId = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
         builder: (_) => SearchPage(client: _client, room: widget.room),
@@ -298,6 +329,9 @@ class _ChatPageState extends State<ChatPage> {
       text: next,
       selection: TextSelection.collapsed(offset: start + value.length),
     );
+    if (_editing == null) {
+      RoomDrafts.instance.set(widget.room.id, next, userId: _client.userID);
+    }
   }
 
   Future<void> _sendSticker(EmoteImage sticker) async {
@@ -312,16 +346,24 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openEmojiPicker() async {
+    final desktop = isDesktopUi(context);
+    if (!desktop) {
+      _focus.unfocus();
+    }
+    var inserted = false;
     await showEmojiPicker(
       context: context,
       room: widget.room,
-      onText: _insertText,
+      onText: (text) {
+        inserted = true;
+        _insertText(text);
+      },
       onSticker: _sendSticker,
       onPacksChanged: (packs) {
         if (mounted) setState(() => _packs = packs);
       },
     );
-    if (mounted) _focus.requestFocus();
+    if (mounted && (desktop || inserted)) _focus.requestFocus();
   }
 
   Widget _emojiBoard(VoidCallback close) {
@@ -610,6 +652,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onInputChanged(String text) {
+    if (_editing == null) {
+      RoomDrafts.instance.set(widget.room.id, text, userId: _client.userID);
+    }
     final allowTyping =
         AppSettingsScope.maybeOf(context)?.sendTypingIndicators ?? true;
     if (!allowTyping || text.trim().isEmpty || !_client.isLogged()) {
@@ -880,6 +925,9 @@ class _ChatPageState extends State<ChatPage> {
         : null;
     _input.clear();
     _draftBeforeEdit = null;
+    if (editing == null) {
+      RoomDrafts.instance.clear(widget.room.id, userId: _client.userID);
+    }
     setState(() {
       _sending = true;
       _replyTo = null;
@@ -1138,6 +1186,7 @@ class _ChatPageState extends State<ChatPage> {
         ],
       );
     } else {
+      _focus.unfocus();
       action = await showModalBottomSheet<String>(
         context: context,
         backgroundColor: context.det.surface,
@@ -1487,6 +1536,17 @@ class _ChatPageState extends State<ChatPage> {
         ? context.l10n.directChat
         : context.l10n.groupChat;
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final narrowMobile = screenWidth < 520;
+    final actionStyle = narrowMobile
+        ? IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(38, 38),
+            fixedSize: const Size(38, 38),
+            padding: EdgeInsets.zero,
+          )
+        : null;
+
     return Scaffold(
       backgroundColor: palette.ink,
       appBar: AppBar(
@@ -1494,7 +1554,8 @@ class _ChatPageState extends State<ChatPage> {
         backgroundColor: palette.ink,
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: !widget.embedded,
-        titleSpacing: widget.embedded ? 16 : 4,
+        leadingWidth: !widget.embedded && narrowMobile ? 44 : null,
+        titleSpacing: widget.embedded ? 16 : (narrowMobile ? 0 : 4),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, color: palette.line),
@@ -1503,11 +1564,14 @@ class _ChatPageState extends State<ChatPage> {
           IconButton(
             onPressed: _openRoomSearch,
             tooltip: context.l10n.search,
+            style: actionStyle,
             icon: const Icon(Icons.search, size: 20),
             color: palette.textDim,
           ),
           PopupMenuButton<bool>(
             tooltip: context.l10n.callMenu,
+            style: actionStyle,
+            padding: narrowMobile ? EdgeInsets.zero : const EdgeInsets.all(8),
             icon: Icon(
               Icons.call_outlined,
               size: 20,
@@ -1547,13 +1611,16 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ],
           ),
-          if (MediaQuery.sizeOf(context).width >= 520)
+          if (!narrowMobile)
             IconButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => RoomMediaPage(room: room),
-                ),
-              ),
+              onPressed: () {
+                _focus.unfocus();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RoomMediaPage(room: room),
+                  ),
+                );
+              },
               tooltip: context.l10n.mediaGallery,
               icon: const Icon(Icons.perm_media_outlined, size: 19),
               color: palette.textDim,
@@ -1563,11 +1630,12 @@ class _ChatPageState extends State<ChatPage> {
               if (canInlineMembers) {
                 setState(() => _showMembersDrawer = !_showMembersDrawer);
               } else {
+                _focus.unfocus();
                 showAdaptiveSheet<void>(
                   context: context,
                   backgroundColor: palette.sidebar,
                   desktopMaxWidth: 380,
-                  showDragHandle: false,
+                  showDragHandle: true,
                   builder: (sheet) => SizedBox(
                     height: MediaQuery.sizeOf(sheet).height * 0.72,
                     child: MembersDrawer(
@@ -1579,6 +1647,7 @@ class _ChatPageState extends State<ChatPage> {
               }
             },
             tooltip: context.l10n.membersDrawer,
+            style: actionStyle,
             icon: Icon(
               canInlineMembers && _showMembersDrawer
                   ? Icons.people
@@ -1590,20 +1659,29 @@ class _ChatPageState extends State<ChatPage> {
                 : palette.textDim,
           ),
           IconButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
-            ),
+            onPressed: () {
+              _focus.unfocus();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RoomInfoPage(room: room),
+                ),
+              );
+            },
             tooltip: context.l10n.roomInfo,
+            style: actionStyle,
             icon: const Icon(Icons.info_outline, size: 20),
             color: palette.textDim,
           ),
-          const SizedBox(width: 6),
+          SizedBox(width: narrowMobile ? 4 : 6),
         ],
         title: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
-          ),
+          onTap: () {
+            _focus.unfocus();
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
+            );
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
             child: Row(
@@ -1773,7 +1851,12 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 if (needsKeys)
                   Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 8),
+                    padding: EdgeInsets.fromLTRB(
+                      narrowMobile ? 14 : 16,
+                      narrowMobile ? 8 : 10,
+                      narrowMobile ? 8 : 10,
+                      8,
+                    ),
                     decoration: BoxDecoration(
                       color: palette.danger.withValues(alpha: 0.08),
                       border: Border(
@@ -1899,6 +1982,8 @@ class _ChatPageState extends State<ChatPage> {
                                     const SizedBox(height: 2),
                                     Text(
                                       context.l10n.encryptedNoKeysBody,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: textTheme.labelSmall,
                                     ),
                                     const SizedBox(height: 6),
@@ -1959,28 +2044,70 @@ class _ChatPageState extends State<ChatPage> {
                                   Positioned(
                                     right: 16,
                                     bottom: 12,
-                                    child: Tooltip(
-                                      message: context.l10n.scrollToBottom,
-                                      child: Material(
-                                        color: palette.surface,
-                                        elevation: 4,
-                                        shape: CircleBorder(
-                                          side: BorderSide(color: palette.line),
-                                        ),
-                                        child: InkWell(
-                                          onTap: _scrollToBottom,
-                                          customBorder: const CircleBorder(),
-                                          child: SizedBox(
-                                            width: 38,
-                                            height: 38,
-                                            child: Icon(
-                                              Icons.arrow_downward,
-                                              size: 18,
-                                              color: palette.text,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      alignment: Alignment.topCenter,
+                                      children: [
+                                        Tooltip(
+                                          message: context.l10n.scrollToBottom,
+                                          child: Material(
+                                            color: palette.surface,
+                                            elevation: 4,
+                                            shape: CircleBorder(
+                                              side: BorderSide(
+                                                color: palette.line,
+                                              ),
+                                            ),
+                                            child: InkWell(
+                                              onTap: _scrollToBottom,
+                                              customBorder:
+                                                  const CircleBorder(),
+                                              child: SizedBox(
+                                                width: 38,
+                                                height: 38,
+                                                child: Icon(
+                                                  Icons.arrow_downward,
+                                                  size: 18,
+                                                  color: palette.text,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
+                                        if (room.notificationCount > 0)
+                                          Positioned(
+                                            top: -10,
+                                            child: IgnorePointer(
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: room.highlightCount > 0
+                                                      ? palette.danger
+                                                      : palette.accent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: Text(
+                                                  room.notificationCount > 99
+                                                      ? '99+'
+                                                      : '${room.notificationCount}',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        room.highlightCount > 0
+                                                        ? Colors.white
+                                                        : palette.accentInk,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 if (suggestions.isNotEmpty)
@@ -2504,6 +2631,7 @@ class _EventRowState extends State<_EventRow> {
         : display.body;
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
     final reactions = _reactions();
+    final readReceipts = visibleReadReceipts(event);
     final quote = _replyQuote(context);
     final sender = event.senderFromMemoryOrFallback;
     final senderName = sender.calcDisplayname();
@@ -2652,6 +2780,19 @@ class _EventRowState extends State<_EventRow> {
                         ),
                       ),
                     ..._footerExtras(context, textTheme, reactions),
+                    if (readReceipts.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: ReadReceiptsRow(
+                          room: room,
+                          receipts: readReceipts,
+                          onTap: () => showReadReceiptsSheet(
+                            context: context,
+                            room: room,
+                            receipts: readReceipts,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -2675,6 +2816,7 @@ class _EventRowState extends State<_EventRow> {
         : display.body;
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
     final reactions = _reactions();
+    final readReceipts = visibleReadReceipts(event);
     final quote = _replyQuote(context);
     final sender = event.senderFromMemoryOrFallback;
     final senderName = sender.calcDisplayname();
@@ -2736,6 +2878,7 @@ class _EventRowState extends State<_EventRow> {
           ..._footerExtras(context, textTheme, reactions),
           if (widget.showFooterTime ||
               edited ||
+              readReceipts.isNotEmpty ||
               event.status == EventStatus.sending ||
               event.status == EventStatus.error)
             Padding(
@@ -2743,10 +2886,14 @@ class _EventRowState extends State<_EventRow> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    time,
-                    style: textTheme.labelSmall?.copyWith(fontSize: 10.5),
-                  ),
+                  if (widget.showFooterTime ||
+                      edited ||
+                      event.status == EventStatus.sending ||
+                      event.status == EventStatus.error)
+                    Text(
+                      time,
+                      style: textTheme.labelSmall?.copyWith(fontSize: 10.5),
+                    ),
                   if (widget.own) ...[
                     const SizedBox(width: 5),
                     _StatusIcon(event: event),
@@ -2756,6 +2903,18 @@ class _EventRowState extends State<_EventRow> {
                     Text(
                       context.l10n.edited,
                       style: textTheme.labelSmall?.copyWith(fontSize: 10.5),
+                    ),
+                  ],
+                  if (readReceipts.isNotEmpty) ...[
+                    const SizedBox(width: 5),
+                    ReadReceiptsRow(
+                      room: room,
+                      receipts: readReceipts,
+                      onTap: () => showReadReceiptsSheet(
+                        context: context,
+                        room: room,
+                        receipts: readReceipts,
+                      ),
                     ),
                   ],
                 ],
@@ -2870,6 +3029,15 @@ class _EventRowState extends State<_EventRow> {
                 _ReactionChip(
                   summary: summary,
                   onTap: () => _toggleReaction(summary),
+                  onLongPress: summary.senders.isEmpty
+                      ? null
+                      : () => showReactionDetailsSheet(
+                          context: context,
+                          room: room,
+                          summaries: reactions,
+                          initialKey: summary.key,
+                          onToggleReaction: _react,
+                        ),
                 ),
             ],
           ),
@@ -3375,12 +3543,21 @@ class _EventRowState extends State<_EventRow> {
             row('reply', Icons.reply, l10n.reply),
             if (isText) row('copy', Icons.copy, l10n.copyMessage),
             if (canEdit) row('edit', Icons.edit_outlined, l10n.editMessage),
+            row('forward', Icons.shortcut_rounded, l10n.forwardMessage),
             row('thread', Icons.forum_outlined, l10n.replyInThread),
             if (canPin)
               row(
                 'pin',
                 pinned ? Icons.push_pin : Icons.push_pin_outlined,
                 pinned ? l10n.unpinMessage : l10n.pinMessage,
+              ),
+            if (_reactions().any((s) => s.senders.isNotEmpty))
+              row('reactions', Icons.emoji_emotions_outlined, l10n.reactionDetails),
+            if (visibleReadReceipts(event).isNotEmpty)
+              row(
+                'receipts',
+                Icons.done_all,
+                l10n.readByCount(visibleReadReceipts(event).length),
               ),
             row('permalink', Icons.link, l10n.copyPermalink),
           ],
@@ -3405,10 +3582,35 @@ class _EventRowState extends State<_EventRow> {
           widget.onCopy(event);
         case 'edit':
           widget.onEdit(event);
+        case 'forward':
+          await showForwardMessageSheet(
+            context: context,
+            client: room.client,
+            event: event.getDisplayEvent(timeline),
+          );
         case 'thread':
           widget.onOpenThread(event);
         case 'pin':
           widget.onTogglePin(event);
+        case 'reactions':
+          final current = _reactions();
+          if (current.isNotEmpty) {
+            await showReactionDetailsSheet(
+              context: context,
+              room: room,
+              summaries: current,
+              onToggleReaction: _react,
+            );
+          }
+        case 'receipts':
+          final readers = visibleReadReceipts(event);
+          if (readers.isNotEmpty) {
+            await showReadReceiptsSheet(
+              context: context,
+              room: room,
+              receipts: readers,
+            );
+          }
         case 'permalink':
           await _copyPermalink(context);
         case 'source':
@@ -3432,120 +3634,172 @@ class _EventRowState extends State<_EventRow> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: sheet.det.inkSoft,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: sheet.det.line),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      for (final emoji in quickEmojis)
+              if (!isEncryptedFallback) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: sheet.det.inkSoft,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: sheet.det.line),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        for (final emoji in quickEmojis)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () {
+                              Navigator.pop(sheet);
+                              _react(emoji);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Text(
+                                emoji,
+                                style: DetTheme.emojiTextStyle(22),
+                              ),
+                            ),
+                          ),
                         InkWell(
                           borderRadius: BorderRadius.circular(18),
                           onTap: () {
                             Navigator.pop(sheet);
-                            _react(emoji);
+                            _showPicker(context);
                           },
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child: Text(
-                              emoji,
-                              style: const TextStyle(fontSize: 22),
+                            child: Icon(
+                              Icons.add_reaction_outlined,
+                              size: 21,
+                              color: sheet.det.textDim,
                             ),
                           ),
                         ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: () {
-                          Navigator.pop(sheet);
-                          _showPicker(context);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: Icon(
-                            Icons.add_reaction_outlined,
-                            size: 21,
-                            color: sheet.det.textDim,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              ListTile(
-                leading: Icon(Icons.reply, color: sheet.det.accent),
-                title: Text(sheet.l10n.reply),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  widget.onReply(event);
-                },
-              ),
-              if (isText)
                 ListTile(
-                  leading: Icon(Icons.copy, color: sheet.det.accent),
-                  title: Text(sheet.l10n.copyMessage),
+                  leading: Icon(Icons.reply, color: sheet.det.accent),
+                  title: Text(sheet.l10n.reply),
                   onTap: () {
                     Navigator.pop(sheet);
-                    widget.onCopy(event);
+                    widget.onReply(event);
                   },
                 ),
-              if (isText && _isTouchPlatform)
-                ListTile(
-                  leading: Icon(Icons.select_all, color: sheet.det.accent),
-                  title: Text(sheet.l10n.selectText),
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    _showSelectTextDialog(context);
-                  },
-                ),
-              if (canEdit)
-                ListTile(
-                  leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
-                  title: Text(sheet.l10n.editMessage),
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    widget.onEdit(event);
-                  },
-                ),
-              ListTile(
-                leading: Icon(Icons.forum_outlined, color: sheet.det.accent),
-                title: Text(sheet.l10n.replyInThread),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  widget.onOpenThread(event);
-                },
-              ),
-              if (canPin)
-                ListTile(
-                  leading: Icon(
-                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    color: sheet.det.accent,
+                if (isText)
+                  ListTile(
+                    leading: Icon(Icons.copy, color: sheet.det.accent),
+                    title: Text(sheet.l10n.copyMessage),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      widget.onCopy(event);
+                    },
                   ),
-                  title: Text(
-                    pinned ? sheet.l10n.unpinMessage : sheet.l10n.pinMessage,
+                if (isText && _isTouchPlatform)
+                  ListTile(
+                    leading: Icon(Icons.select_all, color: sheet.det.accent),
+                    title: Text(sheet.l10n.selectText),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _showSelectTextDialog(context);
+                    },
                   ),
+                if (canEdit)
+                  ListTile(
+                    leading: Icon(Icons.edit_outlined, color: sheet.det.accent),
+                    title: Text(sheet.l10n.editMessage),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      widget.onEdit(event);
+                    },
+                  ),
+                ListTile(
+                  leading: Icon(Icons.shortcut_rounded, color: sheet.det.accent),
+                  title: Text(sheet.l10n.forwardMessage),
                   onTap: () {
                     Navigator.pop(sheet);
-                    widget.onTogglePin(event);
+                    showForwardMessageSheet(
+                      context: context,
+                      client: room.client,
+                      event: event.getDisplayEvent(timeline),
+                    );
                   },
                 ),
-              ListTile(
-                leading: Icon(Icons.link, color: sheet.det.accent),
-                title: Text(sheet.l10n.copyPermalink),
-                onTap: () async {
-                  Navigator.pop(sheet);
-                  await _copyPermalink(context);
-                },
-              ),
+                ListTile(
+                  leading: Icon(Icons.forum_outlined, color: sheet.det.accent),
+                  title: Text(sheet.l10n.replyInThread),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    widget.onOpenThread(event);
+                  },
+                ),
+                if (canPin)
+                  ListTile(
+                    leading: Icon(
+                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      color: sheet.det.accent,
+                    ),
+                    title: Text(
+                      pinned ? sheet.l10n.unpinMessage : sheet.l10n.pinMessage,
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      widget.onTogglePin(event);
+                    },
+                  ),
+                if (_reactions().any((s) => s.senders.isNotEmpty))
+                  ListTile(
+                    leading: Icon(
+                      Icons.emoji_emotions_outlined,
+                      color: sheet.det.accent,
+                    ),
+                    title: Text(sheet.l10n.reactionDetails),
+                    onTap: () {
+                      final current = _reactions();
+                      Navigator.pop(sheet);
+                      if (current.isNotEmpty) {
+                        showReactionDetailsSheet(
+                          context: context,
+                          room: room,
+                          summaries: current,
+                          onToggleReaction: _react,
+                        );
+                      }
+                    },
+                  ),
+                if (visibleReadReceipts(event).isNotEmpty)
+                  ListTile(
+                    leading: Icon(Icons.done_all, color: sheet.det.accent),
+                    title: Text(
+                      sheet.l10n.readByCount(visibleReadReceipts(event).length),
+                    ),
+                    onTap: () {
+                      final readers = visibleReadReceipts(event);
+                      Navigator.pop(sheet);
+                      if (readers.isNotEmpty) {
+                        showReadReceiptsSheet(
+                          context: context,
+                          room: room,
+                          receipts: readers,
+                        );
+                      }
+                    },
+                  ),
+                ListTile(
+                  leading: Icon(Icons.link, color: sheet.det.accent),
+                  title: Text(sheet.l10n.copyPermalink),
+                  onTap: () async {
+                    Navigator.pop(sheet);
+                    await _copyPermalink(context);
+                  },
+                ),
+              ],
               ListTile(
                 leading: Icon(Icons.code, color: sheet.det.accent),
                 title: Text(sheet.l10n.viewSource),
@@ -3683,7 +3937,10 @@ class _QuickReactionMenuEntryState extends State<_QuickReactionMenuEntry> {
               onTap: () => Navigator.pop(context, 'react:$emoji'),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                child: Text(emoji, style: const TextStyle(fontSize: 18)),
+                child: Text(
+                  emoji,
+                  style: DetTheme.emojiTextStyle(18),
+                ),
               ),
             ),
           Tooltip(
@@ -3862,14 +4119,29 @@ class _SwipeReplyState extends State<_SwipeReply> {
   }
 }
 
+/// A single sender who added a reaction key on a message.
+class ReactionSender {
+  const ReactionSender(this.senderId, {this.time});
+
+  final String senderId;
+  final DateTime? time;
+}
+
 /// Aggregated reaction chip state for a single emoji/shortcode key.
 class ReactionSummary {
-  const ReactionSummary(this.key, this.count, this.mine, this.mineEventIds);
+  const ReactionSummary(
+    this.key,
+    this.count,
+    this.mine,
+    this.mineEventIds, {
+    this.senders = const <ReactionSender>[],
+  });
 
   final String key;
   final int count;
   final bool mine;
   final List<EventId> mineEventIds;
+  final List<ReactionSender> senders;
 }
 
 /// Aggregates reactions on [targetEvent] from live timeline events and server
@@ -3884,6 +4156,7 @@ List<ReactionSummary> summarizeReactions({
   final mineIds = <String, List<EventId>>{};
   final seenEventIds = <String>{};
   final sendersByKey = <String, Set<String>>{};
+  final senderEntriesByKey = <String, List<ReactionSender>>{};
   final redactedIds = <String>{};
   final redactedCountsByKey = <String, int>{};
 
@@ -3916,6 +4189,9 @@ List<ReactionSummary> summarizeReactions({
       final senders = sendersByKey.putIfAbsent(key, () => <String>{});
       if (senders.add(sender)) {
         counts[key] = (counts[key] ?? 0) + 1;
+        senderEntriesByKey
+            .putIfAbsent(key, () => <ReactionSender>[])
+            .add(ReactionSender(sender, time: reaction.originServerTs));
       }
     } else {
       counts[key] = (counts[key] ?? 0) + 1;
@@ -3957,6 +4233,17 @@ List<ReactionSummary> summarizeReactions({
               final senders = sendersByKey.putIfAbsent(key, () => <String>{});
               if (senders.add(sender)) {
                 counts[key] = (counts[key] ?? 0) + 1;
+                final ts = item['origin_server_ts'];
+                senderEntriesByKey
+                    .putIfAbsent(key, () => <ReactionSender>[])
+                    .add(
+                      ReactionSender(
+                        sender,
+                        time: ts is int
+                            ? DateTime.fromMillisecondsSinceEpoch(ts)
+                            : null,
+                      ),
+                    );
               }
             } else {
               counts[key] = (counts[key] ?? 0) + 1;
@@ -3981,16 +4268,22 @@ List<ReactionSummary> summarizeReactions({
           entry.value,
           mineIds[entry.key]?.isNotEmpty ?? false,
           mineIds[entry.key] ?? const <EventId>[],
+          senders: senderEntriesByKey[entry.key] ?? const <ReactionSender>[],
         ),
   ]..sort((a, b) => b.count.compareTo(a.count));
   return list;
 }
 
 class _ReactionChip extends StatelessWidget {
-  const _ReactionChip({required this.summary, required this.onTap});
+  const _ReactionChip({
+    required this.summary,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   final ReactionSummary summary;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -3998,6 +4291,7 @@ class _ReactionChip extends StatelessWidget {
     final mine = summary.mine;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -4014,16 +4308,7 @@ class _ReactionChip extends StatelessWidget {
           children: [
             Text(
               summary.key,
-              style: const TextStyle(
-                fontSize: 13.5,
-                height: 1.15,
-                fontFamily: 'DetEmoji',
-                fontFamilyFallback: [
-                  'Segoe UI Emoji',
-                  'Apple Color Emoji',
-                  'Noto Color Emoji',
-                ],
-              ),
+              style: DetTheme.emojiTextStyle(13.5, height: 1.15),
             ),
             const SizedBox(width: 4),
             Text(
@@ -4249,7 +4534,7 @@ class _ComposerState extends State<_Composer> {
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               contentPadding: compact
-                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 11)
+                  ? const EdgeInsets.fromLTRB(6, 9, 6, 13)
                   : const EdgeInsets.fromLTRB(6, 7.5, 6, 13.5),
             ),
           ),

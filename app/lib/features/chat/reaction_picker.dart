@@ -146,7 +146,7 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                             onTap: () => widget.onSelect(emoji),
                             child: Text(
                               emoji,
-                              style: const TextStyle(fontSize: 22),
+                              style: DetTheme.emojiTextStyle(22),
                             ),
                           ),
                       ],
@@ -200,7 +200,7 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                             onTap: () => widget.onSelect(entry.emoji),
                             child: Text(
                               entry.emoji,
-                              style: const TextStyle(fontSize: 21),
+                              style: DetTheme.emojiTextStyle(21),
                             ),
                           ),
                       ],

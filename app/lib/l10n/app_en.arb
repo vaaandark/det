@@ -915,5 +915,54 @@
   "roomLeftToast": "Left room",
   "editMessageHint": "Edit message",
   "enableEncryptionOnCreate": "End-to-end encryption",
-  "enableEncryptionOnCreateHint": "Encrypt messages in this room (recommended for private rooms)"
+  "enableEncryptionOnCreateHint": "Encrypt messages in this room (recommended for private rooms)",
+  "filterUnread": "Unread",
+  "filterFavorites": "Favourites",
+  "filterPeople": "People",
+  "filterRooms": "Rooms",
+  "clearFilter": "Clear filter",
+  "noRoomsInFilter": "No rooms match this filter.",
+  "markAsUnread": "Mark as unread",
+  "draftPrefix": "Draft: {text}",
+  "@draftPrefix": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "forwardMessage": "Forward",
+  "forwardToRoom": "Forward message",
+  "forwardedToast": "Forwarded to {room}",
+  "@forwardedToast": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "forwardFailed": "Could not forward: {error}",
+  "@forwardFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "reactionDetails": "Reactions",
+  "tapToRemoveReaction": "Tap your reaction to remove",
+  "readBy": "Read by",
+  "readByCount": "Read by {count}",
+  "@readByCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareRoomLink": "Share link",
+  "roomLinkCopied": "Room link copied",
+  "muteRoom": "Mute",
+  "unmuteRoom": "Unmute",
+  "favoriteShort": "Favourite"
 }

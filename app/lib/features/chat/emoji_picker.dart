@@ -401,7 +401,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
         const SingleActivator(LogicalKeyboardKey.escape): widget.onDismiss,
       },
       child: Focus(
-        autofocus: true,
+        autofocus: isDesktopUi(context),
         child: SizedBox(
           height: 374,
           child: Column(
@@ -564,12 +564,14 @@ class _EmojiBoardState extends State<EmojiBoard> {
         if (!searching)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              children: [
-                for (final entry in _categoryIcons.entries)
-                  _categoryButton(entry.key, entry.value),
-                const Spacer(),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final entry in _categoryIcons.entries)
+                    _categoryButton(entry.key, entry.value),
+                ],
+              ),
             ),
           ),
         Expanded(
@@ -602,7 +604,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
                         child: Center(
                           child: Text(
                             emoji.emoji,
-                            style: const TextStyle(fontSize: 24),
+                            style: DetTheme.emojiTextStyle(24),
                           ),
                         ),
                       ),

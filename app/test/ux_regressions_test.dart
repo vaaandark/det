@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_updater.dart';
+import 'package:det/core/drafts.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/voip_manager.dart';
@@ -11,8 +12,11 @@ import 'package:det/features/chat/jitsi_call.dart';
 import 'package:det/features/chat/location_card.dart';
 import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
+import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/login/sso_providers.dart';
+import 'package:det/features/rooms/explore_page.dart';
+import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
@@ -1236,7 +1240,10 @@ void main() {
       platform: TargetPlatform.android,
     );
     expect(android.textTheme.bodyMedium?.fontFamily, 'Inter');
-    expect(android.textTheme.bodyMedium?.fontFamilyFallback?.first, 'DetCJK');
+    expect(
+      android.textTheme.bodyMedium?.fontFamilyFallback,
+      containsAllInOrder(['DetEmoji', 'Noto Color Emoji', 'DetCJK']),
+    );
     expect(android.visualDensity, VisualDensity.standard);
   });
 
@@ -1460,4 +1467,273 @@ void main() {
       handle.dispose();
     }
   });
+
+  test('Android theme prioritizes color emoji ahead of DetCJK fallback', () {
+    final fallback = DetTheme.fontFallbackFor(
+      TargetPlatform.android,
+      isWeb: false,
+    );
+    expect(fallback.first, 'DetEmoji');
+    expect(
+      fallback.indexOf('Noto Color Emoji'),
+      lessThan(fallback.indexOf('DetCJK')),
+    );
+    final emojiStyle = DetTheme.emojiTextStyle(22);
+    expect(emojiStyle.fontFamily, 'DetEmoji');
+    expect(emojiStyle.fontFamilyFallback, contains('Noto Color Emoji'));
+  });
+
+  testWidgets('ExplorePage stacks search inputs cleanly on 360px phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = (await tester.runAsync(
+      () => _makeClient('explore_narrow_phone'),
+    ))!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: ExploreRoomsPage(client: client, onOpenRoom: (_) {}),
+      ),
+    );
+    await tester.pump();
+
+    final fields = tester.widgetList<TextField>(find.byType(TextField));
+    expect(fields.length, 2);
+    final queryRect = tester.getRect(find.byType(TextField).first);
+    final serverRect = tester.getRect(find.byType(TextField).last);
+    // Stacked vertically rather than squeezed onto one horizontal row.
+    expect(serverRect.top, greaterThan(queryRect.bottom));
+    expect(serverRect.width, greaterThan(160));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('showAdaptiveSheet uses rounded top corners on mobile', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    late BuildContext hostContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              hostContext = context;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    showAdaptiveSheet<void>(
+      context: hostContext,
+      builder: (_) => const SizedBox(height: 160, child: Text('Mobile sheet')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mobile sheet'), findsOneWidget);
+    final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+    expect(sheet.clipBehavior, Clip.antiAlias);
+    expect(sheet.shape, isA<RoundedRectangleBorder>());
+  });
+
+  test('RoomDrafts persists, restores, and clears per-room drafts', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final drafts = RoomDrafts.instance;
+    drafts.resetForTest();
+
+    await drafts.ensureLoaded();
+    expect(drafts.get('!r1:example.org', userId: '@me:example.org'), isNull);
+
+    drafts.set('!r1:example.org', 'half written', userId: '@me:example.org');
+    expect(
+      drafts.get('!r1:example.org', userId: '@me:example.org'),
+      'half written',
+    );
+    expect(
+      drafts.get('!r1:example.org', userId: '@other:example.org'),
+      isNull,
+    );
+    await drafts.flush();
+
+    drafts.resetForTest();
+    await drafts.ensureLoaded();
+    expect(
+      drafts.get('!r1:example.org', userId: '@me:example.org'),
+      'half written',
+    );
+
+    drafts.clear('!r1:example.org', userId: '@me:example.org');
+    await drafts.flush();
+    expect(drafts.get('!r1:example.org', userId: '@me:example.org'), isNull);
+  });
+
+  testWidgets('RoomInfoPage shows quick action tiles on 390px phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = (await tester.runAsync(
+      () => _makeClient('room_info_quick_actions'),
+    ))!;
+    final room = Room(id: RoomId('!info:example.org'), client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        localizationsDelegates: detLocalizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: RoomInfoPage(room: room),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Favourite'), findsOneWidget);
+    expect(find.text('Mute'), findsOneWidget);
+    expect(find.text('Share link'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'showReactionDetailsSheet lists reactors and triggers own-reaction removal',
+    (tester) async {
+      final client = (await tester.runAsync(
+        () => _makeClient('reaction_details_sheet'),
+      ))!;
+      final room = Room(id: RoomId('!reacts:example.org'), client: client);
+
+      late BuildContext hostContext;
+      String? toggledKey;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          localizationsDelegates: detLocalizationsDelegates,
+          supportedLocales: const [Locale('en')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                hostContext = context;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      final summaries = [
+        ReactionSummary(
+          '👍',
+          2,
+          false,
+          const [],
+          senders: [
+            ReactionSender('@alice:example.org', time: DateTime(2026, 1, 1)),
+            ReactionSender('@bob:example.org', time: DateTime(2026, 1, 2)),
+          ],
+        ),
+        ReactionSummary(
+          '❤️',
+          1,
+          false,
+          const [],
+          senders: [
+            ReactionSender('@carol:example.org', time: DateTime(2026, 1, 3)),
+          ],
+        ),
+      ];
+
+      showReactionDetailsSheet(
+        context: hostContext,
+        room: room,
+        summaries: summaries,
+        initialKey: '👍',
+        onToggleReaction: (key) async => toggledKey = key,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reactions'), findsOneWidget);
+      expect(find.text('@alice:example.org'), findsOneWidget);
+      expect(find.text('@bob:example.org'), findsOneWidget);
+
+      await tester.tap(find.text('❤️'));
+      await tester.pumpAndSettle();
+      expect(find.text('@carol:example.org'), findsOneWidget);
+      expect(toggledKey, isNull);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  testWidgets(
+    'ReadReceiptsRow renders compact stack and opens Read by sheet',
+    (tester) async {
+      final client = (await tester.runAsync(
+        () => _makeClient('read_receipts_sheet'),
+      ))!;
+      final room = Room(id: RoomId('!receipts:example.org'), client: client);
+      final receipts = [
+        Receipt(
+          User(UserId('@alice:example.org'), room: room, displayName: 'Alice'),
+          DateTime(2026, 12, 10, 3, 45),
+        ),
+        Receipt(
+          User(UserId('@bob:example.org'), room: room, displayName: 'Bob'),
+          DateTime(2026, 12, 10, 3, 46),
+        ),
+        Receipt(
+          User(UserId('@carol:example.org'), room: room, displayName: 'Carol'),
+          DateTime(2026, 12, 10, 3, 47),
+        ),
+        Receipt(
+          User(UserId('@dave:example.org'), room: room, displayName: 'Dave'),
+          DateTime(2026, 12, 10, 3, 48),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          localizationsDelegates: detLocalizationsDelegates,
+          supportedLocales: const [Locale('en')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ReadReceiptsRow(
+                room: room,
+                receipts: receipts,
+                onTap: () => showReadReceiptsSheet(
+                  context: context,
+                  room: room,
+                  receipts: receipts,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('+1'), findsOneWidget);
+      await tester.tap(find.byType(ReadReceiptsRow));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Read by 4'), findsOneWidget);
+      expect(find.text('Alice'), findsOneWidget);
+      expect(find.text('Dave'), findsOneWidget);
+    },
+  );
 }
