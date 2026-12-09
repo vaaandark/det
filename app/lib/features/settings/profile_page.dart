@@ -18,6 +18,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   CachedProfileInformation? _profile;
+  List<ThirdPartyIdentifier> _threePids = const [];
   bool _loading = true;
   bool _busy = false;
 
@@ -31,14 +32,38 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _load() async {
     try {
-      final profile = await _client.getUserProfile(_client.userID!);
+      final results = await Future.wait([
+        _client.getUserProfile(_client.userID!),
+        _client.getAccount3PIDs().catchError((_) => null),
+      ]);
       if (!mounted) return;
       setState(() {
-        _profile = profile;
+        _profile = results[0] as CachedProfileInformation?;
+        _threePids = (results[1] as List<ThirdPartyIdentifier>?) ?? const [];
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _removeThreePid(ThirdPartyIdentifier item) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _client.delete3pidFromAccount(item.address, item.medium);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.contactAddressRemoved)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -449,6 +474,62 @@ class _ProfilePageState extends State<ProfilePage> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 8),
+                      child: Text(
+                        context.l10n.contactAddresses,
+                        style: textTheme.titleSmall,
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: palette.line),
+                      ),
+                      child: _threePids.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                context.l10n.noContactAddresses,
+                                style: textTheme.bodySmall,
+                              ),
+                            )
+                          : Column(
+                              children: [
+                                for (var i = 0; i < _threePids.length; i++) ...[
+                                  if (i > 0)
+                                    Divider(height: 1, color: palette.line),
+                                  ListTile(
+                                    leading: Icon(
+                                      _threePids[i].medium ==
+                                              ThirdPartyIdentifierMedium.email
+                                          ? Icons.email_outlined
+                                          : Icons.phone_outlined,
+                                      size: 19,
+                                      color: palette.accent,
+                                    ),
+                                    title: Text(_threePids[i].address),
+                                    subtitle: Text(_threePids[i].medium.name),
+                                    trailing: IconButton(
+                                      tooltip:
+                                          context.l10n.removeContactAddress,
+                                      icon: Icon(
+                                        Icons.link_off,
+                                        size: 18,
+                                        color: palette.danger,
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () =>
+                                                _removeThreePid(_threePids[i]),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                     ),
                     const SizedBox(height: 16),
                     Container(

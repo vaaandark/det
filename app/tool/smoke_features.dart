@@ -397,6 +397,13 @@ Future<void> main() async {
       );
     }
     stdout.writeln('14. space hierarchy (Space Lobby) ok');
+
+    // Login flows + linked 3PIDs query.
+    final flows = await client.getLoginFlows();
+    final threePids = await client.getAccount3PIDs();
+    stdout.writeln(
+      '15. login flows (${flows?.length ?? 0}) + 3PIDs (${threePids?.length ?? 0}) ok',
+    );
   } finally {
     if (tempSpaceId != null && client.isLogged()) {
       try {

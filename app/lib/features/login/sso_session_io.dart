@@ -40,3 +40,9 @@ Future<SsoSession> startSsoSession() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   return SsoSession._(server);
 }
+
+Uri currentWebSsoReturnUrl() => Uri.parse('http://127.0.0.1/');
+
+void startWebSsoRedirect(Uri redirectUrl, String homeserver) {}
+
+({String homeserver, String token})? consumeWebSsoCallback() => null;

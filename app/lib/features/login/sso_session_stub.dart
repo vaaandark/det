@@ -13,3 +13,9 @@ class SsoSession {
 Future<SsoSession> startSsoSession() async {
   throw UnsupportedError('SSO callback is not available on this platform');
 }
+
+Uri currentWebSsoReturnUrl() => Uri.parse('http://127.0.0.1/');
+
+void startWebSsoRedirect(Uri redirectUrl, String homeserver) {}
+
+({String homeserver, String token})? consumeWebSsoCallback() => null;

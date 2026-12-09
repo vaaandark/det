@@ -503,5 +503,20 @@
   "deactivateAccountTitle": "确认注销此账号？",
   "deactivateAccountBody": "此操作将永久注销 {userId}，注销后无法重新登录或再次注册同一账号。",
   "eraseAccountData": "同时请求服务器清除我的历史消息",
-  "accountDeactivated": "账号已注销"
+  "accountDeactivated": "账号已注销",
+  "chooseIdentityProvider": "选择身份提供商",
+  "continueWithProvider": "使用 {name} 登录",
+  "contactAddresses": "关联邮箱与手机号",
+  "noContactAddresses": "暂未绑定邮箱或手机号",
+  "removeContactAddress": "解绑地址",
+  "contactAddressRemoved": "已解绑该地址",
+  "roomKeysBackupFile": "房间密钥文件",
+  "exportRoomKeys": "导出房间密钥",
+  "importRoomKeys": "导入房间密钥",
+  "keyFilePassphrase": "保护口令",
+  "keyFilePassphraseHint": "用于加密或解密导出的密钥文件",
+  "exportKeysDone": "已导出 {count} 条房间密钥",
+  "importKeysDone": "已导入 {count} 条房间密钥",
+  "noRoomKeysToExport": "当前没有可导出的房间密钥",
+  "invalidKeyFileOrPassphrase": "密钥文件格式无效或口令错误"
 }

@@ -4,10 +4,12 @@ import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
+import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
+import 'package:det/features/settings/megolm_key_file.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/theme.dart';
@@ -415,5 +417,74 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Bob'), findsOneWidget);
     expect(find.text('@bob:example.org'), findsOneWidget);
+  });
+
+  test('Megolm key file round-trip and wrong passphrase rejection', () async {
+    Uint8List mockCtr({
+      required List<int> input,
+      required List<int> key,
+      required List<int> iv,
+    }) {
+      // Bit 63 of the IV must be cleared per Matrix spec.
+      expect(iv[8] & 0x80, 0);
+      final out = Uint8List(input.length);
+      for (var i = 0; i < input.length; i++) {
+        out[i] = input[i] ^ key[i % key.length] ^ iv[i % iv.length];
+      }
+      return out;
+    }
+
+    final payload = [
+      <String, Object?>{
+        'algorithm': AlgorithmTypes.megolmV1AesSha2,
+        'room_id': '!secret:example.org',
+        'session_id': 'sess_1',
+        'session_key': 'key_abc',
+        'sender_key': 'curve_xyz',
+        'sender_claimed_keys': {'ed25519': 'ed_123'},
+        'forwarding_curve25519_key_chain': <String>[],
+      },
+    ];
+
+    final armored = await encryptMegolmKeyFile(
+      payload,
+      'correct-horse-battery',
+      iterations: 200,
+      aesCtr: mockCtr,
+    );
+    expect(armored, contains('-----BEGIN MEGOLM SESSION DATA-----'));
+    expect(armored, contains('-----END MEGOLM SESSION DATA-----'));
+
+    final restored = await decryptMegolmKeyFile(
+      armored,
+      'correct-horse-battery',
+      aesCtr: mockCtr,
+    );
+    expect(restored.length, 1);
+    expect(restored.first['room_id'], '!secret:example.org');
+    expect(restored.first['session_key'], 'key_abc');
+
+    await expectLater(
+      decryptMegolmKeyFile(armored, 'wrong-passphrase', aesCtr: mockCtr),
+      throwsFormatException,
+    );
+  });
+
+  test('parseSsoIdentityProviders extracts multiple IdPs cleanly', () {
+    final flows = [
+      LoginFlow.fromJson({'type': 'm.login.password'}),
+      LoginFlow.fromJson({
+        'type': 'm.login.sso',
+        'identity_providers': [
+          {'id': 'github', 'name': 'GitHub', 'brand': 'github'},
+          {'id': 'google', 'name': 'Google', 'brand': 'google'},
+        ],
+      }),
+    ];
+    final idps = parseSsoIdentityProviders(flows);
+    expect(idps.length, 2);
+    expect(idps[0].id, 'github');
+    expect(idps[0].name, 'GitHub');
+    expect(idps[1].id, 'google');
   });
 }

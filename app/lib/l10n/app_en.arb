@@ -695,5 +695,41 @@
     }
   },
   "eraseAccountData": "Also request server to erase my messages",
-  "accountDeactivated": "Account deactivated"
+  "accountDeactivated": "Account deactivated",
+  "chooseIdentityProvider": "Choose sign-in provider",
+  "continueWithProvider": "Continue with {name}",
+  "@continueWithProvider": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contactAddresses": "Email & phone",
+  "noContactAddresses": "No linked email or phone addresses",
+  "removeContactAddress": "Unlink address",
+  "contactAddressRemoved": "Address unlinked",
+  "roomKeysBackupFile": "Room key file",
+  "exportRoomKeys": "Export room keys",
+  "importRoomKeys": "Import room keys",
+  "keyFilePassphrase": "Passphrase",
+  "keyFilePassphraseHint": "Protects the exported key file",
+  "exportKeysDone": "Exported {count} room keys",
+  "@exportKeysDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importKeysDone": "Imported {count} room keys",
+  "@importKeysDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noRoomKeysToExport": "No room keys available to export",
+  "invalidKeyFileOrPassphrase": "Invalid key file or wrong passphrase"
 }

@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
+import 'sso_providers.dart';
 import 'sso_session.dart';
 
 class LoginPage extends StatefulWidget {
@@ -43,6 +44,77 @@ class _LoginPageState extends State<LoginPage> {
   String? _discovered;
 
   @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _completeWebSsoIfPresent();
+      });
+    }
+  }
+
+  Future<void> _completeWebSsoIfPresent() async {
+    final callback = consumeWebSsoCallback();
+    if (callback == null || !mounted) return;
+    _server.text = callback.homeserver;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final l10n = context.l10n;
+    try {
+      await widget.client.checkHomeserver(
+        _parseHomeserver(callback.homeserver),
+      );
+      await widget.client.login(
+        LoginType.mLoginToken,
+        token: callback.token,
+        initialDeviceDisplayName: 'Det · ${_platformLabel()}',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error is MatrixException
+            ? error.errorMessage
+            : _describe(l10n, error),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<SsoIdentityProvider?> _chooseIdp(List<SsoIdentityProvider> providers) {
+    return showModalBottomSheet<SsoIdentityProvider>(
+      context: context,
+      backgroundColor: context.det.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+              child: Text(
+                sheet.l10n.chooseIdentityProvider,
+                style: Theme.of(sheet).textTheme.titleMedium,
+              ),
+            ),
+            Divider(height: 1, color: sheet.det.line),
+            for (final idp in providers)
+              ListTile(
+                leading: Icon(Icons.login_outlined, color: sheet.det.accent),
+                title: Text(sheet.l10n.continueWithProvider(idp.name)),
+                onTap: () => Navigator.pop(sheet, idp),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
   void dispose() {
     _server.dispose();
     _user.dispose();
@@ -72,11 +144,38 @@ class _LoginPageState extends State<LoginPage> {
       final flows = await widget.client.getLoginFlows() ?? const <LoginFlow>[];
       final hasSso = flows.any((flow) => flow.type == 'm.login.sso');
       if (!hasSso) throw Exception(l10n.ssoUnavailable);
+
+      final providers = parseSsoIdentityProviders(flows);
+      SsoIdentityProvider? chosenIdp;
+      if (providers.length > 1) {
+        if (!mounted) return;
+        chosenIdp = await _chooseIdp(providers);
+        if (chosenIdp == null) return;
+      } else if (providers.length == 1) {
+        chosenIdp = providers.first;
+      }
+
+      final homeserver = widget.client.homeserver!;
+      final redirectPath = chosenIdp == null
+          ? '/_matrix/client/v3/login/sso/redirect'
+          : '/_matrix/client/v3/login/sso/redirect/${Uri.encodeComponent(chosenIdp.id)}';
+
+      if (kIsWeb) {
+        final redirect = homeserver
+            .resolve(redirectPath)
+            .replace(
+              queryParameters: {
+                'redirectUrl': currentWebSsoReturnUrl().toString(),
+              },
+            );
+        startWebSsoRedirect(redirect, homeserver.toString());
+        return;
+      }
+
       session = await startSsoSession();
       _ssoSession = session;
-      final homeserver = widget.client.homeserver!;
       final redirect = homeserver
-          .resolve('/_matrix/client/v3/login/sso/redirect')
+          .resolve(redirectPath)
           .replace(
             queryParameters: {'redirectUrl': session.redirectUri.toString()},
           );
@@ -433,7 +532,7 @@ class _LoginPageState extends State<LoginPage> {
                 : Text(_register ? context.l10n.register : context.l10n.login),
           ),
         ),
-        if (!_register && !kIsWeb) ...[
+        if (!_register) ...[
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,

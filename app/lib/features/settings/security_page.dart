@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
@@ -10,8 +12,10 @@ import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/format.dart';
+import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
 import 'ignored_users_page.dart';
+import 'megolm_key_file.dart';
 import 'verification_page.dart';
 
 typedef _IdentityState = ({
@@ -317,6 +321,115 @@ class _SecurityPageState extends State<SecurityPage> {
     );
   }
 
+  Future<String?> _promptKeyFilePassphrase(String title) async {
+    final controller = TextEditingController();
+    final passphrase = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: dialogContext.det.surface,
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: dialogContext.l10n.keyFilePassphrase,
+            hintText: dialogContext.l10n.keyFilePassphraseHint,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = controller.text;
+              if (value.isEmpty) return;
+              Navigator.pop(dialogContext, value);
+            },
+            child: Text(dialogContext.l10n.continueLabel),
+          ),
+        ],
+      ),
+    );
+    disposeControllerLater(controller);
+    if (passphrase == null || passphrase.isEmpty) return null;
+    return passphrase;
+  }
+
+  Future<void> _exportRoomKeys() async {
+    if (_working) return;
+    final passphrase = await _promptKeyFilePassphrase(
+      context.l10n.exportRoomKeys,
+    );
+    if (passphrase == null || !mounted) return;
+    setState(() => _working = true);
+    try {
+      final result = await exportClientRoomKeys(widget.client, passphrase);
+      if (!mounted) return;
+      if (result.count == 0) {
+        _info(context.l10n.noRoomKeysToExport);
+        return;
+      }
+      final saved = await saveAttachment('det-room-keys.txt', result.bytes);
+      if (!mounted) return;
+      _info(
+        kIsWeb
+            ? context.l10n.exportKeysDone(result.count)
+            : '${context.l10n.exportKeysDone(result.count)} ($saved)',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.actionFailed('$error'));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _importRoomKeys() async {
+    if (_working) return;
+    XFile? picked;
+    try {
+      picked = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Matrix key file',
+            extensions: ['txt', 'key'],
+            mimeTypes: ['text/plain'],
+          ),
+        ],
+      );
+    } catch (_) {
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final passphrase = await _promptKeyFilePassphrase(
+      context.l10n.importRoomKeys,
+    );
+    if (passphrase == null || !mounted) return;
+
+    setState(() => _working = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final count = await importClientRoomKeys(
+        widget.client,
+        bytes,
+        passphrase,
+      );
+      if (!mounted) return;
+      _info(context.l10n.importKeysDone(count));
+    } on FormatException {
+      if (!mounted) return;
+      _fail(context.l10n.invalidKeyFileOrPassphrase);
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.actionFailed('$error'));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Future<String?> _promptPassword() async {
     final controller = TextEditingController();
     final password = await showDialog<String>(
@@ -607,6 +720,25 @@ class _SecurityPageState extends State<SecurityPage> {
                 ),
               ),
             ],
+            const SizedBox(height: 18),
+            Text(context.l10n.roomKeysBackupFile, style: textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _working ? null : _exportRoomKeys,
+                  icon: const Icon(Icons.file_download_outlined, size: 17),
+                  label: Text(context.l10n.exportRoomKeys),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _working ? null : _importRoomKeys,
+                  icon: const Icon(Icons.file_upload_outlined, size: 17),
+                  label: Text(context.l10n.importRoomKeys),
+                ),
+              ],
+            ),
             const SizedBox(height: 26),
             Text(context.l10n.thisDevice, style: textTheme.titleMedium),
             const SizedBox(height: 8),
