@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:det/core/accounts.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/features/chat/attachments.dart';
+import 'package:det/features/chat/jitsi_call.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/room_list_page.dart';
@@ -486,5 +487,28 @@ void main() {
     expect(idps[0].id, 'github');
     expect(idps[0].name, 'GitHub');
     expect(idps[1].id, 'google');
+  });
+
+  test('Jitsi conference ID and URL builder produce deterministic links', () {
+    final cid1 = jitsiConferenceIdForRoom('!abc:example.org');
+    final cid2 = jitsiConferenceIdForRoom('!abc:example.org');
+    expect(cid1, cid2);
+    expect(cid1, startsWith('det_'));
+
+    final url = buildJitsiConferenceUrl(
+      JitsiCallInfo(
+        eventType: kMatrixWidgetEventType,
+        stateKey: 'jitsi_$cid1',
+        conferenceId: cid1,
+        domain: 'https://meet.jit.si/',
+        audioOnly: true,
+        name: 'Jitsi',
+      ),
+      displayName: 'Alice',
+    );
+    expect(url.host, 'meet.jit.si');
+    expect(url.path, '/$cid1');
+    expect(url.fragment, contains('config.startWithVideoMuted=true'));
+    expect(url.fragment, contains('userInfo.displayName='));
   });
 }

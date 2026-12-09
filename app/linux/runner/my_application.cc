@@ -68,6 +68,39 @@ static void clipboard_method_call_cb(FlMethodChannel* channel,
   fl_method_call_respond(method_call, response, nullptr);
 }
 
+// Forwards dropped desktop files (text/uri-list) to the Dart layer.
+static void drag_data_received_cb(GtkWidget* widget,
+                                  GdkDragContext* context,
+                                  gint x,
+                                  gint y,
+                                  GtkSelectionData* selection_data,
+                                  guint info,
+                                  guint time,
+                                  gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  gboolean success = FALSE;
+  gchar** uris = gtk_selection_data_get_uris(selection_data);
+  if (uris != nullptr && self->clipboard_channel != nullptr) {
+    g_autoptr(FlValue) files = fl_value_new_list();
+    for (gint i = 0; uris[i] != nullptr; ++i) {
+      gchar* path = g_filename_from_uri(uris[i], nullptr, nullptr);
+      if (path != nullptr) {
+        fl_value_append_take(files, fl_value_new_string(path));
+        g_free(path);
+      }
+    }
+    g_strfreev(uris);
+    if (fl_value_get_length(files) > 0) {
+      fl_method_channel_invoke_method(self->clipboard_channel, "onDropFiles",
+                                      files, nullptr, nullptr, nullptr);
+      success = TRUE;
+    }
+  } else if (uris != nullptr) {
+    g_strfreev(uris);
+  }
+  gtk_drag_finish(context, success, FALSE, time);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -131,6 +164,14 @@ static void my_application_activate(GApplication* application) {
       "top.vaaandark.det/clipboard", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(
       self->clipboard_channel, clipboard_method_call_cb, nullptr, nullptr);
+
+  static GtkTargetEntry drop_targets[] = {
+      {const_cast<gchar*>("text/uri-list"), 0, 0},
+  };
+  gtk_drag_dest_set(GTK_WIDGET(view), GTK_DEST_DEFAULT_ALL, drop_targets, 1,
+                    GDK_ACTION_COPY);
+  g_signal_connect(GTK_WIDGET(view), "drag-data-received",
+                   G_CALLBACK(drag_data_received_cb), self);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

@@ -404,6 +404,42 @@ Future<void> main() async {
     stdout.writeln(
       '15. login flows (${flows?.length ?? 0}) + 3PIDs (${threePids?.length ?? 0}) ok',
     );
+
+    // Jitsi group call widget state event round-trip (start & end call).
+    const jitsiKey = 'jitsi_det_smoke';
+    await client.setRoomStateWithKey(
+      room.id,
+      'im.vector.modular.widgets',
+      jitsiKey,
+      {
+        'type': 'jitsi',
+        'id': jitsiKey,
+        'name': 'Jitsi',
+        'url': 'https://meet.jit.si/det_smoke_conf',
+        'data': {
+          'conferenceId': 'det_smoke_conf',
+          'domain': 'meet.jit.si',
+          'isAudioOnly': true,
+        },
+      },
+    );
+    final widgetState = await client.getRoomState(room.id);
+    final hasJitsi = widgetState.any(
+      (ev) =>
+          ev.type == 'im.vector.modular.widgets' &&
+          ev.stateKey == jitsiKey &&
+          ev.content['type'] == 'jitsi',
+    );
+    if (!hasJitsi) {
+      throw StateError('Jitsi widget state event not returned by getRoomState');
+    }
+    await client.setRoomStateWithKey(
+      room.id,
+      'im.vector.modular.widgets',
+      jitsiKey,
+      {},
+    );
+    stdout.writeln('16. Jitsi group call widget start/end round-trip ok');
   } finally {
     if (tempSpaceId != null && client.isLogged()) {
       try {

@@ -27,6 +27,8 @@ abstract final class DetClient {
         EventTypes.RoomPinnedEvents,
         EventTypes.RoomJoinRules,
         EventTypes.HistoryVisibility,
+        'im.vector.modular.widgets',
+        'm.widget',
       },
       verificationMethods: {
         KeyVerificationMethod.emoji,

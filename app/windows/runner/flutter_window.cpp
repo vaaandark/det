@@ -149,6 +149,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterClipboardChannel();
+  DragAcceptFiles(GetHandle(), TRUE);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -207,6 +208,29 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DROPFILES: {
+      HDROP hdrop = reinterpret_cast<HDROP>(wparam);
+      UINT count = DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
+      flutter::EncodableList files;
+      for (UINT i = 0; i < count; ++i) {
+        UINT len = DragQueryFileW(hdrop, i, nullptr, 0);
+        if (len == 0) continue;
+        std::wstring path(len + 1, L'\0');
+        if (DragQueryFileW(hdrop, i, path.data(), len + 1) > 0) {
+          std::string utf8 = Utf8FromUtf16(path.c_str());
+          if (!utf8.empty()) {
+            files.push_back(flutter::EncodableValue(std::move(utf8)));
+          }
+        }
+      }
+      DragFinish(hdrop);
+      if (!files.empty() && clipboard_channel_) {
+        clipboard_channel_->InvokeMethod(
+            "onDropFiles",
+            std::make_unique<flutter::EncodableValue>(std::move(files)));
+      }
+      return 0;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

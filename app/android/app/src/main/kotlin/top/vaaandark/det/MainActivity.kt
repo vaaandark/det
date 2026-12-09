@@ -1,9 +1,15 @@
 package top.vaaandark.det
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.ext.SdkExtensions
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -17,11 +23,34 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     companion object {
         private const val MEDIA_CHANNEL = "top.vaaandark.det/media_picker"
+        private const val VOICE_CHANNEL = "top.vaaandark.det/voice_recorder"
         private const val REQUEST_PICK_IMAGES = 0x4445
+        private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val MAX_PICK_IMAGES = 20
+        private const val MAX_WAVEFORM_SAMPLES = 64
     }
 
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingVoiceStartResult: MethodChannel.Result? = null
+
+    private var mediaRecorder: MediaRecorder? = null
+    private var voiceFile: File? = null
+    private var voiceStartElapsedMs: Long = 0L
+    private val waveformSamples = mutableListOf<Int>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val amplitudePoller = object : Runnable {
+        override fun run() {
+            val recorder = mediaRecorder ?: return
+            try {
+                val amp = recorder.maxAmplitude.coerceIn(0, 32767)
+                val scaled = ((amp.toDouble() / 32767.0) * 1024.0).toInt().coerceIn(0, 1024)
+                waveformSamples.add(scaled)
+            } catch (_: Throwable) {
+                // Ignore transient amplitude read failures while stopping.
+            }
+            mainHandler.postDelayed(this, 120L)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -40,6 +69,152 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> handleVoiceStart(result)
+                    "stop" -> handleVoiceStop(result)
+                    "cancel" -> {
+                        stopVoiceInternal(deleteFile = true)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onDestroy() {
+        stopVoiceInternal(deleteFile = true)
+        super.onDestroy()
+    }
+
+    private fun handleVoiceStart(result: MethodChannel.Result) {
+        if (mediaRecorder != null || pendingVoiceStartResult != null) {
+            result.error("BUSY", "Voice recorder already active", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingVoiceStartResult = result
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        startVoiceRecorderNow(result)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            val callback = pendingVoiceStartResult
+            pendingVoiceStartResult = null
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted && callback != null) {
+                startVoiceRecorderNow(callback)
+            } else {
+                callback?.error("PERMISSION_DENIED", "Microphone permission denied", null)
+            }
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun startVoiceRecorderNow(result: MethodChannel.Result) {
+        val outputFile = File(cacheDir, "det_voice_${UUID.randomUUID()}.m4a")
+        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(this)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        try {
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setAudioEncodingBitRate(64000)
+            recorder.setOutputFile(outputFile.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            mediaRecorder = recorder
+            voiceFile = outputFile
+            voiceStartElapsedMs = SystemClock.elapsedRealtime()
+            waveformSamples.clear()
+            mainHandler.postDelayed(amplitudePoller, 120L)
+            result.success(true)
+        } catch (error: Throwable) {
+            try {
+                recorder.release()
+            } catch (_: Throwable) {
+            }
+            outputFile.delete()
+            result.error("RECORD_FAILED", error.message, null)
+        }
+    }
+
+    private fun handleVoiceStop(result: MethodChannel.Result) {
+        val file = voiceFile
+        val started = voiceStartElapsedMs
+        if (mediaRecorder == null || file == null) {
+            result.success(null)
+            return
+        }
+        val durationMs = (SystemClock.elapsedRealtime() - started).coerceAtLeast(250L)
+        val rawSamples = waveformSamples.toList()
+        stopVoiceInternal(deleteFile = false)
+        if (!file.exists() || file.length() <= 0L) {
+            file.delete()
+            result.success(null)
+            return
+        }
+        val downsampled = downsampleWaveform(rawSamples, MAX_WAVEFORM_SAMPLES)
+        result.success(
+            mapOf(
+                "path" to file.absolutePath,
+                "name" to "voice.m4a",
+                "mimeType" to "audio/mp4",
+                "durationMs" to durationMs.toInt(),
+                "waveform" to downsampled,
+            ),
+        )
+    }
+
+    private fun stopVoiceInternal(deleteFile: Boolean) {
+        mainHandler.removeCallbacks(amplitudePoller)
+        val recorder = mediaRecorder
+        mediaRecorder = null
+        if (recorder != null) {
+            try {
+                recorder.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                recorder.release()
+            } catch (_: Throwable) {
+            }
+        }
+        val file = voiceFile
+        voiceFile = null
+        if (deleteFile && file != null) {
+            file.delete()
+        }
+        waveformSamples.clear()
+    }
+
+    private fun downsampleWaveform(samples: List<Int>, maxCount: Int): List<Int> {
+        if (samples.isEmpty()) return emptyList()
+        if (samples.size <= maxCount) return samples
+        val step = samples.size.toDouble() / maxCount.toDouble()
+        val out = ArrayList<Int>(maxCount)
+        for (i in 0 until maxCount) {
+            val idx = (i * step).toInt().coerceIn(0, samples.lastIndex)
+            out.add(samples[idx])
+        }
+        return out
     }
 
     private fun supportsPhotoPicker(): Boolean {

@@ -731,5 +731,23 @@
     }
   },
   "noRoomKeysToExport": "No room keys available to export",
-  "invalidKeyFileOrPassphrase": "Invalid key file or wrong passphrase"
+  "invalidKeyFileOrPassphrase": "Invalid key file or wrong passphrase",
+  "startVoiceCall": "Start voice call (Jitsi)",
+  "startVideoCall": "Start video call (Jitsi)",
+  "activeCallBanner": "Active Jitsi call in this room",
+  "joinCall": "Join call",
+  "endCall": "End call",
+  "callDomainLabel": "Jitsi server domain",
+  "recordVoice": "Record voice message",
+  "recordingVoice": "Recording…",
+  "voiceRecordingFailed": "Voice recording failed: {error}",
+  "@voiceRecordingFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "micPermissionDenied": "Microphone permission is required",
+  "voiceRecorderUnavailable": "Voice recording is unavailable on this device"
 }

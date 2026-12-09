@@ -65,8 +65,47 @@ Future<List<PastedAttachment>> readClipboardAttachments() async {
   return const [];
 }
 
+final List<void Function(List<PastedAttachment> attachments)> _dropListeners =
+    [];
+bool _dropHandlerRegistered = false;
+
+Future<List<PastedAttachment>> _readFilePaths(List<dynamic> filePaths) async {
+  final result = <PastedAttachment>[];
+  for (final item in filePaths) {
+    if (item is! String || item.isEmpty) continue;
+    final file = File(item);
+    if (!await file.exists()) continue;
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file) continue;
+    if (stat.size <= 0 || stat.size > _maxClipboardBytes) continue;
+    final bytes = await file.readAsBytes();
+    final name = p.basename(item);
+    result.add(
+      PastedAttachment(name: name, bytes: bytes, mimeType: inferMimeType(name)),
+    );
+  }
+  return result;
+}
+
+void _ensureDropHandler() {
+  if (_dropHandlerRegistered) return;
+  _dropHandlerRegistered = true;
+  _channel.setMethodCallHandler((call) async {
+    if (call.method != 'onDropFiles') return;
+    final args = call.arguments;
+    if (args is! List || args.isEmpty || _dropListeners.isEmpty) return;
+    final attachments = await _readFilePaths(args);
+    if (attachments.isEmpty || _dropListeners.isEmpty) return;
+    // Deliver to the most recently mounted active chat view.
+    _dropListeners.last(attachments);
+  });
+}
+
 void Function() listenWebPaste(
   void Function(List<PastedAttachment> attachments) onPaste,
 ) {
-  return () {};
+  if (!Platform.isLinux && !Platform.isWindows) return () {};
+  _ensureDropHandler();
+  _dropListeners.add(onPaste);
+  return () => _dropListeners.remove(onPaste);
 }

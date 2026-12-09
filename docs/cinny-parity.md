@@ -57,10 +57,10 @@
 | 表情回应（Reactions） | ✅ | 支持历史聚合、切换，以及全量 1900+ Twemoji 检索与自定义表情回应 |
 | 阅读回执 / 正在输入 | ✅ | 上报 `m.read` / `m.read.private` 清除未读计数，支持在隐私设置中关闭公开已读回执与正在输入提示 |
 | 图片 / 文件上传与下载 | ✅ | Android 原生相册多选 + 桌面/Web 筛选、无损原图上传、首帧本地即时预览、加密附件自动解密下载与高画质缩放查看 |
-| 桌面 / Web 粘贴与拖拽上传 | ✅ | `Ctrl/Cmd+V` 粘贴剪贴板图片/文件并带预览；Web 端额外支持直接拖拽文件/图片到窗口上传 |
+| 桌面 / Web 粘贴与拖拽上传 | ✅ | `Ctrl/Cmd+V` 粘贴剪贴板图片/文件；Linux（GTK3）、Windows（Win32）与 Web 均支持直接拖拽文件/图片到窗口上传 |
 | 多文件批量上传 / 媒体画廊 | ✅ | 支持一次批量选择多张图片或多个文件上传，房间内提供「媒体与文件」三标签画廊（图片与视频 / 文件 / 音频，支持 E2EE 解密） |
 | 音视频内联播放 | ✅ | `media_kit` 内联播放器 |
-| 语音消息录制 | ⬜ | |
+| 语音消息录制 | ✅ | Android 原生 `MediaRecorder`（AAC + 实时波形）、Web `MediaRecorder` 与 Linux 音频录制，发送标准 MSC3245 / MSC1767 语音消息 |
 | 贴纸 / 自定义表情（MSC2545） | ✅ | 支持 1900+ Twemoji、导入到个人包或当前房间包、重命名短码、移除表情与 `:shortcode:` / `m.sticker` 发送 |
 | 提及（Pill）与自动补全 | ✅ | `@用户` / `@room` / `#房间` Pill 渲染，输入框支持 `/` `@` `#` `:` 实时补全 |
 | 斜杠命令（Slash Commands） | ✅ | `/me` `/shrug` `/tableflip` `/unflip` `/nick` `/topic` `/join` `/invite` `/kick` `/ban` `/ignore` `/unignore` `/leave` |
@@ -78,7 +78,7 @@
 | --- | --- | --- |
 | 1:1 语音 / 视频通话（WebRTC） | ⬜ | |
 | 群组语音房（MatrixRTC / MSC4143） | ⬜ | Cinny v4 核心特性 |
-| Jitsi 群组通话 | ⬜ | |
+| Jitsi 群组通话 | ✅ | 房间内一键发起/加入/结束 Jitsi 语音或视频会议（标准 `im.vector.modular.widgets` 状态事件，与 Element / Cinny 互通） |
 
 ---
 

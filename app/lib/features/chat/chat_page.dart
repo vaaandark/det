@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/notifications.dart';
 import '../../core/settings.dart';
@@ -26,6 +27,7 @@ import 'composer_autocomplete.dart';
 import 'emoji_data.dart';
 import 'emoji_picker.dart';
 import 'image_packs.dart';
+import 'jitsi_call.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'members_drawer.dart';
@@ -34,6 +36,7 @@ import 'poll_card.dart';
 import 'reaction_picker.dart';
 import 'slash_commands.dart';
 import 'thread_page.dart';
+import 'voice_recorder.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({
@@ -86,6 +89,10 @@ class _ChatPageState extends State<ChatPage> {
   String? _highlightedEventId;
   Timer? _highlightTimer;
   final Map<String, GlobalKey> _eventKeys = {};
+  final VoiceRecorder _voiceRecorder = VoiceRecorder();
+  bool _recordingVoice = false;
+  int _voiceElapsedSec = 0;
+  Timer? _voiceTimer;
 
   Client get _client => widget.room.client;
 
@@ -126,6 +133,10 @@ class _ChatPageState extends State<ChatPage> {
     }
     _typingTimer?.cancel();
     _highlightTimer?.cancel();
+    _voiceTimer?.cancel();
+    if (_recordingVoice) {
+      _voiceRecorder.cancel();
+    }
     if (_typingSent) {
       widget.room.setTyping(false).catchError((_) {});
     }
@@ -807,6 +818,118 @@ class _ChatPageState extends State<ChatPage> {
     return showCreatePollDialog(context: context, room: widget.room);
   }
 
+  String _ownDisplayName() {
+    final uid = _client.userID;
+    if (uid == null) return '';
+    return widget.room.unsafeGetUserFromMemoryOrFallback(uid).calcDisplayname();
+  }
+
+  Future<void> _startOrJoinCall({required bool audioOnly}) async {
+    final active = findActiveJitsiCall(widget.room);
+    if (active != null) {
+      await _joinActiveCall(active, audioOnly: audioOnly);
+      return;
+    }
+    try {
+      final call = await startJitsiCall(widget.room, audioOnly: audioOnly);
+      if (mounted) setState(() {});
+      await _joinActiveCall(call, audioOnly: audioOnly);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _joinActiveCall(JitsiCallInfo call, {bool? audioOnly}) async {
+    final url = buildJitsiConferenceUrl(
+      call,
+      displayName: _ownDisplayName(),
+      audioOnly: audioOnly,
+    );
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _endActiveCall(JitsiCallInfo call) async {
+    try {
+      await endJitsiCall(widget.room, call);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _startVoiceRecording() async {
+    if (_sending || _recordingVoice) return;
+    try {
+      await _voiceRecorder.start();
+      if (!mounted) return;
+      _voiceTimer?.cancel();
+      setState(() {
+        _recordingVoice = true;
+        _voiceElapsedSec = 0;
+      });
+      _voiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _voiceElapsedSec++);
+      });
+    } on MicPermissionDeniedException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.micPermissionDenied)));
+    } on VoiceRecorderUnavailableException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.voiceRecorderUnavailable)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    _voiceTimer?.cancel();
+    _voiceTimer = null;
+    if (mounted) {
+      setState(() {
+        _recordingVoice = false;
+        _voiceElapsedSec = 0;
+      });
+    }
+    await _voiceRecorder.cancel();
+  }
+
+  Future<void> _sendVoiceRecording() async {
+    if (!_recordingVoice) return;
+    _voiceTimer?.cancel();
+    _voiceTimer = null;
+    setState(() {
+      _recordingVoice = false;
+      _voiceElapsedSec = 0;
+      _sending = true;
+    });
+    try {
+      final voice = await _voiceRecorder.stop();
+      if (voice != null) {
+        await sendVoiceMessage(widget.room, voice);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _showComposeMenu() async {
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -842,6 +965,16 @@ class _ChatPageState extends State<ChatPage> {
               title: Text(sheet.l10n.shareLocation),
               onTap: () => Navigator.pop(sheet, 'location'),
             ),
+            ListTile(
+              leading: Icon(Icons.call_outlined, color: context.det.accent),
+              title: Text(sheet.l10n.startVoiceCall),
+              onTap: () => Navigator.pop(sheet, 'voice_call'),
+            ),
+            ListTile(
+              leading: Icon(Icons.videocam_outlined, color: context.det.accent),
+              title: Text(sheet.l10n.startVideoCall),
+              onTap: () => Navigator.pop(sheet, 'video_call'),
+            ),
             const SizedBox(height: 8),
           ],
         ),
@@ -857,6 +990,10 @@ class _ChatPageState extends State<ChatPage> {
         await _createPoll();
       case 'location':
         await _shareLocation();
+      case 'voice_call':
+        await _startOrJoinCall(audioOnly: true);
+      case 'video_call':
+        await _startOrJoinCall(audioOnly: false);
     }
   }
 
@@ -1115,6 +1252,28 @@ class _ChatPageState extends State<ChatPage> {
             color: palette.textDim,
           ),
           if (MediaQuery.sizeOf(context).width >= 520)
+            PopupMenuButton<bool>(
+              tooltip: context.l10n.startVideoCall,
+              icon: Icon(
+                Icons.videocam_outlined,
+                size: 20,
+                color: findActiveJitsiCall(room) != null
+                    ? palette.accent
+                    : palette.textDim,
+              ),
+              onSelected: (audioOnly) => _startOrJoinCall(audioOnly: audioOnly),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: true,
+                  child: Text(context.l10n.startVoiceCall),
+                ),
+                PopupMenuItem(
+                  value: false,
+                  child: Text(context.l10n.startVideoCall),
+                ),
+              ],
+            ),
+          if (MediaQuery.sizeOf(context).width >= 520)
             IconButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -1245,6 +1404,58 @@ class _ChatPageState extends State<ChatPage> {
                               DetNotifications.onOpenRoom?.call(replacement),
                           child: Text(context.l10n.roomUpgradeOpen),
                         ),
+                      ],
+                    ),
+                  ),
+                if (findActiveJitsiCall(room) case final activeCall?)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      color: palette.accent.withValues(alpha: 0.10),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: palette.accent.withValues(alpha: 0.3),
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          activeCall.audioOnly ? Icons.call : Icons.videocam,
+                          size: 16,
+                          color: palette.accent,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.l10n.activeCallBanner,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.text,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: () => _joinActiveCall(activeCall),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          child: Text(context.l10n.joinCall),
+                        ),
+                        if (room.canChangeStateEvent(kMatrixWidgetEventType))
+                          IconButton(
+                            tooltip: context.l10n.endCall,
+                            onPressed: () => _endActiveCall(activeCall),
+                            icon: Icon(
+                              Icons.call_end,
+                              size: 18,
+                              color: palette.danger,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
                       ],
                     ),
                   ),
@@ -1392,6 +1603,11 @@ class _ChatPageState extends State<ChatPage> {
                       onPhotos: _pickImages,
                       onMore: _showComposeMenu,
                       onPaste: () => _pasteFromClipboard(fallbackToText: true),
+                      recordingVoice: _recordingVoice,
+                      voiceElapsedSec: _voiceElapsedSec,
+                      onStartVoice: _startVoiceRecording,
+                      onCancelVoice: _cancelVoiceRecording,
+                      onSendVoice: _sendVoiceRecording,
                       emojiBoard: _emojiBoard,
                       banner: _composerBanner(context),
                       pendingAttachments: _pendingAttachments,
@@ -2719,6 +2935,11 @@ class _Composer extends StatefulWidget {
     required this.onPhotos,
     required this.onMore,
     required this.onPaste,
+    required this.recordingVoice,
+    required this.voiceElapsedSec,
+    required this.onStartVoice,
+    required this.onCancelVoice,
+    required this.onSendVoice,
     required this.emojiBoard,
     required this.pendingAttachments,
     required this.onRemoveAttachment,
@@ -2744,6 +2965,11 @@ class _Composer extends StatefulWidget {
   final VoidCallback onPhotos;
   final VoidCallback onMore;
   final VoidCallback onPaste;
+  final bool recordingVoice;
+  final int voiceElapsedSec;
+  final VoidCallback onStartVoice;
+  final VoidCallback onCancelVoice;
+  final VoidCallback onSendVoice;
   final Widget Function(VoidCallback close) emojiBoard;
   final List<PastedAttachment> pendingAttachments;
   final void Function(int index) onRemoveAttachment;
@@ -2902,92 +3128,184 @@ class _ComposerState extends State<_Composer> {
                     onRemove: widget.onRemoveAttachment,
                     onClearAll: widget.onClearAttachments,
                   ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: palette.inkSoft,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: palette.line),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              IconButton(
-                                onPressed: widget.enabled
-                                    ? widget.onMore
-                                    : null,
-                                tooltip: context.l10n.attach,
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                icon: const Icon(
-                                  Icons.add_circle_outline,
-                                  size: 21,
-                                ),
-                                color: palette.textDim,
+                  if (widget.recordingVoice)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 44,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: palette.danger.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: palette.danger.withValues(alpha: 0.35),
                               ),
-                              IconButton(
-                                onPressed: widget.enabled
-                                    ? widget.onPhotos
-                                    : null,
-                                tooltip: context.l10n.sendPhotos,
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.fiber_manual_record,
+                                  size: 13,
+                                  color: palette.danger,
                                 ),
-                                icon: const Icon(
-                                  Icons.photo_outlined,
-                                  size: 21,
+                                const SizedBox(width: 8),
+                                Text(
+                                  context.l10n.recordingVoice,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: palette.text),
                                 ),
-                                color: palette.textDim,
-                              ),
-                              Expanded(child: inputWidget),
-                              Builder(
-                                builder: (context) => IconButton(
-                                  onPressed: !widget.enabled
-                                      ? null
-                                      : compact
-                                      ? widget.onEmoji
-                                      : () => _emojiPortal.isShowing
-                                            ? _closeEmoji()
-                                            : _emojiPortal.show(),
-                                  tooltip: context.l10n.emojiPicker,
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${(widget.voiceElapsedSec ~/ 60).toString().padLeft(2, '0')}:${(widget.voiceElapsedSec % 60).toString().padLeft(2, '0')}',
+                                  style: Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(
+                                        fontFamily: 'monospace',
+                                        color: palette.danger,
+                                      ),
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  tooltip: context.l10n.cancel,
+                                  onPressed: widget.onCancelVoice,
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                    color: palette.textDim,
+                                  ),
                                   visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          onPressed: widget.onSendVoice,
+                          tooltip: context.l10n.send,
+                          icon: const Icon(Icons.arrow_upward, size: 20),
+                          style: IconButton.styleFrom(
+                            backgroundColor: palette.accent,
+                            foregroundColor: palette.accentInk,
+                            minimumSize: const Size(44, 44),
+                            maximumSize: const Size(44, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: palette.inkSoft,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: palette.line),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  onPressed: widget.enabled
+                                      ? widget.onMore
+                                      : null,
+                                  tooltip: context.l10n.attach,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
                                   icon: const Icon(
-                                    Icons.emoji_emotions_outlined,
+                                    Icons.add_circle_outline,
+                                    size: 21,
                                   ),
                                   color: palette.textDim,
                                 ),
+                                IconButton(
+                                  onPressed: widget.enabled
+                                      ? widget.onPhotos
+                                      : null,
+                                  tooltip: context.l10n.sendPhotos,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.photo_outlined,
+                                    size: 21,
+                                  ),
+                                  color: palette.textDim,
+                                ),
+                                Expanded(child: inputWidget),
+                                Builder(
+                                  builder: (context) => IconButton(
+                                    onPressed: !widget.enabled
+                                        ? null
+                                        : compact
+                                        ? widget.onEmoji
+                                        : () => _emojiPortal.isShowing
+                                              ? _closeEmoji()
+                                              : _emojiPortal.show(),
+                                    tooltip: context.l10n.emojiPicker,
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.emoji_emotions_outlined,
+                                    ),
+                                    color: palette.textDim,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: widget.controller,
+                          builder: (context, value, _) {
+                            final canSend =
+                                value.text.trim().isNotEmpty ||
+                                widget.pendingAttachments.isNotEmpty;
+                            return IconButton.filled(
+                              onPressed: !widget.enabled
+                                  ? null
+                                  : (canSend
+                                        ? widget.onSend
+                                        : widget.onStartVoice),
+                              tooltip: canSend
+                                  ? context.l10n.send
+                                  : context.l10n.recordVoice,
+                              icon: Icon(
+                                canSend
+                                    ? Icons.arrow_upward
+                                    : Icons.mic_none_outlined,
+                                size: 20,
                               ),
-                            ],
-                          ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: canSend
+                                    ? palette.accent
+                                    : palette.surfaceHigh,
+                                foregroundColor: canSend
+                                    ? palette.accentInk
+                                    : palette.text,
+                                disabledBackgroundColor: palette.line,
+                                minimumSize: const Size(44, 44),
+                                maximumSize: const Size(44, 44),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        onPressed: widget.enabled ? widget.onSend : null,
-                        tooltip: context.l10n.send,
-                        icon: const Icon(Icons.arrow_upward, size: 20),
-                        style: IconButton.styleFrom(
-                          backgroundColor: palette.accent,
-                          foregroundColor: palette.accentInk,
-                          disabledBackgroundColor: palette.line,
-                          minimumSize: const Size(44, 44),
-                          maximumSize: const Size(44, 44),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   if (!compact)
                     OverlayPortal(
                       controller: _emojiPortal,
