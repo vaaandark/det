@@ -1,44 +1,55 @@
-# 在本地调试 Windows
+# Windows 本地构建与调试
 
-WSL 里的 Flutter 只能构建 Linux；Windows 包必须由 Windows 侧的 Flutter + MSVC 构建。
-这台机器已经装好：
+在 WSL（Linux）环境下，`flutter build` 只能产出 Linux 目标；构建或热重载 Windows 桌面端需要调用 Windows 侧的 Flutter SDK 与 MSVC 工具链。
 
-| 组件 | 位置 |
+---
+
+## 1. Windows 侧前置环境
+
+| 组件 | 说明 |
 | --- | --- |
-| Flutter 3.50.1（Windows） | `C:\Users\vaaan\flutter\bin\flutter.bat` |
-| Rust（Windows） | `%USERPROFILE%\.cargo\bin` |
-| VS 2022 Build Tools（VCTools + Windows SDK + CMake） | 由 `install-vs.ps1` 安装 |
+| Flutter（Windows 版） | 版本需与仓库根目录 [`.flutter-version`](../.flutter-version) 一致，加入 `PATH` 或通过脚本配置 |
+| Rust（Windows 版） | `%USERPROFILE%\.cargo\bin`，供 `flutter_vodozemac` 原生编译 |
+| Visual Studio 2022 Build Tools | 勾选「使用 C++ 的桌面开发」（MSVC + Windows SDK + CMake） |
 
-## 直接构建 / 运行
+---
+
+## 2. 常用命令
+
+仓库根目录的 `Makefile` 提供了从 WSL 直接触发 Windows 侧构建的快捷命令：
 
 ```bash
-make win-build   # release 构建
-make win-run     # flutter run -d windows（支持热重载）
+make win-build   # Windows release 构建
+make win-run     # 在 Windows 侧运行 flutter run -d windows（支持热重载）
 ```
 
-底层是 `tool/windows-build.ps1`，它在 Windows 侧执行：
+底层调用 [tool/windows-build.ps1](../tool/windows-build.ps1)。如果 CMake 不支持直接读取 WSL 的 UNC 路径（`\\wsl.localhost\...`），脚本会使用 `-Mirror` 参数自动将 `app/` 增量同步到 Windows 本地构建目录后再编译。
+
+如果你直接在 Windows 原生终端（PowerShell）中开发，可直接运行：
 
 ```powershell
-Set-Location \\wsl.localhost\Ubuntu\home\vaaan\github.com\vaaandark\det\app
-C:\Users\vaaan\flutter\bin\flutter.bat run -d windows
+cd app
+flutter pub get
+flutter run -d windows
 ```
 
-如果 CMake 不接受 UNC 路径，脚本会退回把 `app/` 镜像到
-`C:\Users\vaaan\det-build\app` 再构建（`-Mirror` 参数）。
+---
 
-## 截图
+## 3. 窗口截图辅助
 
-窗口截图不抓整块桌面，只抓 det 窗口：
+调试 DPI 缩放与字体渲染时，可使用 [tool/capture-window.ps1](../tool/capture-window.ps1) 仅截取 `det` 应用窗口（不截取整块桌面）：
 
 ```bash
-cp tool/capture-window.ps1 /mnt/c/Users/vaaan/AppData/Local/Temp/
-powershell.exe -File 'C:\Users\vaaan\AppData\Local\Temp\capture-window.ps1'
+make win-shot
 ```
 
-输出在 `C:\Users\vaaan\AppData\Local\Temp\det-window.png`。
+截图默认输出至 Windows 临时目录下的 `det-window.png`。
 
-## 只在 CI 验证的部分
+---
 
-- 安装包/签名（当前 release 未签名）
-- 真机 DPI 125% / 150% 的肉眼检查（本地改完窗口大小即可）
-- 与 Linux/Web/Android 的并排像素对比
+## 4. 建议人工核对项
+
+- 100% / 125% / 150% DPI 缩放下的排版与字重表现（详见 [windows-text.md](windows-text.md)）
+- 音视频内联播放与系统音频输出
+- 剪贴板 `Ctrl+V` 粘贴截图与本地文件上传
+- CI 中的 `windows` Job 负责产出正式的 `det-windows-x64.zip`
