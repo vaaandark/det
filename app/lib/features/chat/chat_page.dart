@@ -2534,6 +2534,22 @@ class _EventRowState extends State<_EventRow> {
     final emote = event.messageType == MessageTypes.Emote;
     final palette = context.det;
     final own = widget.own;
+    final framelessEmoji =
+        !emote && isFramelessJumboEmoji(body, emotes: widget.packs.emoticonMap);
+    if (framelessEmoji) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: SelectionArea(
+          child: MarkdownText(
+            text: body,
+            style: textTheme.bodyMedium?.copyWith(color: palette.text),
+            linkColor: own ? palette.accent : palette.secondary,
+            mentionColor: palette.accent,
+            emotes: widget.packs.emoticonMap,
+          ),
+        ),
+      );
+    }
     final cardWidth = math.max(
       140.0,
       math.min(widget.maxBubbleWidth - 28, 340.0),

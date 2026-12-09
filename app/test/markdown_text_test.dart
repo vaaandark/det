@@ -72,4 +72,44 @@ final x = 42;
     expect(find.text('•'), findsOneWidget);
     expect(find.text('1.'), findsOneWidget);
   });
+
+  test(
+    'countEmojiOnly and jumboEmojiFontSize handle complex emoji clusters',
+    () {
+      expect(countEmojiOnly('😗'), 1);
+      expect(jumboEmojiFontSize('😗'), 54);
+      expect(isFramelessJumboEmoji('😗'), isTrue);
+
+      expect(countEmojiOnly('👨‍👩‍👧‍👦 👍🏽'), 2);
+      expect(jumboEmojiFontSize('👨‍👩‍👧‍👦 👍🏽'), 44);
+
+      expect(countEmojiOnly('🇨🇳🔥1️⃣'), 3);
+      expect(jumboEmojiFontSize('🇨🇳🔥1️⃣'), 36);
+      expect(isFramelessJumboEmoji('🇨🇳🔥1️⃣'), isTrue);
+
+      expect(countEmojiOnly('😀😃😄😁'), 4);
+      expect(jumboEmojiFontSize('😀😃😄😁'), 28);
+      expect(isFramelessJumboEmoji('😀😃😄😁'), isFalse);
+
+      expect(countEmojiOnly('hello 😗'), 0);
+      expect(jumboEmojiFontSize('hello 😗'), isNull);
+      expect(countEmojiOnly('12345'), 0);
+      expect(countEmojiOnly('你好'), 0);
+    },
+  );
+
+  testWidgets('MarkdownText renders single emoji at Telegram jumbo size', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MarkdownText(text: '😗', style: TextStyle(fontSize: 14)),
+        ),
+      ),
+    );
+
+    final textWidget = tester.widget<Text>(find.byType(Text));
+    expect(textWidget.style?.fontSize, 54);
+  });
 }
