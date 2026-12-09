@@ -1,12 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
+import 'sso_session.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
@@ -33,6 +35,9 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _register = false;
   bool _busy = false;
+  bool _ssoWaiting = false;
+  bool _ssoCancelled = false;
+  SsoSession? _ssoSession;
   bool _obscure = true;
   String? _error;
   String? _discovered;
@@ -45,6 +50,78 @@ class _LoginPageState extends State<LoginPage> {
     _confirm.dispose();
     _token.dispose();
     super.dispose();
+  }
+
+  Future<void> _ssoLogin() async {
+    if (_busy) return;
+    final l10n = context.l10n;
+    final server = _server.text.trim();
+    if (server.isEmpty) {
+      setState(() => _error = context.l10n.fillHomeserver);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _ssoCancelled = false;
+      _error = null;
+      _discovered = null;
+    });
+    SsoSession? session;
+    try {
+      await widget.client.checkHomeserver(_parseHomeserver(server));
+      final flows = await widget.client.getLoginFlows() ?? const <LoginFlow>[];
+      final hasSso = flows.any((flow) => flow.type == 'm.login.sso');
+      if (!hasSso) throw Exception(l10n.ssoUnavailable);
+      session = await startSsoSession();
+      _ssoSession = session;
+      final homeserver = widget.client.homeserver!;
+      final redirect = homeserver
+          .resolve('/_matrix/client/v3/login/sso/redirect')
+          .replace(
+            queryParameters: {'redirectUrl': session.redirectUri.toString()},
+          );
+      final launched = await launchUrl(
+        redirect,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) throw Exception(l10n.ssoOpenBrowserFailed);
+      if (!mounted) return;
+      setState(() {
+        _ssoWaiting = true;
+        _discovered = widget.client.homeserver?.host;
+      });
+      final token = await session.waitForToken();
+      if (token == null || token.isEmpty) {
+        throw Exception(l10n.ssoNoToken);
+      }
+      await widget.client.login(
+        LoginType.mLoginToken,
+        token: token,
+        initialDeviceDisplayName: 'Det · ${_platformLabel()}',
+      );
+    } catch (error) {
+      if (!_ssoCancelled && mounted) {
+        setState(
+          () => _error = error is MatrixException
+              ? error.errorMessage
+              : _describe(l10n, error),
+        );
+      }
+    } finally {
+      await session?.cancel();
+      _ssoSession = null;
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _ssoWaiting = false;
+        });
+      }
+    }
+  }
+
+  void _cancelSso() {
+    _ssoCancelled = true;
+    _ssoSession?.cancel();
   }
 
   Future<void> _submit() async {
@@ -189,7 +266,10 @@ class _LoginPageState extends State<LoginPage> {
         _ => error.errorMessage,
       };
     }
-    final text = '$error';
+    var text = '$error';
+    if (text.startsWith('Exception: ')) {
+      text = text.substring('Exception: '.length);
+    }
     if (text.contains('SocketException') ||
         text.contains('ClientException') ||
         text.contains('Failed host lookup')) {
@@ -377,6 +457,48 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                       ),
                     ),
+                    if (!_register && !kIsWeb) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _ssoLogin,
+                          icon: const Icon(Icons.account_circle_outlined),
+                          label: Text(context.l10n.ssoLogin),
+                        ),
+                      ),
+                    ],
+                    if (_ssoWaiting) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: context.det.surfaceHigh,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: context.det.line),
+                        ),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                context.l10n.ssoWaiting,
+                                style: textTheme.bodySmall,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _cancelSso,
+                              child: Text(context.l10n.cancel),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Center(
                       child: TextButton(

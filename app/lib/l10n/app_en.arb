@@ -465,5 +465,10 @@
   "registrationTokenRequired": "This server requires a registration token",
   "passwordMismatch": "Passwords do not match",
   "noAccountRegister": "No account yet? Register",
-  "haveAccountLogin": "Already have an account? Sign in"
+  "haveAccountLogin": "Already have an account? Sign in",
+  "ssoLogin": "Sign in with SSO",
+  "ssoUnavailable": "This homeserver does not offer SSO login",
+  "ssoWaiting": "Complete the login in your browser, then return here.",
+  "ssoOpenBrowserFailed": "Could not open the browser",
+  "ssoNoToken": "SSO did not return a login token"
 }

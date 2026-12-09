@@ -11,7 +11,7 @@
 | 多账号切换 | ✅ | 每账号独立数据库 |
 | 会话恢复 | ✅ | |
 | 注册（registration token） | 🟡 | 登录页注册表单 + registration-token UIA；需有效 token 完成成功注册验证 |
-| SSO / OIDC | ⬜ | SDK 有支持，未接 UI |
+| SSO / OIDC | 🟡 | 登录页 SSO、本地回环回调、loginToken 登录；需支持 SSO 的账号完成成功登录 |
 | 端到端加密 | ✅ | 四端 vodozemac |
 | 交叉签名 / 密钥备份 | ✅ | 创建、重置、恢复 |
 | 设备验证（SAS 表情） | ✅ | 收发均支持 |
@@ -85,5 +85,6 @@
 ## 下一步优先级
 
 1. 有效 registration token 的成功注册验证
-2. SSO / OIDC、UnifiedPush（需服务端/分发器）
-3. Windows 播放的人工点击验证
+2. SSO 成功登录验证（需支持 SSO 的账号）
+3. UnifiedPush（需 Android 分发器）
+4. Windows 播放的人工点击验证

@@ -343,5 +343,10 @@
   "registrationTokenRequired": "该服务器需要注册令牌",
   "passwordMismatch": "两次输入的密码不一致",
   "noAccountRegister": "还没有账号？注册",
-  "haveAccountLogin": "已有账号？登录"
+  "haveAccountLogin": "已有账号？登录",
+  "ssoLogin": "使用 SSO 登录",
+  "ssoUnavailable": "该 homeserver 未提供 SSO 登录",
+  "ssoWaiting": "请在浏览器中完成登录，然后返回这里。",
+  "ssoOpenBrowserFailed": "无法打开浏览器",
+  "ssoNoToken": "SSO 未返回登录令牌"
 }
