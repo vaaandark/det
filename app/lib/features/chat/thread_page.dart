@@ -62,6 +62,12 @@ class _ThreadPageState extends State<ThreadPage> {
         _replies = replies;
         _loading = false;
       });
+      if (replies.isNotEmpty) {
+        final lastId = EventId(replies.last.eventId);
+        room
+            .setReadMarker(lastId, mRead: lastId, public: true)
+            .catchError((_) {});
+      }
       _scrollToEnd();
     } catch (error) {
       if (!mounted) return;
@@ -216,11 +222,19 @@ class _ThreadPageState extends State<ThreadPage> {
                       child: CallbackShortcuts(
                         bindings: {
                           const SingleActivator(LogicalKeyboardKey.enter): () {
+                            final composing = _input.value.composing;
+                            if (composing.isValid && !composing.isCollapsed) {
+                              return;
+                            }
                             if (!_sending) _send();
                           },
                           const SingleActivator(
                             LogicalKeyboardKey.numpadEnter,
                           ): () {
+                            final composing = _input.value.composing;
+                            if (composing.isValid && !composing.isCollapsed) {
+                              return;
+                            }
                             if (!_sending) _send();
                           },
                         },

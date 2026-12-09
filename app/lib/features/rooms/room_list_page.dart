@@ -73,6 +73,7 @@ class RoomListPage extends StatefulWidget {
 class _RoomListPageState extends State<RoomListPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
   StreamSubscription<KeyVerification>? _verificationSub;
+  final TextEditingController _searchController = TextEditingController();
   String _query = '';
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
@@ -118,6 +119,7 @@ class _RoomListPageState extends State<RoomListPage> {
     DetNotifications.activeRoomId.value = null;
     _syncSub?.cancel();
     _verificationSub?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -140,6 +142,28 @@ class _RoomListPageState extends State<RoomListPage> {
         await room.setLowPriority(false);
       }
       await widget.client.oneShotSync();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _markRoomRead(Room room) async {
+    try {
+      final last = room.lastEvent;
+      if (last != null && last.status.isSent && !last.eventId.startsWith('~')) {
+        await room.setReadMarker(
+          last.eventId,
+          mRead: last.eventId,
+          public: true,
+        );
+      }
+      if (room.markedUnread) {
+        await room.markUnread(false);
+      }
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
@@ -218,6 +242,15 @@ class _RoomListPageState extends State<RoomListPage> {
               ),
             ),
             Divider(height: 1, color: sheet.det.line),
+            if (room.isUnread || room.notificationCount > 0)
+              ListTile(
+                leading: Icon(Icons.done_all, color: context.det.accent),
+                title: Text(sheet.l10n.markAsRead),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _markRoomRead(room);
+                },
+              ),
             ListTile(
               leading: Icon(
                 room.isFavourite ? Icons.star : Icons.star_border,
@@ -303,6 +336,7 @@ class _RoomListPageState extends State<RoomListPage> {
       final previous = _lastCounts[room.id] ?? 0;
       final current = room.notificationCount;
       if (current > previous &&
+          room.pushRuleState != PushRuleState.dontNotify &&
           DetNotifications.activeRoomId.value != room.id) {
         DetNotifications.show(
           roomId: room.id,
@@ -311,6 +345,12 @@ class _RoomListPageState extends State<RoomListPage> {
         );
       }
       _lastCounts[room.id] = current;
+    }
+    if (_selectedRoom != null) {
+      final live = widget.client.getRoomById(RoomId(_selectedRoom!.id));
+      if (live == null || live.membership != Membership.join) {
+        _selectedRoom = null;
+      }
     }
     setState(() {});
     _restoreLastRoom();
@@ -870,6 +910,7 @@ class _RoomListPageState extends State<RoomListPage> {
                     child: _RailItem(
                       tooltip: roomName(space),
                       selected: _selectedSpace?.id == space.id,
+                      hasUnread: _spaceHasUnread(space),
                       onTap: () => setState(() => _selectedSpaceId = space.id),
                       child: RoomAvatar(room: space, size: 38, radius: 11),
                     ),
@@ -1260,6 +1301,15 @@ class _RoomListPageState extends State<RoomListPage> {
       return null;
     }
     return room;
+  }
+
+  bool _spaceHasUnread(Room space) {
+    for (final room in widget.client.rooms) {
+      if (room.isSpace) continue;
+      if (room.notificationCount <= 0 && !room.markedUnread) continue;
+      if (_roomInSpace(room, space.id, <String>{})) return true;
+    }
+    return false;
   }
 
   bool _roomInSpace(Room room, String spaceId, Set<String> seen) {
@@ -1768,6 +1818,7 @@ class _RoomListPageState extends State<RoomListPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: TextField(
+                controller: _searchController,
                 onChanged: (value) => setState(() => _query = value),
                 style: textTheme.bodySmall?.copyWith(color: palette.text),
                 decoration: InputDecoration(
@@ -1778,7 +1829,20 @@ class _RoomListPageState extends State<RoomListPage> {
                     size: 18,
                     color: palette.textDim,
                   ),
-                  suffixIcon: wide
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: Icon(
+                            Icons.close,
+                            size: 16,
+                            color: palette.textDim,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        )
+                      : wide
                       ? Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: InkWell(
@@ -1999,12 +2063,14 @@ class _RailItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.child,
+    this.hasUnread = false,
   });
 
   final String tooltip;
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
+  final bool hasUnread;
 
   @override
   Widget build(BuildContext context) {
@@ -2022,7 +2088,7 @@ class _RailItem extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 width: 3,
-                height: selected ? 24 : 0,
+                height: selected ? 24 : (hasUnread ? 8 : 0),
                 decoration: BoxDecoration(
                   color: palette.accent,
                   borderRadius: const BorderRadius.horizontal(

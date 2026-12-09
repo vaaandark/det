@@ -423,5 +423,8 @@
   "allEmoji": "全部表情",
   "unknownCommand": "未知命令：{cmd}",
   "commandUsage": "用法：{usage}",
-  "commandDone": "已完成"
+  "commandDone": "已完成",
+  "markAsRead": "标记为已读",
+  "download": "下载",
+  "scrollToBottom": "回到底部"
 }

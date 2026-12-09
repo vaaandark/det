@@ -24,7 +24,7 @@ class MarkdownText extends StatelessWidget {
   final Map<String, EmoteImage>? emotes;
 
   static final RegExp _pattern = RegExp(
-    r'\*\*(.+?)\*\*|`([^`]+)`|~~(.+?)~~|\*(.+?)\*|\[([^\]]+)\]\(([^)]+)\)',
+    r'\*\*(.+?)\*\*|`([^`]+)`|~~(.+?)~~|\*(.+?)\*|\[([^\]]+)\]\(([^)]+)\)|(https?://[^\s<>()]+)',
   );
 
   @override
@@ -194,6 +194,7 @@ class MarkdownText extends StatelessWidget {
       final italic = match.group(4);
       final linkText = match.group(5);
       final linkUrl = match.group(6);
+      final bareUrl = match.group(7);
 
       if (bold != null) {
         spans.add(
@@ -239,6 +240,23 @@ class MarkdownText extends StatelessWidget {
             recognizer: TapGestureRecognizer()..onTap = () => _open(linkUrl),
           ),
         );
+      } else if (bareUrl != null) {
+        final cleaned = bareUrl.replaceFirst(RegExp(r'[.,!?;:]+$'), '');
+        final trailing = bareUrl.substring(cleaned.length);
+        spans.add(
+          TextSpan(
+            text: cleaned,
+            style: TextStyle(
+              color: link,
+              decoration: TextDecoration.underline,
+              decorationColor: link,
+            ),
+            recognizer: TapGestureRecognizer()..onTap = () => _open(cleaned),
+          ),
+        );
+        if (trailing.isNotEmpty) {
+          spans.add(TextSpan(text: trailing));
+        }
       }
       cursor = match.end;
     }

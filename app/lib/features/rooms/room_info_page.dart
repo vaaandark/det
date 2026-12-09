@@ -24,6 +24,17 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   Client get _client => room.client;
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    room
+        .requestParticipants()
+        .then((_) {
+          if (mounted) setState(() {});
+        })
+        .catchError((_) {});
+  }
+
   Future<void> _save(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {

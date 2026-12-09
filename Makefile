@@ -52,7 +52,7 @@ check:
 	./scripts/check-secrets.sh
 
 format:
-	cd $(APP) && dart format lib test
+	cd $(APP) && dart format lib test tool
 
 test:
 	cd $(APP) && flutter test

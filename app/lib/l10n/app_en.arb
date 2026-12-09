@@ -587,5 +587,8 @@
       }
     }
   },
-  "commandDone": "Done"
+  "commandDone": "Done",
+  "markAsRead": "Mark as read",
+  "download": "Download",
+  "scrollToBottom": "Scroll to bottom"
 }

@@ -99,34 +99,91 @@ class _AttachmentImageState extends State<AttachmentImage> {
     );
   }
 
-  void _openViewer(BuildContext context, MatrixFile file) {
+  void _openViewer(BuildContext context, MatrixFile thumbnail) {
+    final originalFuture = _load(widget.event, thumbnail: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.9),
-      builder: (context) => Dialog(
+      barrierColor: Colors.black.withValues(alpha: 0.92),
+      builder: (dialogContext) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(12),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 5,
-                child: Image.memory(file.bytes, fit: BoxFit.contain),
-              ),
-            ),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close, color: Colors.white),
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.black.withValues(alpha: 0.5),
+        child: FutureBuilder<MatrixFile>(
+          future: originalFuture,
+          builder: (context, snapshot) {
+            final shown = snapshot.data ?? thumbnail;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 5,
+                    child: Image.memory(
+                      shown.bytes,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: dialogContext.l10n.download,
+                        onPressed: () async {
+                          try {
+                            final full = await originalFuture;
+                            final rawName = widget.event.body.trim();
+                            final name = rawName.isEmpty
+                                ? 'image.png'
+                                : rawName;
+                            final result = await saveAttachment(
+                              name,
+                              full.bytes,
+                            );
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  kIsWeb
+                                      ? l10n.downloadStarted(name)
+                                      : l10n.savedTo(result),
+                                ),
+                              ),
+                            );
+                          } catch (error) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(l10n.downloadFailed('$error')),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.download_outlined,
+                          color: Colors.white,
+                        ),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

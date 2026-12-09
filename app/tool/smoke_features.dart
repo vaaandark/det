@@ -106,13 +106,25 @@ Future<void> main() async {
     );
     final room = client.getRoomById(RoomId(tempRoomId))!;
 
-    // Send emote (/me) + pin + unpin.
+    // Send emote (/me) + read receipt (m.read + m.fully_read) + pin/unpin.
     final eventId = await room.sendTextEvent(
       'tests features',
       msgtype: MessageTypes.Emote,
       parseCommands: false,
     );
     if (eventId == null) throw StateError('sendTextEvent returned null');
+    await room.setReadMarker(EventId(eventId), mRead: eventId, public: true);
+    await _syncUntil(
+      client,
+      () =>
+          room.receiptState.global.latestOwnReceipt?.eventId == eventId &&
+          room.notificationCount == 0,
+    );
+    if (room.notificationCount != 0) {
+      throw StateError(
+        'notificationCount did not clear: ${room.notificationCount}',
+      );
+    }
     await room.setPinnedEvents([EventId(eventId)]);
     await _syncUntil(
       client,
@@ -125,7 +137,7 @@ Future<void> main() async {
     }
     await room.setPinnedEvents([]);
     await _syncUntil(client, () => room.pinnedEventIds.isEmpty);
-    stdout.writeln('5. emote + pin/unpin ok');
+    stdout.writeln('5. emote + read receipt (mRead) + pin/unpin ok');
 
     // Per-room push rules.
     await room.setPushRuleState(PushRuleState.dontNotify);

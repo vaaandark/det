@@ -47,11 +47,14 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _scroll = ScrollController();
 
   Timeline? _timeline;
   Object? _error;
   bool _loadingHistory = false;
   bool _sending = false;
+  bool _showScrollDown = false;
+  bool _markingRead = false;
   Event? _replyTo;
   Event? _editing;
   Timer? _typingTimer;
@@ -74,8 +77,10 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     DetNotifications.activeRoomId.value = widget.room.id;
+    _scroll.addListener(_onScroll);
     _syncSub = _client.onSync.stream.listen((_) {
       if (mounted) setState(() {});
+      _markRead();
       _loadPacks();
     });
     _disposeWebPaste = listenWebPaste(_stageAttachments);
@@ -86,12 +91,15 @@ class _ChatPageState extends State<ChatPage> {
     EmojiCatalog.load().then((catalog) {
       if (mounted) setState(() => _emojiCatalog = catalog);
     });
+    widget.room.requestParticipants().catchError((_) => <User>[]);
     _loadTimeline();
     _loadPacks();
   }
 
   @override
   void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
     _input.removeListener(_updateAutocomplete);
     if (!kIsWeb) {
       HardwareKeyboard.instance.removeHandler(_handlePagePasteKey);
@@ -243,16 +251,82 @@ class _ChatPageState extends State<ChatPage> {
     if (timeline != null) _probeThreads(timeline);
   }
 
-  void _markRead() {
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final farUp = pos.pixels > 360;
+    if (farUp != _showScrollDown && mounted) {
+      setState(() => _showScrollDown = farUp);
+    }
+    if (pos.maxScrollExtent - pos.pixels < 260 &&
+        !_loadingHistory &&
+        (_timeline?.canRequestHistory ?? false)) {
+      _loadHistory();
+    }
+  }
+
+  void _scrollToBottom() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _editLatestOwnMessage() {
     final timeline = _timeline;
     if (timeline == null) return;
-    final events = timeline.events;
-    if (events.isEmpty) return;
-    final latest = events.first;
-    if (!latest.status.isSent) return;
-    if (_lastReceipt == latest.eventId) return;
-    _lastReceipt = latest.eventId;
-    widget.room.setReadMarker(latest.eventId).catchError((_) {});
+    for (final event in timeline.events) {
+      if (event.senderId == _client.userID &&
+          event.type == EventTypes.Message &&
+          event.messageType == MessageTypes.Text &&
+          !event.redacted &&
+          event.relationshipType == null) {
+        _startEdit(event);
+        return;
+      }
+    }
+  }
+
+  Future<void> _markRead() async {
+    if (_markingRead) return;
+    final timeline = _timeline;
+    Event? latest;
+    if (timeline != null) {
+      for (final event in timeline.events) {
+        if (event.status.isSent && !event.eventId.startsWith('~')) {
+          latest = event;
+          break;
+        }
+      }
+    }
+    latest ??= widget.room.lastEvent;
+    if (latest == null ||
+        !latest.status.isSent ||
+        latest.eventId.startsWith('~')) {
+      return;
+    }
+
+    final needsClear =
+        widget.room.notificationCount > 0 || widget.room.markedUnread;
+    if (_lastReceipt == latest.eventId && !needsClear) return;
+
+    _markingRead = true;
+    final targetId = latest.eventId;
+    try {
+      // Pass mRead as well as mFullyRead so the homeserver clears
+      // unread_notifications.notification_count (m.fully_read alone does not).
+      await widget.room.setReadMarker(targetId, mRead: targetId, public: true);
+      if (widget.room.markedUnread) {
+        await widget.room.markUnread(false);
+      }
+      _lastReceipt = targetId;
+    } catch (_) {
+      // Retry on the next sync tick if the request failed.
+    } finally {
+      _markingRead = false;
+    }
   }
 
   Future<void> _probeThreads(Timeline timeline) async {
@@ -1026,7 +1100,41 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
-          Expanded(child: _buildTimeline(layout)),
+          Expanded(
+            child: Stack(
+              children: [
+                _buildTimeline(layout),
+                if (_showScrollDown)
+                  Positioned(
+                    right: 16,
+                    bottom: 12,
+                    child: Tooltip(
+                      message: context.l10n.scrollToBottom,
+                      child: Material(
+                        color: palette.surface,
+                        elevation: 4,
+                        shape: CircleBorder(
+                          side: BorderSide(color: palette.line),
+                        ),
+                        child: InkWell(
+                          onTap: _scrollToBottom,
+                          customBorder: const CircleBorder(),
+                          child: SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: Icon(
+                              Icons.arrow_downward,
+                              size: 18,
+                              color: palette.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Builder(
             builder: (context) {
               final trigger = _autocompleteDismissed
@@ -1080,6 +1188,10 @@ class _ChatPageState extends State<ChatPage> {
                 onAutocompleteDismiss: () {
                   setState(() => _autocompleteDismissed = true);
                 },
+                onCancelBanner: (_replyTo != null || _editing != null)
+                    ? _cancelReply
+                    : null,
+                onEditLast: _editLatestOwnMessage,
                 typing: _typingText(context),
                 onChanged: _onInputChanged,
               );
@@ -1146,6 +1258,7 @@ class _ChatPageState extends State<ChatPage> {
     final locale = Localizations.localeOf(context).toString();
 
     return ListView.builder(
+      controller: _scroll,
       reverse: true,
       padding: EdgeInsets.fromLTRB(
         layout == ChatLayout.stream ? 16 : 14,
@@ -1769,15 +1882,17 @@ class _EventRowState extends State<_EventRow> {
     }
     final emote = event.messageType == MessageTypes.Emote;
     final palette = context.det;
-    return MarkdownText(
-      text: emote ? '${eventSenderName(event)} $body' : body,
-      style: textTheme.bodyMedium?.copyWith(
-        color: palette.text,
-        fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+    return SelectionArea(
+      child: MarkdownText(
+        text: emote ? '${eventSenderName(event)} $body' : body,
+        style: textTheme.bodyMedium?.copyWith(
+          color: palette.text,
+          fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+        ),
+        linkColor: palette.secondary,
+        mentionColor: palette.accent,
+        emotes: widget.packs.emoticonMap,
       ),
-      linkColor: palette.secondary,
-      mentionColor: palette.accent,
-      emotes: widget.packs.emoticonMap,
     );
   }
 
@@ -1807,15 +1922,17 @@ class _EventRowState extends State<_EventRow> {
           color: own ? palette.accent.withValues(alpha: 0.22) : palette.line,
         ),
       ),
-      child: MarkdownText(
-        text: emote ? '${eventSenderName(event)} $body' : body,
-        style: textTheme.bodyMedium?.copyWith(
-          color: own ? palette.bubbleOwnText : palette.text,
-          fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+      child: SelectionArea(
+        child: MarkdownText(
+          text: emote ? '${eventSenderName(event)} $body' : body,
+          style: textTheme.bodyMedium?.copyWith(
+            color: own ? palette.bubbleOwnText : palette.text,
+            fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+          ),
+          linkColor: own ? palette.accent : palette.secondary,
+          mentionColor: palette.accent,
+          emotes: widget.packs.emoticonMap,
         ),
-        linkColor: own ? palette.accent : palette.secondary,
-        mentionColor: palette.accent,
-        emotes: widget.packs.emoticonMap,
       ),
     );
   }
@@ -1830,11 +1947,23 @@ class _EventRowState extends State<_EventRow> {
         break;
       }
     }
-    if (parent == null) return null;
-    final parentDisplay = parent.getDisplayEvent(timeline);
-    final parentBody = parent.inReplyToEventId() != null
-        ? stripReplyFallback(parentDisplay.body)
-        : parentDisplay.body;
+    String quoteText;
+    if (parent != null) {
+      final parentDisplay = parent.getDisplayEvent(timeline);
+      final parentBody = parent.inReplyToEventId() != null
+          ? stripReplyFallback(parentDisplay.body)
+          : parentDisplay.body;
+      quoteText = '${eventSenderName(parent)}: $parentBody';
+    } else {
+      final fallbackLines = event.body
+          .split('\n')
+          .takeWhile((line) => line.startsWith('>'))
+          .map((line) => line.replaceFirst(RegExp(r'^>\s?'), ''))
+          .where((line) => line.trim().isNotEmpty)
+          .join(' ');
+      if (fallbackLines.isEmpty) return null;
+      quoteText = fallbackLines;
+    }
     final palette = context.det;
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
@@ -1850,7 +1979,7 @@ class _EventRowState extends State<_EventRow> {
         ),
       ),
       child: Text(
-        '${eventSenderName(parent)}: $parentBody',
+        quoteText,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.labelSmall,
@@ -2261,6 +2390,8 @@ class _Composer extends StatefulWidget {
     required this.onAutocompleteSelect,
     required this.onAutocompleteHover,
     required this.onAutocompleteDismiss,
+    this.onCancelBanner,
+    this.onEditLast,
     this.banner,
     this.typing,
     required this.onChanged,
@@ -2283,6 +2414,8 @@ class _Composer extends StatefulWidget {
   final ValueChanged<AutocompleteItem> onAutocompleteSelect;
   final ValueChanged<int> onAutocompleteHover;
   final VoidCallback onAutocompleteDismiss;
+  final VoidCallback? onCancelBanner;
+  final VoidCallback? onEditLast;
   final Widget? banner;
   final String? typing;
   final ValueChanged<String> onChanged;
@@ -2308,6 +2441,11 @@ class _ComposerState extends State<_Composer> {
       builder: (context, constraints) {
         final boardWidth = math.min(420.0, constraints.maxWidth - 24);
         final hasAutocomplete = widget.autocompleteItems.isNotEmpty;
+        bool isComposingIme() {
+          final composing = widget.controller.value.composing;
+          return composing.isValid && !composing.isCollapsed;
+        }
+
         final field = CallbackShortcuts(
           bindings: {
             if (hasAutocomplete) ...{
@@ -2321,8 +2459,16 @@ class _ComposerState extends State<_Composer> {
                   ),
               const SingleActivator(LogicalKeyboardKey.escape):
                   widget.onAutocompleteDismiss,
+            } else ...{
+              if (widget.onCancelBanner != null)
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    widget.onCancelBanner!,
+              if (widget.onEditLast != null && widget.controller.text.isEmpty)
+                const SingleActivator(LogicalKeyboardKey.arrowUp):
+                    widget.onEditLast!,
             },
             const SingleActivator(LogicalKeyboardKey.enter): () {
+              if (isComposingIme()) return;
               if (hasAutocomplete) {
                 widget.onAutocompleteSelect(
                   widget.autocompleteItems[widget.autocompleteIndex],
@@ -2332,6 +2478,7 @@ class _ComposerState extends State<_Composer> {
               }
             },
             const SingleActivator(LogicalKeyboardKey.numpadEnter): () {
+              if (isComposingIme()) return;
               if (hasAutocomplete) {
                 widget.onAutocompleteSelect(
                   widget.autocompleteItems[widget.autocompleteIndex],
