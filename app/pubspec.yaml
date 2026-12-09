@@ -1,7 +1,7 @@
 name: det
 description: "Det — a small, multi-platform Matrix client."
 publish_to: 'none'
-version: 0.2.7+72
+version: 0.2.8+73
 
 environment:
   sdk: ^3.14.0
