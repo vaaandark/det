@@ -69,6 +69,7 @@
 | 位置分享 | ✅ | GPS + 手动坐标 + 地图卡片 + OpenStreetMap 打开 |
 | 置顶消息（Pinned Events） | ✅ | `m.room.pinned_events` 置顶/取消置顶与房间顶部置顶列表 |
 | 消息永久链接与查看源 JSON | ✅ | 支持复制 `matrix.to` 永久链接与格式化查看事件源 JSON |
+| 网页链接预览卡片（Telegram 风格） | ✅ | 优先调用 Matrix Preview API，服务端未开启时在客户端安全解析 OpenGraph / Twitter Card 渲染站点名、标题、摘要与预览图，支持隐私设置开关 |
 
 ---
 

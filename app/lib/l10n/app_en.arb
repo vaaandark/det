@@ -598,6 +598,8 @@
   "sendPublicReceiptsHint": "When off, only private read receipts are sent to clear your unread badges",
   "hideMembershipEvents": "Hide join & leave events",
   "hideMembershipEventsHint": "Reduce timeline clutter in busy rooms",
+  "showLinkPreviews": "Link preview cards",
+  "showLinkPreviewsHint": "Show Telegram-style title, summary, and thumbnail cards for links in messages",
   "membersDrawer": "Members sidebar",
   "searchMembers": "Filter members…",
   "roomAliases": "Room addresses",

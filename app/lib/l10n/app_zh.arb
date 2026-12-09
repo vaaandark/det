@@ -434,6 +434,8 @@
   "sendPublicReceiptsHint": "关闭后仅发送私密回执用于清除本端未读标记，不向他人显示已读",
   "hideMembershipEvents": "隐藏成员进出提示",
   "hideMembershipEventsHint": "在活跃大群中减少加入与离开系统消息干扰",
+  "showLinkPreviews": "链接预览卡片",
+  "showLinkPreviewsHint": "为消息中的网页链接自动展示标题、摘要与预览图卡片",
   "membersDrawer": "成员侧栏",
   "searchMembers": "筛选成员…",
   "roomAliases": "房间地址",

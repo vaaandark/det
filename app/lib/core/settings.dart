@@ -17,6 +17,7 @@ class AppSettings extends ChangeNotifier {
     this.sendTypingIndicators = true,
     this.sendPublicReceipts = true,
     this.hideMembershipEvents = false,
+    this.showLinkPreviews = true,
     Set<String>? dismissedMissingKeysDevices,
   }) : dismissedMissingKeysDevices = {...?dismissedMissingKeysDevices};
 
@@ -26,6 +27,7 @@ class AppSettings extends ChangeNotifier {
   bool sendTypingIndicators;
   bool sendPublicReceipts;
   bool hideMembershipEvents;
+  bool showLinkPreviews;
   Set<String> dismissedMissingKeysDevices;
 
   /// `null` means "follow the system locale".
@@ -38,6 +40,7 @@ class AppSettings extends ChangeNotifier {
   static const String _typingKey = 'privacy.typing';
   static const String _publicReceiptsKey = 'privacy.publicReceipts';
   static const String _hideMembershipKey = 'privacy.hideMembership';
+  static const String _linkPreviewsKey = 'privacy.linkPreviews';
   static const String _dismissedMissingKeysKey =
       'security.dismissedMissingKeysDevices';
 
@@ -48,6 +51,7 @@ class AppSettings extends ChangeNotifier {
     var sendTyping = true;
     var sendPublicReceipts = true;
     var hideMembership = false;
+    var showLinkPreviews = true;
     var dismissedMissingKeys = <String>{};
     Locale? locale;
     try {
@@ -68,6 +72,7 @@ class AppSettings extends ChangeNotifier {
       sendTyping = prefs.getBool(_typingKey) ?? true;
       sendPublicReceipts = prefs.getBool(_publicReceiptsKey) ?? true;
       hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
+      showLinkPreviews = prefs.getBool(_linkPreviewsKey) ?? true;
       dismissedMissingKeys =
           (prefs.getStringList(_dismissedMissingKeysKey) ?? const <String>[])
               .toSet();
@@ -87,6 +92,7 @@ class AppSettings extends ChangeNotifier {
       sendTypingIndicators: sendTyping,
       sendPublicReceipts: sendPublicReceipts,
       hideMembershipEvents: hideMembership,
+      showLinkPreviews: showLinkPreviews,
       dismissedMissingKeysDevices: dismissedMissingKeys,
     );
   }
@@ -131,6 +137,13 @@ class AppSettings extends ChangeNotifier {
     hideMembershipEvents = value;
     notifyListeners();
     await _writeBool(_hideMembershipKey, value);
+  }
+
+  Future<void> setShowLinkPreviews(bool value) async {
+    if (showLinkPreviews == value) return;
+    showLinkPreviews = value;
+    notifyListeners();
+    await _writeBool(_linkPreviewsKey, value);
   }
 
   Future<void> setLocale(Locale? value) async {

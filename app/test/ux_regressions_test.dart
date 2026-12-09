@@ -9,6 +9,7 @@ import 'package:det/features/chat/jitsi_call.dart';
 import 'package:det/features/chat/location_card.dart';
 import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
+import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
@@ -730,6 +731,115 @@ void main() {
       final reloaded = await AppSettings.load();
       expect(reloaded.isMissingKeysBannerDismissed('@u:e|DEV1'), isTrue);
       expect(reloaded.isMissingKeysBannerDismissed('@u:e|DEV2'), isFalse);
+    },
+  );
+
+  test('extractPreviewUrl ignores code blocks and trims punctuation', () {
+    expect(
+      extractPreviewUrl('Check https://github.com/vaaandark/det。真的好用')
+          ?.toString(),
+      'https://github.com/vaaandark/det',
+    );
+    expect(
+      extractPreviewUrl('See [Det](https://example.org/docs?a=1).')?.toString(),
+      'https://example.org/docs?a=1',
+    );
+    expect(
+      extractPreviewUrl('Code: `https://ignored.example.org` only'),
+      isNull,
+    );
+    expect(extractPreviewUrl('```\nhttps://ignored.example.org\n```'), isNull);
+  });
+
+  test(
+    'parseHtmlLinkPreview parses OpenGraph, entities, and relative images',
+    () {
+      final uri = Uri.parse('https://example.org/articles/1');
+      const html = '''
+      <html><head>
+        <meta property="og:site_name" content="Example &amp; Co">
+        <meta content="Det &mdash; Matrix Client" property="og:title">
+        <meta name="description" content="Fast &amp; lightweight &quot;Telegram-style&quot; previews.">
+        <meta property="og:image" content="/static/cover.png">
+        <meta property="og:image:width" content="1200">
+        <meta property="og:image:height" content="630">
+      </head><body>ignored</body></html>
+    ''';
+      final data = parseHtmlLinkPreview(uri, html);
+      expect(data, isNotNull);
+      expect(data!.displaySiteName, 'Example & Co');
+      expect(data.title, 'Det — Matrix Client');
+      expect(data.description, 'Fast & lightweight "Telegram-style" previews.');
+      expect(data.imageUrl.toString(), 'https://example.org/static/cover.png');
+      expect(data.useCompactThumbnail, isFalse);
+
+      const smallIconHtml = '''
+      <html><head>
+        <title>Minimal Page</title>
+        <meta property="og:image" content="https://example.org/icon.png">
+        <meta property="og:image:width" content="128">
+        <meta property="og:image:height" content="128">
+      </head></html>
+    ''';
+      final small = parseHtmlLinkPreview(uri, smallIconHtml);
+      expect(small, isNotNull);
+      expect(small!.title, 'Minimal Page');
+      expect(small.displaySiteName, 'example.org');
+      expect(small.useCompactThumbnail, isTrue);
+    },
+  );
+
+  testWidgets(
+    'UrlPreviewCard renders Telegram-style card cleanly in narrow bubble',
+    (tester) async {
+      UrlPreviewService.clearCache();
+      final client = (await tester.runAsync(
+        () => _makeClient('det_ux_url_preview'),
+      ))!;
+      final uri = Uri.parse('https://github.com/vaaandark/det');
+      UrlPreviewService.prime(
+        uri,
+        UrlPreviewData(
+          url: uri,
+          siteName: 'GitHub',
+          title: 'vaaandark/det: A small, multi-platform Matrix client',
+          description:
+              'Fast Flutter Matrix client with E2EE and native WebRTC calls.',
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          localizationsDelegates: detLocalizationsDelegates,
+          home: Scaffold(
+            body: SizedBox(
+              width: 240,
+              child: UrlPreviewCard(
+                client: client,
+                url: uri,
+                own: false,
+                maxWidth: 230,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('GitHub'), findsOneWidget);
+      expect(
+        find.text('vaaandark/det: A small, multi-platform Matrix client'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Fast Flutter Matrix client with E2EE and native WebRTC calls.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      UrlPreviewService.clearCache();
     },
   );
 }

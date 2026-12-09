@@ -792,6 +792,16 @@ class _SecurityPageState extends State<SecurityPage> {
                     value: settings.hideMembershipEvents,
                     onChanged: settings.setHideMembershipEvents,
                   ),
+                  Divider(height: 1, color: context.det.line),
+                  SwitchListTile(
+                    title: Text(context.l10n.showLinkPreviews),
+                    subtitle: Text(
+                      context.l10n.showLinkPreviewsHint,
+                      style: textTheme.labelSmall,
+                    ),
+                    value: settings.showLinkPreviews,
+                    onChanged: settings.setShowLinkPreviews,
+                  ),
                 ],
               ),
             ),

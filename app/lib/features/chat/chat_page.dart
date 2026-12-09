@@ -38,6 +38,7 @@ import 'poll_card.dart';
 import 'reaction_picker.dart';
 import 'slash_commands.dart';
 import 'thread_page.dart';
+import 'url_preview.dart';
 import 'voice_recorder.dart';
 
 class ChatPage extends StatefulWidget {
@@ -2467,6 +2468,25 @@ class _EventRowState extends State<_EventRow> {
     return AttachmentFileCard(event: event);
   }
 
+  Widget? _linkPreview(
+    BuildContext context,
+    String body, {
+    required bool own,
+    required double maxWidth,
+  }) {
+    final enabled = AppSettingsScope.maybeOf(context)?.showLinkPreviews ?? true;
+    if (!enabled) return null;
+    final url = extractPreviewUrl(body);
+    if (url == null) return null;
+    return UrlPreviewCard(
+      client: room.client,
+      url: url,
+      own: own,
+      timestampMs: event.originServerTs.millisecondsSinceEpoch,
+      maxWidth: maxWidth,
+    );
+  }
+
   Widget _streamContent(
     BuildContext context,
     TextTheme textTheme,
@@ -2480,17 +2500,25 @@ class _EventRowState extends State<_EventRow> {
     }
     final emote = event.messageType == MessageTypes.Emote;
     final palette = context.det;
-    return SelectionArea(
-      child: MarkdownText(
-        text: emote ? '${eventSenderName(event)} $body' : body,
-        style: textTheme.bodyMedium?.copyWith(
-          color: palette.text,
-          fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+    final preview = _linkPreview(context, body, own: false, maxWidth: 420);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SelectionArea(
+          child: MarkdownText(
+            text: emote ? '${eventSenderName(event)} $body' : body,
+            style: textTheme.bodyMedium?.copyWith(
+              color: palette.text,
+              fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+            ),
+            linkColor: palette.secondary,
+            mentionColor: palette.accent,
+            emotes: widget.packs.emoticonMap,
+          ),
         ),
-        linkColor: palette.secondary,
-        mentionColor: palette.accent,
-        emotes: widget.packs.emoticonMap,
-      ),
+        ?preview,
+      ],
     );
   }
 
@@ -2506,6 +2534,11 @@ class _EventRowState extends State<_EventRow> {
     final emote = event.messageType == MessageTypes.Emote;
     final palette = context.det;
     final own = widget.own;
+    final cardWidth = math.max(
+      140.0,
+      math.min(widget.maxBubbleWidth - 28, 340.0),
+    );
+    final preview = _linkPreview(context, body, own: own, maxWidth: cardWidth);
     return Container(
       padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
       decoration: BoxDecoration(
@@ -2520,17 +2553,24 @@ class _EventRowState extends State<_EventRow> {
           color: own ? palette.accent.withValues(alpha: 0.22) : palette.line,
         ),
       ),
-      child: SelectionArea(
-        child: MarkdownText(
-          text: emote ? '${eventSenderName(event)} $body' : body,
-          style: textTheme.bodyMedium?.copyWith(
-            color: own ? palette.bubbleOwnText : palette.text,
-            fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SelectionArea(
+            child: MarkdownText(
+              text: emote ? '${eventSenderName(event)} $body' : body,
+              style: textTheme.bodyMedium?.copyWith(
+                color: own ? palette.bubbleOwnText : palette.text,
+                fontStyle: emote ? FontStyle.italic : FontStyle.normal,
+              ),
+              linkColor: own ? palette.accent : palette.secondary,
+              mentionColor: palette.accent,
+              emotes: widget.packs.emoticonMap,
+            ),
           ),
-          linkColor: own ? palette.accent : palette.secondary,
-          mentionColor: palette.accent,
-          emotes: widget.packs.emoticonMap,
-        ),
+          ?preview,
+        ],
       ),
     );
   }
