@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
-import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/settings.dart';
@@ -570,12 +569,37 @@ class _SecurityPageState extends State<SecurityPage> {
 
     setState(() => _working = true);
     try {
-      final request = KeyVerification(
-        encryption: encryption,
-        userId: userId,
-        deviceId: deviceId,
+      await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+      final latestDevice =
+          widget.client.userDeviceKeys[userId]?.deviceKeys[deviceId] ?? device;
+      final request = await latestDevice.startVerification();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VerificationPage(request: request),
+        ),
       );
-      await request.start();
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      _fail(context.l10n.cannotVerify('$error'));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _verifyWithOtherDevice() async {
+    final userId = widget.client.userID;
+    if (widget.client.encryption == null || userId == null) return;
+
+    setState(() => _working = true);
+    try {
+      await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+      final keys = widget.client.userDeviceKeys[userId];
+      if (keys == null) {
+        throw Exception('No device keys loaded for $userId');
+      }
+      final request = await keys.startVerification();
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -681,12 +705,18 @@ class _SecurityPageState extends State<SecurityPage> {
                 onPressed: _working ? null : _createIdentity,
                 child: Text(context.l10n.createIdentity),
               )
-            else if (!_state!.connected)
+            else if (!_state!.connected) ...[
               FilledButton(
                 onPressed: _working ? null : _restoreIdentity,
                 child: Text(context.l10n.restoreIdentity),
-              )
-            else
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _working ? null : _verifyWithOtherDevice,
+                icon: const Icon(Icons.verified_user_outlined, size: 17),
+                label: Text(context.l10n.verifyWithOtherDevice),
+              ),
+            ] else
               Row(
                 children: [
                   Icon(

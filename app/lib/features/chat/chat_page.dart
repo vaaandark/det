@@ -1794,6 +1794,13 @@ class _ChatPageState extends State<ChatPage> {
         event.type == EventTypes.CallNegotiate ||
         event.type == EventTypes.CallSDPStreamMetadataChanged ||
         event.type == EventTypes.CallAssertedIdentity ||
+        event.type == EventTypes.KeyVerificationReady ||
+        event.type == EventTypes.KeyVerificationStart ||
+        event.type == EventTypes.KeyVerificationAccept ||
+        event.type == 'm.key.verification.key' ||
+        event.type == 'm.key.verification.mac' ||
+        event.type == EventTypes.KeyVerificationDone ||
+        event.type == EventTypes.KeyVerificationCancel ||
         event.relationshipType == RelationshipTypes.edit ||
         event.relationshipType == RelationshipTypes.thread;
   }

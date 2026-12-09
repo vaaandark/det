@@ -571,5 +571,14 @@
   "updateInstallPermissionBody": "请在系统设置中开启「允许安装未知来源应用」，返回后再次点击「下载并安装」。",
   "updateOpenSettings": "去开启权限",
   "updateCheckFailed": "检查更新失败：{error}",
-  "updateChecksumMismatch": "SHA-256 完整性校验失败，为安全起见已取消安装。"
+  "updateChecksumMismatch": "SHA-256 完整性校验失败，为安全起见已取消安装。",
+  "verifyUnlockSsssTitle": "解锁交叉签名",
+  "verifyUnlockSsssBody": "输入恢复密钥即可为该设备签发跨设备信任；也可以跳过，先完成本机验证。",
+  "verifyUnlockContinue": "解锁并继续",
+  "verifySkipSsss": "跳过直接继续",
+  "verifyWithOtherDevice": "通过其他已验证设备验证",
+  "verifyCancelledByOther": "验证已取消",
+  "verifyTimedOut": "验证已超时",
+  "verifyAcceptedElsewhere": "已由其他设备接管处理",
+  "verifySasMismatch": "符号不一致，验证已中止"
 }

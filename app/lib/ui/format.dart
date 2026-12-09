@@ -241,6 +241,8 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     'im.vector.modular.widgets' ||
     'm.widget' => l10n.roomSettingsChanged,
     'm.room.encrypted' => l10n.encryptedMessage,
+    _ when event.type.startsWith('m.key.verification.') =>
+      l10n.verificationTitle,
     _ when event.type.startsWith('m.room.') => l10n.roomSettingsChanged,
     _ => null,
   };

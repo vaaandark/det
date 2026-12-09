@@ -18,6 +18,7 @@ import 'package:det/features/rooms/space_lobby_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/features/settings/megolm_key_file.dart';
 import 'package:det/features/settings/update_dialog.dart';
+import 'package:det/features/settings/verification_page.dart';
 import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/format.dart';
@@ -25,6 +26,8 @@ import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/encryption/encryption.dart';
+import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -932,4 +935,39 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('VerificationPage handles askSSSS and localized error codes', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(
+      () => _makeClient('det_ux_verify_ui'),
+    ))!;
+    final encryption = Encryption(client: client);
+    final req = KeyVerification(
+      encryption: encryption,
+      userId: UserId('@alice:example.org'),
+      deviceId: DeviceId('DEV999'),
+    )..state = KeyVerificationState.askSSSS;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('en'), Locale('zh')],
+        localizationsDelegates: detLocalizationsDelegates,
+        home: VerificationPage(request: req),
+      ),
+    );
+
+    expect(find.text('解锁交叉签名'), findsOneWidget);
+    expect(find.text('解锁并继续'), findsOneWidget);
+    expect(find.text('跳过直接继续'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    req.canceledCode = 'm.timeout';
+    req.setState(KeyVerificationState.error);
+    await tester.pump();
+    expect(find.text('验证已超时'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

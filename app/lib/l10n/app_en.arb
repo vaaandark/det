@@ -843,5 +843,14 @@
       }
     }
   },
-  "updateChecksumMismatch": "SHA-256 checksum mismatch; download aborted for safety."
+  "updateChecksumMismatch": "SHA-256 checksum mismatch; download aborted for safety.",
+  "verifyUnlockSsssTitle": "Unlock cross-signing",
+  "verifyUnlockSsssBody": "Enter your recovery key to cross-sign this device across all sessions, or skip to complete local verification.",
+  "verifyUnlockContinue": "Unlock & continue",
+  "verifySkipSsss": "Skip & continue",
+  "verifyWithOtherDevice": "Verify with another device",
+  "verifyCancelledByOther": "Verification was cancelled",
+  "verifyTimedOut": "Verification timed out",
+  "verifyAcceptedElsewhere": "Accepted on another device",
+  "verifySasMismatch": "Symbols did not match"
 }
