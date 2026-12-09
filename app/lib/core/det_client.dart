@@ -4,6 +4,7 @@ import 'package:matrix/matrix.dart';
 
 import 'crypto.dart';
 import 'database/database.dart';
+import 'proxy_config.dart';
 
 /// Builds the one [Client] the app talks to.
 ///
@@ -22,6 +23,7 @@ abstract final class DetClient {
     return Client(
       clientName,
       database: database,
+      httpClient: DetProxy.createHttpClient(),
       enableLatexMarkdown: true,
       importantStateEvents: {
         EventTypes.RoomPinnedEvents,

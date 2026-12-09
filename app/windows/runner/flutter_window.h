@@ -26,6 +26,7 @@ class FlutterWindow : public Win32Window {
 
  private:
   void RegisterClipboardChannel();
+  void RegisterDesktopPlatformChannel();
 
   // The project to run.
   flutter::DartProject project_;
@@ -36,6 +37,10 @@ class FlutterWindow : public Win32Window {
   // Native channel for reading clipboard files and images.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       clipboard_channel_;
+
+  // Native channel for Windows system proxy lookup and DWM title bar theme.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      desktop_platform_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

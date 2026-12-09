@@ -14,6 +14,7 @@ import '../../core/notifications.dart';
 import '../../core/settings.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
@@ -624,14 +625,13 @@ class _ChatPageState extends State<ChatPage> {
     final pinnedIds = widget.room.pinnedEventIds.reversed.toList();
     final canPin = widget.room.canChangeStateEvent(EventTypes.RoomPinnedEvents);
     final timeline = _timeline;
-    showModalBottomSheet<void>(
+    showAdaptiveSheet<void>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      isScrollControlled: true,
+      desktopMaxWidth: 480,
       builder: (sheet) {
         final palette = sheet.det;
         final textTheme = Theme.of(sheet).textTheme;
+        final desktop = isDesktopUi(sheet);
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -642,10 +642,22 @@ class _ChatPageState extends State<ChatPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-                  child: Text(
-                    '${sheet.l10n.pinnedMessages} · ${pinnedIds.length}',
-                    style: textTheme.titleMedium,
+                  padding: EdgeInsets.fromLTRB(18, desktop ? 16 : 0, 18, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${sheet.l10n.pinnedMessages} · ${pinnedIds.length}',
+                          style: textTheme.titleMedium,
+                        ),
+                      ),
+                      if (desktop)
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheet),
+                          icon: const Icon(Icons.close, size: 18),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
                   ),
                 ),
                 Divider(height: 1, color: palette.line),
@@ -985,56 +997,93 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _showComposeMenu() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.photo_library_outlined,
-                color: context.det.accent,
+  Future<void> _showComposeMenu([BuildContext? anchorContext]) async {
+    final String? action;
+    if (isDesktopUi(context)) {
+      final palette = context.det;
+      final l10n = context.l10n;
+      PopupMenuItem<String> item(String value, IconData icon, String label) {
+        return PopupMenuItem<String>(
+          value: value,
+          height: 36,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: palette.accent),
+              const SizedBox(width: 10),
+              Text(label),
+            ],
+          ),
+        );
+      }
+
+      action = await showMenu<String>(
+        context: context,
+        position: menuPositionFromContext(anchorContext ?? context),
+        items: [
+          item('photos', Icons.photo_library_outlined, l10n.sendPhotos),
+          item('attach', Icons.attach_file, l10n.sendFile),
+          item('poll', Icons.poll_outlined, l10n.createPoll),
+          item('location', Icons.location_on_outlined, l10n.shareLocation),
+          const PopupMenuDivider(height: 8),
+          item('voice_call', Icons.call_outlined, l10n.startVoiceCall),
+          item('video_call', Icons.videocam_outlined, l10n.startVideoCall),
+        ],
+      );
+    } else {
+      action = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: context.det.surface,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.photo_library_outlined,
+                  color: context.det.accent,
+                ),
+                title: Text(sheet.l10n.sendPhotos),
+                onTap: () => Navigator.pop(sheet, 'photos'),
               ),
-              title: Text(sheet.l10n.sendPhotos),
-              onTap: () => Navigator.pop(sheet, 'photos'),
-            ),
-            ListTile(
-              leading: Icon(Icons.attach_file, color: context.det.accent),
-              title: Text(sheet.l10n.sendFile),
-              onTap: () => Navigator.pop(sheet, 'attach'),
-            ),
-            ListTile(
-              leading: Icon(Icons.poll_outlined, color: context.det.accent),
-              title: Text(sheet.l10n.createPoll),
-              onTap: () => Navigator.pop(sheet, 'poll'),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.location_on_outlined,
-                color: context.det.accent,
+              ListTile(
+                leading: Icon(Icons.attach_file, color: context.det.accent),
+                title: Text(sheet.l10n.sendFile),
+                onTap: () => Navigator.pop(sheet, 'attach'),
               ),
-              title: Text(sheet.l10n.shareLocation),
-              onTap: () => Navigator.pop(sheet, 'location'),
-            ),
-            ListTile(
-              leading: Icon(Icons.call_outlined, color: context.det.accent),
-              title: Text(sheet.l10n.startVoiceCall),
-              onTap: () => Navigator.pop(sheet, 'voice_call'),
-            ),
-            ListTile(
-              leading: Icon(Icons.videocam_outlined, color: context.det.accent),
-              title: Text(sheet.l10n.startVideoCall),
-              onTap: () => Navigator.pop(sheet, 'video_call'),
-            ),
-            const SizedBox(height: 8),
-          ],
+              ListTile(
+                leading: Icon(Icons.poll_outlined, color: context.det.accent),
+                title: Text(sheet.l10n.createPoll),
+                onTap: () => Navigator.pop(sheet, 'poll'),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.location_on_outlined,
+                  color: context.det.accent,
+                ),
+                title: Text(sheet.l10n.shareLocation),
+                onTap: () => Navigator.pop(sheet, 'location'),
+              ),
+              ListTile(
+                leading: Icon(Icons.call_outlined, color: context.det.accent),
+                title: Text(sheet.l10n.startVoiceCall),
+                onTap: () => Navigator.pop(sheet, 'voice_call'),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.videocam_outlined,
+                  color: context.det.accent,
+                ),
+                title: Text(sheet.l10n.startVideoCall),
+                onTap: () => Navigator.pop(sheet, 'video_call'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    }
     if (!mounted || action == null) return;
     switch (action) {
       case 'photos':
@@ -1313,7 +1362,7 @@ class _ChatPageState extends State<ChatPage> {
     return Scaffold(
       backgroundColor: palette.ink,
       appBar: AppBar(
-        toolbarHeight: 58,
+        toolbarHeight: 57,
         backgroundColor: palette.ink,
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: !widget.embedded,
@@ -1395,10 +1444,11 @@ class _ChatPageState extends State<ChatPage> {
               if (canInlineMembers) {
                 setState(() => _showMembersDrawer = !_showMembersDrawer);
               } else {
-                showModalBottomSheet<void>(
+                showAdaptiveSheet<void>(
                   context: context,
                   backgroundColor: palette.sidebar,
-                  isScrollControlled: true,
+                  desktopMaxWidth: 380,
+                  showDragHandle: false,
                   builder: (sheet) => SizedBox(
                     height: MediaQuery.sizeOf(sheet).height * 0.72,
                     child: MembersDrawer(
@@ -1615,79 +1665,146 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ),
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Icon(
-                            Icons.lock_outline,
-                            size: 18,
-                            color: palette.danger,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    child: MediaQuery.sizeOf(context).width >= 720
+                        ? Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
+                              Icon(
+                                Icons.lock_outline,
+                                size: 17,
+                                color: palette.danger,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
                                       context.l10n.encryptedNoKeysTitle,
                                       style: textTheme.labelLarge,
                                     ),
-                                  ),
-                                  Tooltip(
-                                    message: context.l10n.close,
-                                    child: InkWell(
-                                      key: const ValueKey(
-                                        'dismiss_missing_keys_banner',
-                                      ),
-                                      borderRadius: BorderRadius.circular(14),
-                                      onTap: _dismissMissingKeysBanner,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(4),
-                                        child: Icon(
-                                          Icons.close,
-                                          size: 16,
-                                          color: palette.textDim,
-                                        ),
-                                      ),
+                                    Text(
+                                      context.l10n.encryptedNoKeysBody,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.labelSmall,
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                context.l10n.encryptedNoKeysBody,
-                                style: textTheme.labelSmall,
-                              ),
-                              const SizedBox(height: 4),
-                              TextButton(
+                              const SizedBox(width: 12),
+                              OutlinedButton(
                                 onPressed: () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) =>
                                         SecurityPage(client: _client),
                                   ),
                                 ),
-                                style: TextButton.styleFrom(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 30),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
+                                    horizontal: 10,
                                   ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
                                 child: Text(context.l10n.openSecurity),
                               ),
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message: context.l10n.close,
+                                child: InkWell(
+                                  key: const ValueKey(
+                                    'dismiss_missing_keys_banner',
+                                  ),
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: _dismissMissingKeysBanner,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(5),
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 16,
+                                      color: palette.textDim,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  Icons.lock_outline,
+                                  size: 18,
+                                  color: palette.danger,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            context.l10n.encryptedNoKeysTitle,
+                                            style: textTheme.labelLarge,
+                                          ),
+                                        ),
+                                        Tooltip(
+                                          message: context.l10n.close,
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'dismiss_missing_keys_banner',
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            onTap: _dismissMissingKeysBanner,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(4),
+                                              child: Icon(
+                                                Icons.close,
+                                                size: 16,
+                                                color: palette.textDim,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      context.l10n.encryptedNoKeysBody,
+                                      style: textTheme.labelSmall,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    TextButton(
+                                      onPressed: () => Navigator.of(context)
+                                          .push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  SecurityPage(client: _client),
+                                            ),
+                                          ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: Text(context.l10n.openSecurity),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                 Expanded(
                   child: Stack(
@@ -1747,6 +1864,7 @@ class _ChatPageState extends State<ChatPage> {
                       enabled: !_sending,
                       onSend: _send,
                       onEmoji: _openEmojiPicker,
+                      onAttach: _pickAttachment,
                       onPhotos: _pickImages,
                       onMore: _showComposeMenu,
                       onPaste: () => _pasteFromClipboard(fallbackToText: true),
@@ -2060,6 +2178,7 @@ class _EventRow extends StatefulWidget {
 
 class _EventRowState extends State<_EventRow> {
   bool _hovered = false;
+  final Set<String> _pendingReactions = <String>{};
 
   Event get event => widget.event;
   Room get room => widget.room;
@@ -2076,24 +2195,31 @@ class _EventRowState extends State<_EventRow> {
       }.contains(event.messageType);
 
   Future<void> _react(String key) async {
+    if (_pendingReactions.contains(key)) return;
+    _pendingReactions.add(key);
     try {
-      await room.sendReaction(event.eventId, key);
+      final mineIds = <EventId>{};
+      for (final summary in _reactions()) {
+        if (summary.key == key) {
+          mineIds.addAll(summary.mineEventIds);
+        }
+      }
+      if (mineIds.isNotEmpty) {
+        for (final id in mineIds) {
+          await room.redactEvent(id);
+        }
+      } else {
+        await room.sendReaction(event.eventId, key);
+      }
     } catch (_) {
       // A failed reaction is not worth interrupting the conversation.
+    } finally {
+      _pendingReactions.remove(key);
     }
   }
 
-  Future<void> _toggleReaction(_ReactionSummary summary) async {
-    try {
-      final mine = summary.mineEventId;
-      if (mine != null) {
-        await room.redactEvent(mine);
-      } else {
-        await room.sendReaction(event.eventId, summary.key);
-      }
-    } catch (_) {
-      // Ignore: the sync stream will correct the UI either way.
-    }
+  Future<void> _toggleReaction(ReactionSummary summary) async {
+    await _react(summary.key);
   }
 
   @override
@@ -2174,7 +2300,8 @@ class _EventRowState extends State<_EventRow> {
                   onReact: () => _showPicker(context),
                   onReply: () => widget.onReply(event),
                   onThread: () => widget.onOpenThread(event),
-                  onMore: () => _showActions(context),
+                  onMore: (btnContext) =>
+                      _showActions(context, anchorContext: btnContext),
                 ),
               ),
           ],
@@ -2219,7 +2346,8 @@ class _EventRowState extends State<_EventRow> {
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onLongPress: () => _openActionsFromTouch(context),
-          onSecondaryTapUp: (_) => _showActions(context),
+          onSecondaryTapUp: (details) =>
+              _showActions(context, globalPosition: details.globalPosition),
           onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2369,7 +2497,8 @@ class _EventRowState extends State<_EventRow> {
             onReply: () => widget.onReply(event),
             child: GestureDetector(
               onLongPress: () => _openActionsFromTouch(context),
-              onSecondaryTapUp: (_) => _showActions(context),
+              onSecondaryTapUp: (details) =>
+                  _showActions(context, globalPosition: details.globalPosition),
               onDoubleTap: _isMedia || isPoll ? null : () => _react('❤️'),
               child: isPoll
                   ? PollCard(event: event, timeline: timeline)
@@ -2439,7 +2568,7 @@ class _EventRowState extends State<_EventRow> {
   List<Widget> _footerExtras(
     BuildContext context,
     TextTheme textTheme,
-    List<_ReactionSummary> reactions,
+    List<ReactionSummary> reactions,
   ) {
     final palette = context.det;
     return [
@@ -2832,14 +2961,124 @@ class _EventRowState extends State<_EventRow> {
     );
   }
 
-  void _showActions(BuildContext context) {
+  Future<void> _copyPermalink(BuildContext context) async {
+    final target = room.canonicalAlias.isValid
+        ? room.canonicalAlias.toString()
+        : room.id;
+    final link =
+        'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
+    await Clipboard.setData(ClipboardData(text: link));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    }
+  }
+
+  Future<void> _showActions(
+    BuildContext context, {
+    Offset? globalPosition,
+    BuildContext? anchorContext,
+  }) async {
     final canEdit = widget.own && event.messageType == MessageTypes.Text;
     final canDelete = widget.own || room.canRedact;
     final canPin = room.canChangeStateEvent(EventTypes.RoomPinnedEvents);
     final pinned = room.pinnedEventIds.contains(event.eventId);
     final isText = event.messageType == MessageTypes.Text;
     const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-    showModalBottomSheet<void>(
+
+    if (isDesktopUi(context)) {
+      final palette = context.det;
+      final l10n = context.l10n;
+      final position = globalPosition != null
+          ? menuPositionAt(context, globalPosition)
+          : menuPositionFromContext(anchorContext ?? context);
+
+      PopupMenuItem<String> row(
+        String value,
+        IconData icon,
+        String label, {
+        bool danger = false,
+      }) {
+        final color = danger ? palette.danger : palette.text;
+        return PopupMenuItem<String>(
+          value: value,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: danger ? palette.danger : palette.accent,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: color,
+                  fontWeight: danger ? FontWeight.w500 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      final chosen = await showMenu<String>(
+        context: context,
+        position: position,
+        items: <PopupMenuEntry<String>>[
+          _QuickReactionMenuEntry(emojis: quickEmojis),
+          const PopupMenuDivider(height: 8),
+          row('reply', Icons.reply, l10n.reply),
+          if (isText) row('copy', Icons.copy, l10n.copyMessage),
+          if (canEdit) row('edit', Icons.edit_outlined, l10n.editMessage),
+          row('thread', Icons.forum_outlined, l10n.replyInThread),
+          if (canPin)
+            row(
+              'pin',
+              pinned ? Icons.push_pin : Icons.push_pin_outlined,
+              pinned ? l10n.unpinMessage : l10n.pinMessage,
+            ),
+          row('permalink', Icons.link, l10n.copyPermalink),
+          row('source', Icons.code, l10n.viewSource),
+          if (canDelete) ...[
+            const PopupMenuDivider(height: 8),
+            row('delete', Icons.undo_rounded, l10n.deleteMessage, danger: true),
+          ],
+        ],
+      );
+      if (!context.mounted || chosen == null) return;
+      if (chosen.startsWith('react:')) {
+        await _react(chosen.substring('react:'.length));
+        return;
+      }
+      switch (chosen) {
+        case 'more_react':
+          _showPicker(context);
+        case 'reply':
+          widget.onReply(event);
+        case 'copy':
+          widget.onCopy(event);
+        case 'edit':
+          widget.onEdit(event);
+        case 'thread':
+          widget.onOpenThread(event);
+        case 'pin':
+          widget.onTogglePin(event);
+        case 'permalink':
+          await _copyPermalink(context);
+        case 'source':
+          _showEventSource(context);
+        case 'delete':
+          widget.onDelete(event);
+      }
+      return;
+    }
+
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
       showDragHandle: true,
@@ -2963,17 +3202,7 @@ class _EventRowState extends State<_EventRow> {
                 title: Text(sheet.l10n.copyPermalink),
                 onTap: () async {
                   Navigator.pop(sheet);
-                  final target = room.canonicalAlias.isValid
-                      ? room.canonicalAlias.toString()
-                      : room.id;
-                  final link =
-                      'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
-                  await Clipboard.setData(ClipboardData(text: link));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(context.l10n.copied)),
-                    );
-                  }
+                  await _copyPermalink(context);
                 },
               ),
               ListTile(
@@ -3069,60 +3298,68 @@ class _EventRowState extends State<_EventRow> {
     return 0;
   }
 
-  List<_ReactionSummary> _reactions() {
-    final grouped = <String, _ReactionSummary>{};
-    final seen = <String>{};
-
-    final relations = event.unsigned?['m.relations'];
-    if (relations is Map) {
-      final annotation = relations['m.annotation'];
-      if (annotation is Map) {
-        final chunk = annotation['chunk'];
-        if (chunk is List) {
-          for (final item in chunk) {
-            if (item is! Map) continue;
-            final key = _reactionKeyOf(item);
-            final sender = item['sender'];
-            final id = item['event_id'];
-            if (key == null) continue;
-            if (id is String) seen.add(id);
-            final mine = sender == room.client.userID;
-            final previous = grouped[key];
-            grouped[key] = _ReactionSummary(
-              key,
-              (previous?.count ?? 0) + 1,
-              (previous?.mine ?? false) || mine,
-              mine && id is String ? EventId(id) : previous?.mineEventId,
-            );
-          }
-        }
-      }
-    }
-
-    for (final reaction in event.aggregatedEvents(
-      timeline,
-      RelationshipTypes.reaction,
-    )) {
-      final key = _reactionKeyOf(reaction.content);
-      if (key == null) continue;
-      if (seen.contains(reaction.eventId)) continue;
-      final mine = reaction.senderId == room.client.userID;
-      final previous = grouped[key];
-      grouped[key] = _ReactionSummary(
-        key,
-        (previous?.count ?? 0) + 1,
-        (previous?.mine ?? false) || mine,
-        mine ? reaction.eventId : previous?.mineEventId,
-      );
-    }
-
-    final list = grouped.values.toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
-    return list;
+  List<ReactionSummary> _reactions() {
+    return summarizeReactions(
+      targetEvent: event,
+      timeline: timeline,
+      myUserId: room.client.userID,
+    );
   }
 
   void _showPicker(BuildContext context) {
     showReactionPicker(context: context, packs: widget.packs, onSelect: _react);
+  }
+}
+
+class _QuickReactionMenuEntry extends PopupMenuEntry<String> {
+  const _QuickReactionMenuEntry({required this.emojis});
+
+  final List<String> emojis;
+
+  @override
+  double get height => 40;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_QuickReactionMenuEntry> createState() =>
+      _QuickReactionMenuEntryState();
+}
+
+class _QuickReactionMenuEntryState extends State<_QuickReactionMenuEntry> {
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final emoji in widget.emojis)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => Navigator.pop(context, 'react:$emoji'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                child: Text(emoji, style: const TextStyle(fontSize: 18)),
+              ),
+            ),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => Navigator.pop(context, 'more_react'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+              child: Icon(
+                Icons.add_reaction_outlined,
+                size: 17,
+                color: palette.textDim,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -3137,7 +3374,7 @@ class _HoverActionBar extends StatelessWidget {
   final VoidCallback onReact;
   final VoidCallback onReply;
   final VoidCallback onThread;
-  final VoidCallback onMore;
+  final void Function(BuildContext anchorContext) onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -3172,7 +3409,13 @@ class _HoverActionBar extends StatelessWidget {
             button(Icons.add_reaction_outlined, context.l10n.react, onReact),
             button(Icons.reply, context.l10n.reply, onReply),
             button(Icons.forum_outlined, context.l10n.replyInThread, onThread),
-            button(Icons.more_horiz, context.l10n.roomInfo, onMore),
+            Builder(
+              builder: (btnContext) => button(
+                Icons.more_horiz,
+                context.l10n.roomInfo,
+                () => onMore(btnContext),
+              ),
+            ),
           ],
         ),
       ),
@@ -3275,25 +3518,140 @@ class _SwipeReplyState extends State<_SwipeReply> {
   }
 }
 
-class _ReactionSummary {
-  const _ReactionSummary(this.key, this.count, this.mine, this.mineEventId);
+/// Aggregated reaction chip state for a single emoji/shortcode key.
+class ReactionSummary {
+  const ReactionSummary(this.key, this.count, this.mine, this.mineEventIds);
 
   final String key;
   final int count;
   final bool mine;
-  final EventId? mineEventId;
+  final List<EventId> mineEventIds;
+}
+
+/// Aggregates reactions on [targetEvent] from live timeline events and server
+/// bundled `m.annotation` chunks while skipping redacted reactions and
+/// deduplicating per sender so toggling a reaction reliably adds/removes it.
+List<ReactionSummary> summarizeReactions({
+  required Event targetEvent,
+  required Timeline timeline,
+  required String? myUserId,
+}) {
+  final counts = <String, int>{};
+  final mineIds = <String, List<EventId>>{};
+  final seenEventIds = <String>{};
+  final sendersByKey = <String, Set<String>>{};
+  final redactedIds = <String>{};
+  final redactedCountsByKey = <String, int>{};
+
+  for (final candidate in timeline.events) {
+    if (candidate.type == EventTypes.Redaction) {
+      final redacts = candidate.redacts;
+      if (redacts != null && redacts.isNotEmpty) {
+        redactedIds.add(redacts);
+      }
+    }
+  }
+
+  void inspectEvent(Event reaction) {
+    final isRedacted =
+        reaction.redacted ||
+        reaction.type == EventTypes.Redaction ||
+        redactedIds.contains(reaction.eventId);
+    final key = _reactionKeyOf(reaction.content);
+    if (key == null) return;
+    if (!seenEventIds.add(reaction.eventId)) return;
+    if (isRedacted) {
+      redactedCountsByKey[key] = (redactedCountsByKey[key] ?? 0) + 1;
+      return;
+    }
+    final sender = reaction.senderId;
+    if (myUserId != null && sender == myUserId) {
+      mineIds.putIfAbsent(key, () => <EventId>[]).add(reaction.eventId);
+    }
+    if (sender.isNotEmpty) {
+      final senders = sendersByKey.putIfAbsent(key, () => <String>{});
+      if (senders.add(sender)) {
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    } else {
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+  }
+
+  for (final reaction in targetEvent.aggregatedEvents(
+    timeline,
+    RelationshipTypes.reaction,
+  )) {
+    inspectEvent(reaction);
+  }
+
+  for (final candidate in timeline.events) {
+    if (candidate.type != EventTypes.Reaction) continue;
+    if (candidate.relationshipEventId != targetEvent.eventId) continue;
+    inspectEvent(candidate);
+  }
+
+  final relations = targetEvent.unsigned?['m.relations'];
+  if (relations is Map) {
+    final annotation = relations['m.annotation'];
+    if (annotation is Map) {
+      final chunk = annotation['chunk'];
+      if (chunk is List) {
+        for (final item in chunk) {
+          if (item is! Map) continue;
+          final key = _reactionKeyOf(item);
+          if (key == null) continue;
+          final id = item['event_id'];
+          final sender = item['sender'];
+          final chunkCount = item['count'];
+          if (id is String) {
+            if (redactedIds.contains(id) || !seenEventIds.add(id)) continue;
+            if (myUserId != null && sender == myUserId) {
+              mineIds.putIfAbsent(key, () => <EventId>[]).add(EventId(id));
+            }
+            if (sender is String && sender.isNotEmpty) {
+              final senders = sendersByKey.putIfAbsent(key, () => <String>{});
+              if (senders.add(sender)) {
+                counts[key] = (counts[key] ?? 0) + 1;
+              }
+            } else {
+              counts[key] = (counts[key] ?? 0) + 1;
+            }
+          } else if (chunkCount is int && chunkCount > 0) {
+            final adjusted = chunkCount - (redactedCountsByKey[key] ?? 0);
+            final existing = counts[key] ?? 0;
+            if (adjusted > existing) {
+              counts[key] = adjusted;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  final list = [
+    for (final entry in counts.entries)
+      if (entry.value > 0)
+        ReactionSummary(
+          entry.key,
+          entry.value,
+          mineIds[entry.key]?.isNotEmpty ?? false,
+          mineIds[entry.key] ?? const <EventId>[],
+        ),
+  ]..sort((a, b) => b.count.compareTo(a.count));
+  return list;
 }
 
 class _ReactionChip extends StatelessWidget {
   const _ReactionChip({required this.summary, required this.onTap});
 
-  final _ReactionSummary summary;
+  final ReactionSummary summary;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.det;
-    final mine = summary.mineEventId != null;
+    final mine = summary.mine;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -3306,13 +3664,34 @@ class _ReactionChip extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(
-          '${summary.key} ${summary.count}',
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.3,
-            color: mine ? palette.accent : palette.text,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              summary.key,
+              style: const TextStyle(
+                fontSize: 13.5,
+                height: 1.15,
+                fontFamily: 'DetEmoji',
+                fontFamilyFallback: [
+                  'Segoe UI Emoji',
+                  'Apple Color Emoji',
+                  'Noto Color Emoji',
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '${summary.count}',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                fontWeight: mine ? FontWeight.w600 : FontWeight.w500,
+                color: mine ? palette.accent : palette.text,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -3351,6 +3730,7 @@ class _Composer extends StatefulWidget {
     required this.enabled,
     required this.onSend,
     required this.onEmoji,
+    required this.onAttach,
     required this.onPhotos,
     required this.onMore,
     required this.onPaste,
@@ -3381,8 +3761,9 @@ class _Composer extends StatefulWidget {
   final bool enabled;
   final VoidCallback onSend;
   final VoidCallback onEmoji;
+  final VoidCallback onAttach;
   final VoidCallback onPhotos;
-  final VoidCallback onMore;
+  final void Function([BuildContext? anchorContext]) onMore;
   final VoidCallback onPaste;
   final bool recordingVoice;
   final int voiceElapsedSec;
@@ -3480,6 +3861,13 @@ class _ComposerState extends State<_Composer> {
             minLines: 1,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontSize: 14, height: 1.35),
+            strutStyle: const StrutStyle(
+              fontSize: 14,
+              height: 1.35,
+              forceStrutHeight: true,
+            ),
             decoration: InputDecoration(
               isDense: true,
               filled: false,
@@ -3487,9 +3875,9 @@ class _ComposerState extends State<_Composer> {
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 2,
-                vertical: 12,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: compact ? 11 : 10,
               ),
             ),
           ),
@@ -3509,10 +3897,39 @@ class _ComposerState extends State<_Composer> {
                 child: field,
               );
 
+        Widget pillIconButton({
+          required IconData icon,
+          required double size,
+          required String tooltip,
+          required VoidCallback? onPressed,
+        }) {
+          final btnHeight = compact ? 42.0 : 40.0;
+          return SizedBox(
+            width: 34,
+            height: btnHeight,
+            child: IconButton(
+              onPressed: onPressed,
+              tooltip: tooltip,
+              padding: EdgeInsets.zero,
+              constraints: BoxConstraints.tightFor(
+                width: 34,
+                height: btnHeight,
+              ),
+              icon: Icon(icon, size: size),
+              color: palette.textDim,
+            ),
+          );
+        }
+
         return CompositedTransformTarget(
           link: _emojiLink,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              compact ? 8 : 9,
+              12,
+              compact ? 12 : 9,
+            ),
             decoration: BoxDecoration(
               color: palette.ink,
               border: Border(top: BorderSide(color: palette.line)),
@@ -3621,50 +4038,48 @@ class _ComposerState extends State<_Composer> {
                       children: [
                         Expanded(
                           child: Container(
+                            constraints: BoxConstraints(
+                              minHeight: compact ? 44 : 41,
+                            ),
                             decoration: BoxDecoration(
                               color: palette.inkSoft,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(14),
                               border: Border.all(color: palette.line),
                             ),
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                IconButton(
-                                  onPressed: widget.enabled
-                                      ? widget.onMore
-                                      : null,
-                                  tooltip: context.l10n.attach,
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
+                                Builder(
+                                  builder: (btnContext) => pillIconButton(
+                                    onPressed: widget.enabled
+                                        ? () => widget.onMore(btnContext)
+                                        : null,
+                                    tooltip: context.l10n.attach,
+                                    icon: Icons.add_circle_outline,
+                                    size: 20,
                                   ),
-                                  icon: const Icon(
-                                    Icons.add_circle_outline,
-                                    size: 21,
-                                  ),
-                                  color: palette.textDim,
                                 ),
-                                IconButton(
+                                if (!compact)
+                                  pillIconButton(
+                                    onPressed: widget.enabled
+                                        ? widget.onAttach
+                                        : null,
+                                    tooltip: context.l10n.sendFile,
+                                    icon: Icons.attach_file,
+                                    size: 19,
+                                  ),
+                                pillIconButton(
                                   onPressed: widget.enabled
                                       ? widget.onPhotos
                                       : null,
                                   tooltip: context.l10n.sendPhotos,
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.photo_outlined,
-                                    size: 21,
-                                  ),
-                                  color: palette.textDim,
+                                  icon: Icons.photo_outlined,
+                                  size: 20,
                                 ),
                                 Expanded(child: inputWidget),
                                 Builder(
-                                  builder: (context) => IconButton(
+                                  builder: (context) => pillIconButton(
                                     onPressed: !widget.enabled
                                         ? null
                                         : compact
@@ -3673,13 +4088,19 @@ class _ComposerState extends State<_Composer> {
                                               ? _closeEmoji()
                                               : _emojiPortal.show(),
                                     tooltip: context.l10n.emojiPicker,
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.emoji_emotions_outlined,
-                                    ),
-                                    color: palette.textDim,
+                                    icon: Icons.emoji_emotions_outlined,
+                                    size: 20,
                                   ),
                                 ),
+                                if (!compact)
+                                  pillIconButton(
+                                    onPressed: widget.enabled
+                                        ? widget.onStartVoice
+                                        : null,
+                                    tooltip: context.l10n.recordVoice,
+                                    icon: Icons.mic_none_outlined,
+                                    size: 19,
+                                  ),
                               ],
                             ),
                           ),
@@ -3691,20 +4112,23 @@ class _ComposerState extends State<_Composer> {
                             final canSend =
                                 value.text.trim().isNotEmpty ||
                                 widget.pendingAttachments.isNotEmpty;
+                            final desktopSendOnly = !compact;
                             return IconButton.filled(
                               onPressed: !widget.enabled
                                   ? null
                                   : (canSend
                                         ? widget.onSend
-                                        : widget.onStartVoice),
-                              tooltip: canSend
+                                        : (desktopSendOnly
+                                              ? null
+                                              : widget.onStartVoice)),
+                              tooltip: (canSend || desktopSendOnly)
                                   ? context.l10n.send
                                   : context.l10n.recordVoice,
                               icon: Icon(
-                                canSend
+                                (canSend || desktopSendOnly)
                                     ? Icons.arrow_upward
                                     : Icons.mic_none_outlined,
-                                size: 20,
+                                size: 19,
                               ),
                               style: IconButton.styleFrom(
                                 backgroundColor: canSend
@@ -3713,11 +4137,19 @@ class _ComposerState extends State<_Composer> {
                                 foregroundColor: canSend
                                     ? palette.accentInk
                                     : palette.text,
-                                disabledBackgroundColor: palette.line,
-                                minimumSize: const Size(44, 44),
-                                maximumSize: const Size(44, 44),
+                                disabledBackgroundColor: palette.surfaceHigh,
+                                disabledForegroundColor: palette.textDim
+                                    .withValues(alpha: 0.45),
+                                minimumSize: Size(
+                                  compact ? 44 : 40,
+                                  compact ? 44 : 40,
+                                ),
+                                maximumSize: Size(
+                                  compact ? 44 : 40,
+                                  compact ? 44 : 40,
+                                ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
                             );

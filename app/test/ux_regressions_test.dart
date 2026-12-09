@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_updater.dart';
+import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
@@ -1063,4 +1064,220 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('proxy parsing, bypass matching, and directive resolution', () {
+    final bare = parseProxyAddress('127.0.0.1:7890');
+    expect(bare, isNotNull);
+    expect(bare!.hostPort, '127.0.0.1:7890');
+    expect(bare.isSocks, isFalse);
+
+    final withAuth = parseProxyAddress(
+      'http://alice:s%40cret@proxy.local:8080',
+    );
+    expect(withAuth, isNotNull);
+    expect(withAuth!.hostPort, 'proxy.local:8080');
+    expect(withAuth.username, 'alice');
+    expect(withAuth.password, 's@cret');
+
+    final ipv6 = parseProxyAddress('[::1]:7890');
+    expect(ipv6, isNotNull);
+    expect(ipv6!.hostPort, '[::1]:7890');
+
+    final socks = parseProxyAddress('socks5://127.0.0.1:1080');
+    expect(socks, isNotNull);
+    expect(socks!.isSocks, isTrue);
+
+    expect(parseProxyAddress('not-a-proxy'), isNull);
+    expect(parseProxyAddress('127.0.0.1:99999'), isNull);
+
+    final winMap = parseWindowsProxyServer(
+      'http=127.0.0.1:7890;https=127.0.0.1:7891',
+      scheme: 'https',
+    );
+    expect(winMap?.hostPort, '127.0.0.1:7891');
+
+    final rules = parseProxyBypassList(
+      'localhost, 127.0.0.1; *.corp.local <local>',
+    );
+    expect(matchesProxyBypass('localhost', rules), isTrue);
+    expect(matchesProxyBypass('api.corp.local', rules), isTrue);
+    expect(matchesProxyBypass('intranet', rules), isTrue);
+    expect(matchesProxyBypass('matrix.org', rules), isFalse);
+
+    expect(
+      resolveProxyDirective(
+        uri: Uri.https('matrix.org', '/'),
+        mode: ProxyMode.direct,
+        customAddress: '127.0.0.1:7890',
+        customBypass: '',
+      ),
+      'DIRECT',
+    );
+    expect(
+      resolveProxyDirective(
+        uri: Uri.https('matrix.org', '/'),
+        mode: ProxyMode.custom,
+        customAddress: '127.0.0.1:7890',
+        customBypass: 'localhost, 127.0.0.1',
+      ),
+      'PROXY 127.0.0.1:7890; DIRECT',
+    );
+    expect(
+      resolveProxyDirective(
+        uri: Uri.http('127.0.0.1:8008', '/'),
+        mode: ProxyMode.custom,
+        customAddress: '127.0.0.1:7890',
+        customBypass: 'localhost, 127.0.0.1',
+      ),
+      'DIRECT',
+    );
+    expect(
+      resolveProxyDirective(
+        uri: Uri.https('matrix.org', '/'),
+        mode: ProxyMode.system,
+        customAddress: '',
+        customBypass: '',
+        systemServer: '127.0.0.1:7897',
+        systemBypass: 'localhost;<local>',
+      ),
+      'PROXY 127.0.0.1:7897; DIRECT',
+    );
+  });
+
+  test('AppSettings persists proxy mode, address, and bypass list', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load();
+    expect(settings.proxyMode, ProxyMode.system);
+    expect(settings.proxyAddress, isEmpty);
+
+    await settings.setProxy(
+      mode: ProxyMode.custom,
+      address: ' 127.0.0.1:7890 ',
+      bypass: 'localhost, *.local',
+    );
+    final reloaded = await AppSettings.load();
+    expect(reloaded.proxyMode, ProxyMode.custom);
+    expect(reloaded.proxyAddress, '127.0.0.1:7890');
+    expect(reloaded.proxyBypass, 'localhost, *.local');
+  });
+
+  test('Windows theme uses ClearType native fonts without faux-bold body', () {
+    final win = DetTheme.build(
+      DetThemeId.lime,
+      Brightness.light,
+      platform: TargetPlatform.windows,
+    );
+    expect(win.textTheme.bodyMedium?.fontFamily, 'Segoe UI');
+    expect(
+      win.textTheme.bodyMedium?.fontFamilyFallback?.first,
+      'Microsoft YaHei UI',
+    );
+    expect(win.textTheme.bodyMedium?.fontWeight, FontWeight.w400);
+    expect(win.visualDensity, VisualDensity.compact);
+
+    final android = DetTheme.build(
+      DetThemeId.lime,
+      Brightness.light,
+      platform: TargetPlatform.android,
+    );
+    expect(android.textTheme.bodyMedium?.fontFamily, 'Inter');
+    expect(android.textTheme.bodyMedium?.fontFamilyFallback?.first, 'DetCJK');
+    expect(android.visualDensity, VisualDensity.standard);
+  });
+
+  test('summarizeReactions deduplicates sender, excludes redactions, and exposes all own ids', () async {
+    final client = await _makeClient('det_ux_react');
+    final room = Room(id: RoomId('!react:example.org'), client: client);
+    final target = Event(
+      eventId: EventId('\$msg1'),
+      room: room,
+      type: EventTypes.Message,
+      senderId: UserId('@jyi:example.org'),
+      originServerTs: DateTime.now(),
+      content: {'msgtype': MessageTypes.Text, 'body': 'hello'},
+      unsigned: {
+        'm.relations': {
+          'm.annotation': {
+            'chunk': [
+              {'type': 'm.reaction', 'key': '❤️', 'count': 1},
+            ],
+          },
+        },
+      },
+    );
+    final mine1 = Event(
+      eventId: EventId('\$r1'),
+      room: room,
+      type: EventTypes.Reaction,
+      senderId: UserId('@me:example.org'),
+      originServerTs: DateTime.now(),
+      content: {
+        'm.relates_to': {
+          'rel_type': RelationshipTypes.reaction,
+          'event_id': '\$msg1',
+          'key': '❤️',
+        },
+      },
+    );
+    final mine2 = Event(
+      eventId: EventId('\$r2'),
+      room: room,
+      type: EventTypes.Reaction,
+      senderId: UserId('@me:example.org'),
+      originServerTs: DateTime.now(),
+      content: {
+        'm.relates_to': {
+          'rel_type': RelationshipTypes.reaction,
+          'event_id': '\$msg1',
+          'key': '❤️',
+        },
+      },
+    );
+    final timeline = await room.getTimeline();
+    timeline.events.addAll([mine2, mine1, target]);
+
+    // Two duplicate reactions from @me still count as 1 user, and both IDs
+    // are returned so toggling off cancels all of them cleanly.
+    final active = summarizeReactions(
+      targetEvent: target,
+      timeline: timeline,
+      myUserId: '@me:example.org',
+    );
+    expect(active, hasLength(1));
+    expect(active.first.key, '❤️');
+    expect(active.first.count, 1);
+    expect(active.first.mine, isTrue);
+    expect(
+      active.first.mineEventIds,
+      containsAll([EventId('\$r1'), EventId('\$r2')]),
+    );
+
+    // Once redacted, the stale chunk count of 1 is decremented to 0 so the
+    // chip disappears immediately.
+    final redaction1 = Event(
+      eventId: EventId('\$red1'),
+      room: room,
+      type: EventTypes.Redaction,
+      senderId: UserId('@me:example.org'),
+      originServerTs: DateTime.now(),
+      redacts: EventId('\$r1'),
+      content: {},
+    );
+    final redaction2 = Event(
+      eventId: EventId('\$red2'),
+      room: room,
+      type: EventTypes.Redaction,
+      senderId: UserId('@me:example.org'),
+      originServerTs: DateTime.now(),
+      redacts: EventId('\$r2'),
+      content: {},
+    );
+    timeline.events.insertAll(0, [redaction2, redaction1]);
+    final after = summarizeReactions(
+      targetEvent: target,
+      timeline: timeline,
+      myUserId: '@me:example.org',
+    );
+    expect(after, isEmpty);
+  });
 }

@@ -11,10 +11,12 @@ import '../../app.dart';
 import '../../core/accounts.dart';
 import '../../core/app_updater.dart';
 import '../../core/notifications.dart';
+import '../../core/proxy_config.dart';
 import '../../core/push_service.dart';
 import '../../core/settings.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
@@ -32,6 +34,7 @@ import '../settings/dev_tools_page.dart';
 import '../settings/ignored_users_page.dart';
 import '../settings/keyword_rules_page.dart';
 import '../settings/profile_page.dart';
+import '../settings/proxy_dialog.dart';
 import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
 import '../settings/update_dialog.dart';
@@ -198,9 +201,117 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
-  void _showRoomMenu(BuildContext context, Room room) {
+  Future<void> _showRoomMenu(
+    BuildContext context,
+    Room room, {
+    Offset? globalPosition,
+  }) async {
     final currentRule = room.pushRuleState;
-    showModalBottomSheet<void>(
+    if (isDesktopUi(context)) {
+      final palette = context.det;
+      final l10n = context.l10n;
+      final position = globalPosition != null
+          ? menuPositionAt(context, globalPosition)
+          : menuPositionFromContext(context);
+
+      PopupMenuItem<String> row(
+        String value,
+        IconData icon,
+        String label, {
+        bool selected = false,
+      }) {
+        return PopupMenuItem<String>(
+          value: value,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? palette.accent : palette.textDim,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? palette.accent : palette.text,
+                  ),
+                ),
+              ),
+              if (selected) Icon(Icons.check, size: 15, color: palette.accent),
+            ],
+          ),
+        );
+      }
+
+      final chosen = await showMenu<String>(
+        context: context,
+        position: position,
+        items: <PopupMenuEntry<String>>[
+          if (room.isUnread || room.notificationCount > 0)
+            row('mark_read', Icons.done_all, l10n.markAsRead),
+          row(
+            'favorite',
+            room.isFavourite ? Icons.star : Icons.star_border,
+            room.isFavourite ? l10n.removeFavorite : l10n.addFavorite,
+          ),
+          row(
+            'low_priority',
+            room.isLowPriority ? Icons.arrow_upward : Icons.arrow_downward,
+            room.isLowPriority ? l10n.unsetLowPriority : l10n.setLowPriority,
+          ),
+          const PopupMenuDivider(height: 8),
+          row(
+            'notify_all',
+            Icons.notifications_active_outlined,
+            l10n.notifyAll,
+            selected: currentRule == PushRuleState.notify,
+          ),
+          row(
+            'notify_mentions',
+            Icons.alternate_email,
+            l10n.notifyMentions,
+            selected: currentRule == PushRuleState.mentionsOnly,
+          ),
+          row(
+            'notify_mute',
+            Icons.notifications_off_outlined,
+            l10n.notifyMute,
+            selected: currentRule == PushRuleState.dontNotify,
+          ),
+          const PopupMenuDivider(height: 8),
+          row('info', Icons.info_outline, l10n.roomInfo),
+        ],
+      );
+      if (!mounted || chosen == null) return;
+      switch (chosen) {
+        case 'mark_read':
+          await _markRoomRead(room);
+        case 'favorite':
+          await _setRoomTag(room, favourite: !room.isFavourite);
+        case 'low_priority':
+          await _setRoomTag(room, lowPriority: !room.isLowPriority);
+        case 'notify_all':
+          await _setRoomPushRule(room, PushRuleState.notify);
+        case 'notify_mentions':
+          await _setRoomPushRule(room, PushRuleState.mentionsOnly);
+        case 'notify_mute':
+          await _setRoomPushRule(room, PushRuleState.dontNotify);
+        case 'info':
+          if (!context.mounted) return;
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => RoomInfoPage(room: room)),
+          );
+      }
+      return;
+    }
+
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: context.det.surface,
       showDragHandle: true,
@@ -468,11 +579,9 @@ class _RoomListPageState extends State<RoomListPage> {
 
   Future<void> _showAppearance() async {
     final settings = widget.settings;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      showDragHandle: false,
-      builder: (sheetContext) => ListenableBuilder(
+    final desktop = isDesktopUi(context);
+    Widget buildBody(BuildContext sheetContext) {
+      return ListenableBuilder(
         listenable: settings,
         builder: (context, _) {
           final brightness = switch (settings.themeMode) {
@@ -486,7 +595,7 @@ class _RoomListPageState extends State<RoomListPage> {
             platform: defaultTargetPlatform,
           );
           // The route captures the theme that was active when it opened, so
-          // rebuild the sheet with the live theme as the user picks one.
+          // rebuild the sheet/dialog with the live theme as the user picks one.
           return Theme(
             data: theme,
             child: Builder(
@@ -496,29 +605,55 @@ class _RoomListPageState extends State<RoomListPage> {
                 return Container(
                   decoration: BoxDecoration(
                     color: palette.surface,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(28),
-                    ),
-                    border: Border(top: BorderSide(color: palette.line)),
+                    borderRadius: desktop
+                        ? BorderRadius.circular(16)
+                        : const BorderRadius.vertical(top: Radius.circular(28)),
+                    border: desktop
+                        ? Border.all(color: palette.line)
+                        : Border(top: BorderSide(color: palette.line)),
                   ),
                   child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        desktop ? 18 : 12,
+                        20,
+                        22,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Center(
-                            child: Container(
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: palette.line,
-                                borderRadius: BorderRadius.circular(2),
+                          if (!desktop) ...[
+                            Center(
+                              child: Container(
+                                width: 36,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: palette.line,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
+                            const SizedBox(height: 16),
+                          ] else ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    inner.l10n.appearance,
+                                    style: textTheme.titleLarge,
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () => Navigator.pop(sheetContext),
+                                  icon: const Icon(Icons.close, size: 18),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           Text(
                             inner.l10n.brightness,
                             style: textTheme.titleMedium,
@@ -604,16 +739,42 @@ class _RoomListPageState extends State<RoomListPage> {
             ),
           );
         },
-      ),
+      );
+    }
+
+    if (desktop) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 28,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: buildBody(dialogContext),
+          ),
+        ),
+      );
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      builder: buildBody,
     );
   }
 
   Future<void> _showLanguage() async {
     final settings = widget.settings;
-    await showModalBottomSheet<void>(
+    final desktop = isDesktopUi(context);
+    await showAdaptiveSheet<void>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
+      desktopMaxWidth: 360,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
           Widget item(Locale? locale, String label) => ListTile(
@@ -632,16 +793,28 @@ class _RoomListPageState extends State<RoomListPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    context.l10n.language,
-                    style: Theme.of(context).textTheme.titleMedium,
+                  padding: EdgeInsets.fromLTRB(20, desktop ? 16 : 0, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          context.l10n.language,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (desktop)
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          icon: const Icon(Icons.close, size: 18),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
                   ),
                 ),
                 item(null, context.l10n.languageSystem),
                 item(const Locale('zh'), context.l10n.chinese),
                 item(const Locale('en'), context.l10n.english),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
               ],
             ),
           );
@@ -766,7 +939,8 @@ class _RoomListPageState extends State<RoomListPage> {
       );
     }
 
-    final action = wide
+    final useDialog = wide || isDesktopUi(context);
+    final action = useDialog
         ? await showDialog<_AddRoomAction>(
             context: context,
             builder: (dialogContext) => Dialog(
@@ -1074,25 +1248,28 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   Future<void> _showSpaceSheet() async {
-    final action = await showModalBottomSheet<_AddSpaceAction>(
+    final action = await showAdaptiveSheet<_AddSpaceAction>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
+      desktopMaxWidth: 340,
+      builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isDesktopUi(sheetContext)) const SizedBox(height: 8),
             ListTile(
-              leading: Icon(Icons.add_box_outlined, color: context.det.accent),
-              title: Text(context.l10n.createSpace),
-              onTap: () => Navigator.pop(context, _AddSpaceAction.create),
+              leading: Icon(
+                Icons.add_box_outlined,
+                color: sheetContext.det.accent,
+              ),
+              title: Text(sheetContext.l10n.createSpace),
+              onTap: () => Navigator.pop(sheetContext, _AddSpaceAction.create),
             ),
             ListTile(
-              leading: Icon(Icons.login, color: context.det.accent),
-              title: Text(context.l10n.joinSpace),
-              onTap: () => Navigator.pop(context, _AddSpaceAction.join),
+              leading: Icon(Icons.login, color: sheetContext.det.accent),
+              title: Text(sheetContext.l10n.joinSpace),
+              onTap: () => Navigator.pop(sheetContext, _AddSpaceAction.join),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
           ],
         ),
       ),
@@ -1308,14 +1485,18 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   Future<void> _showAccounts() async {
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
-      backgroundColor: context.det.surface,
-      showDragHandle: true,
+      desktopMaxWidth: 400,
       builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: EdgeInsets.fromLTRB(
+            0,
+            isDesktopUi(sheetContext) ? 8 : 0,
+            0,
+            12,
+          ),
           children: [
             ListTile(
               leading: Icon(Icons.person_outline, color: context.det.accent),
@@ -1533,7 +1714,8 @@ class _RoomListPageState extends State<RoomListPage> {
             room: room,
             selected: selected,
             onTap: () => _openRoom(room),
-            onShowMenu: () => _showRoomMenu(context, room),
+            onShowMenu: (pos) =>
+                _showRoomMenu(context, room, globalPosition: pos),
             onRemoveFromSpace: canManage && directChild
                 ? () => _removeFromSpace(space, room)
                 : null,
@@ -2020,6 +2202,54 @@ class _RoomListPageState extends State<RoomListPage> {
                           title: sheetContext.l10n.language,
                           onTap: () => runAfterClose(_showLanguage),
                         ),
+                        if (DetProxy.isSupported)
+                          menuRow(
+                            icon: Icons.lan_outlined,
+                            title: sheetContext.l10n.proxySettings,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (widget.settings.proxyMode !=
+                                    ProxyMode.system)
+                                  Container(
+                                    margin: const EdgeInsets.only(right: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: palette.accent.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      widget.settings.proxyMode ==
+                                              ProxyMode.custom
+                                          ? sheetContext.l10n.proxyModeCustom
+                                          : sheetContext.l10n.proxyModeDirect,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                  ),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: palette.textDim,
+                                ),
+                              ],
+                            ),
+                            onTap: () => runAfterClose(
+                              () => showProxySettingsDialog(
+                                context: this.context,
+                                settings: widget.settings,
+                                probeUri: widget.client.homeserver,
+                              ),
+                            ),
+                          ),
                       ]),
                       const SizedBox(height: 12),
                       groupCard([
@@ -2171,7 +2401,7 @@ class _RoomListPageState extends State<RoomListPage> {
       );
     }
 
-    if (wide) {
+    if (wide || isDesktopUi(context)) {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
@@ -2389,7 +2619,11 @@ class _RoomListPageState extends State<RoomListPage> {
                   ),
           ),
           Container(
-            padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+            height: wide ? 60 : null,
+            alignment: Alignment.centerLeft,
+            padding: wide
+                ? const EdgeInsets.symmetric(horizontal: 14)
+                : const EdgeInsets.fromLTRB(14, 9, 14, 10),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: palette.line)),
             ),
@@ -2814,7 +3048,7 @@ class _RoomTile extends StatelessWidget {
   final Room room;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onShowMenu;
+  final void Function(Offset? globalPosition) onShowMenu;
   final VoidCallback? onRemoveFromSpace;
 
   @override
@@ -2833,8 +3067,8 @@ class _RoomTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        onLongPress: onShowMenu,
-        onSecondaryTap: onShowMenu,
+        onLongPress: () => onShowMenu(null),
+        onSecondaryTapUp: (details) => onShowMenu(details.globalPosition),
         hoverColor: selected ? palette.selected : palette.hover,
         borderRadius: BorderRadius.circular(12),
         child: Container(

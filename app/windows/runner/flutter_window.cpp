@@ -125,6 +125,77 @@ flutter::EncodableMap ReadClipboardAttachments(HWND owner) {
   return result;
 }
 
+std::string ReadRegistryString(HKEY key, const wchar_t* value_name) {
+  DWORD type = 0;
+  DWORD byte_size = 0;
+  LONG status = RegQueryValueExW(key, value_name, nullptr, &type, nullptr,
+                                 &byte_size);
+  if (status != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) ||
+      byte_size == 0) {
+    return {};
+  }
+  std::wstring buffer(byte_size / sizeof(wchar_t) + 1, L'\0');
+  status = RegQueryValueExW(key, value_name, nullptr, &type,
+                            reinterpret_cast<LPBYTE>(buffer.data()),
+                            &byte_size);
+  if (status != ERROR_SUCCESS) {
+    return {};
+  }
+  return Utf8FromUtf16(buffer.c_str());
+}
+
+flutter::EncodableMap ReadWindowsSystemProxy() {
+  flutter::EncodableMap result;
+  result[flutter::EncodableValue("enabled")] = flutter::EncodableValue(false);
+  result[flutter::EncodableValue("server")] = flutter::EncodableValue("");
+  result[flutter::EncodableValue("bypass")] = flutter::EncodableValue("");
+
+  HKEY key = nullptr;
+  const wchar_t* subkey =
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_READ, &key) !=
+      ERROR_SUCCESS) {
+    return result;
+  }
+
+  DWORD enabled = 0;
+  DWORD enabled_size = sizeof(enabled);
+  DWORD type = 0;
+  if (RegQueryValueExW(key, L"ProxyEnable", nullptr, &type,
+                       reinterpret_cast<LPBYTE>(&enabled),
+                       &enabled_size) == ERROR_SUCCESS &&
+      type == REG_DWORD && enabled != 0) {
+    result[flutter::EncodableValue("enabled")] = flutter::EncodableValue(true);
+    result[flutter::EncodableValue("server")] =
+        flutter::EncodableValue(ReadRegistryString(key, L"ProxyServer"));
+    result[flutter::EncodableValue("bypass")] =
+        flutter::EncodableValue(ReadRegistryString(key, L"ProxyOverride"));
+  }
+
+  RegCloseKey(key);
+  return result;
+}
+
+void ApplyWindowsDarkTitleBar(HWND hwnd, bool dark) {
+  if (hwnd == nullptr) return;
+  using DwmSetWindowAttributeFn =
+      HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+  HMODULE dwmapi = GetModuleHandleW(L"dwmapi.dll");
+  if (dwmapi == nullptr) {
+    dwmapi = LoadLibraryW(L"dwmapi.dll");
+  }
+  if (dwmapi == nullptr) return;
+  auto fn = reinterpret_cast<DwmSetWindowAttributeFn>(
+      GetProcAddress(dwmapi, "DwmSetWindowAttribute"));
+  if (fn == nullptr) return;
+  BOOL value = dark ? TRUE : FALSE;
+  constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+  constexpr DWORD kDwmwaUseImmersiveDarkModeLegacy = 19;
+  if (FAILED(fn(hwnd, kDwmwaUseImmersiveDarkMode, &value, sizeof(value)))) {
+    fn(hwnd, kDwmwaUseImmersiveDarkModeLegacy, &value, sizeof(value));
+  }
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -149,6 +220,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterClipboardChannel();
+  RegisterDesktopPlatformChannel();
   DragAcceptFiles(GetHandle(), TRUE);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
@@ -184,7 +256,40 @@ void FlutterWindow::RegisterClipboardChannel() {
       });
 }
 
+void FlutterWindow::RegisterDesktopPlatformChannel() {
+  desktop_platform_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "top.vaaandark.det/desktop_platform",
+          &flutter::StandardMethodCodec::GetInstance());
+  HWND owner = GetHandle();
+  desktop_platform_channel_->SetMethodCallHandler(
+      [owner](const flutter::MethodCall<flutter::EncodableValue>& call,
+              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                  result) {
+        if (call.method_name() == "getSystemProxy") {
+          result->Success(flutter::EncodableValue(ReadWindowsSystemProxy()));
+        } else if (call.method_name() == "setDarkTitleBar") {
+          bool dark = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("dark"));
+            if (it != args->end()) {
+              if (const auto* val = std::get_if<bool>(&it->second)) {
+                dark = *val;
+              }
+            }
+          }
+          ApplyWindowsDarkTitleBar(owner, dark);
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
 void FlutterWindow::OnDestroy() {
+  desktop_platform_channel_ = nullptr;
   clipboard_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

@@ -164,6 +164,35 @@ abstract final class DetTheme {
     'Noto Color Emoji',
   ];
 
+  /// Windows renders ClearType-hinted system fonts (`Segoe UI` + `Microsoft
+  /// YaHei UI`) far more crisply than unhinted bundled TTFs at 100%–150% DPI.
+  static const List<String> windowsFontFallback = <String>[
+    'Microsoft YaHei UI',
+    'Segoe UI Symbol',
+    'Segoe UI Emoji',
+    'DetCJK',
+    'DetEmoji',
+  ];
+
+  static const List<String> macOsFontFallback = <String>[
+    'PingFang SC',
+    'Apple Color Emoji',
+    'DetCJK',
+    'DetEmoji',
+  ];
+
+  static String primaryFontFamily(TargetPlatform? platform) {
+    return platform == TargetPlatform.windows ? 'Segoe UI' : 'Inter';
+  }
+
+  static List<String> fontFallbackFor(TargetPlatform? platform) {
+    return switch (platform) {
+      TargetPlatform.windows => windowsFontFallback,
+      TargetPlatform.macOS => macOsFontFallback,
+      _ => fontFallback,
+    };
+  }
+
   static DetPalette palette(DetThemeId id, Brightness brightness) {
     final dark = brightness == Brightness.dark;
     return switch ((id, dark)) {
@@ -340,7 +369,12 @@ abstract final class DetTheme {
     TargetPlatform? platform,
   }) {
     final palette = DetTheme.palette(id, brightness);
-    final heavier = platform == TargetPlatform.windows;
+    final isDesktop =
+        platform == TargetPlatform.windows ||
+        platform == TargetPlatform.linux ||
+        platform == TargetPlatform.macOS;
+    final family = primaryFontFamily(platform);
+    final fallback = fontFallbackFor(platform);
     final scheme =
         ColorScheme.fromSeed(
           seedColor: palette.accent,
@@ -366,16 +400,17 @@ abstract final class DetTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      fontFamily: 'Inter',
-      fontFamilyFallback: fontFallback,
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+      visualDensity: isDesktop ? VisualDensity.compact : VisualDensity.standard,
       scaffoldBackgroundColor: palette.ink,
       extensions: [palette],
     );
 
     final text = base.textTheme
         .apply(
-          fontFamily: 'Inter',
-          fontFamilyFallback: fontFallback,
+          fontFamily: family,
+          fontFamilyFallback: fallback,
           bodyColor: palette.text,
           displayColor: palette.text,
         )
@@ -410,19 +445,19 @@ abstract final class DetTheme {
           ),
           bodyLarge: TextStyle(
             color: palette.text,
-            fontSize: 15,
-            fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
+            fontSize: isDesktop ? 14.5 : 15,
+            fontWeight: FontWeight.w400,
             height: 1.5,
           ),
           bodyMedium: TextStyle(
             color: palette.text,
-            fontSize: 14.2,
-            fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
-            height: 1.5,
+            fontSize: isDesktop ? 13.8 : 14.2,
+            fontWeight: FontWeight.w400,
+            height: 1.48,
           ),
           bodySmall: TextStyle(
-            fontSize: 12.8,
-            fontWeight: heavier ? FontWeight.w500 : FontWeight.w400,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w400,
             height: 1.45,
             color: palette.textDim,
           ),
@@ -435,14 +470,14 @@ abstract final class DetTheme {
           labelSmall: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w500,
-            letterSpacing: 0.25,
+            letterSpacing: 0.2,
             color: palette.textDim,
           ),
         )
         .apply(
-          // copyWith() replaces whole styles, so re-apply the bundled family.
-          fontFamily: 'Inter',
-          fontFamilyFallback: fontFallback,
+          // copyWith() replaces whole styles, so re-apply the resolved family.
+          fontFamily: family,
+          fontFamilyFallback: fallback,
         );
 
     return base.copyWith(
@@ -495,11 +530,11 @@ abstract final class DetTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: const TextStyle(
-            fontSize: 14.5,
+          textStyle: TextStyle(
+            fontSize: isDesktop ? 13.8 : 14.5,
             fontWeight: FontWeight.w600,
-            fontFamily: 'Inter',
-            fontFamilyFallback: fontFallback,
+            fontFamily: family,
+            fontFamilyFallback: fallback,
           ),
         ),
       ),
@@ -507,15 +542,15 @@ abstract final class DetTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.text,
           side: BorderSide(color: palette.line),
-          minimumSize: const Size(0, 40),
+          minimumSize: Size(0, isDesktop ? 36 : 40),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(11),
           ),
-          textStyle: const TextStyle(
+          textStyle: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w500,
-            fontFamily: 'Inter',
-            fontFamilyFallback: fontFallback,
+            fontFamily: family,
+            fontFamilyFallback: fallback,
           ),
         ),
       ),
@@ -564,17 +599,50 @@ abstract final class DetTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        interactive: true,
+        radius: const Radius.circular(4),
+        thickness: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.dragged)) {
+            return 7;
+          }
+          return isDesktop ? 5 : 4;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.dragged)) {
+            return palette.textDim.withValues(alpha: 0.55);
+          }
+          return palette.textDim.withValues(alpha: 0.25);
+        }),
+      ),
+      tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 450),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: palette.surfaceHigh,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: palette.line),
+        ),
+        textStyle: TextStyle(
+          fontSize: 12,
+          color: palette.text,
+          fontFamily: family,
+          fontFamilyFallback: fallback,
+        ),
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: palette.surface,
         surfaceTintColor: Colors.transparent,
-        elevation: 4,
+        elevation: 6,
         shadowColor: Colors.black.withValues(
-          alpha: brightness == Brightness.dark ? 0.45 : 0.10,
+          alpha: brightness == Brightness.dark ? 0.50 : 0.12,
         ),
         position: PopupMenuPosition.under,
         menuPadding: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: palette.line),
         ),
         labelTextStyle: WidgetStatePropertyAll(
@@ -582,8 +650,8 @@ abstract final class DetTheme {
             fontSize: 13.5,
             fontWeight: FontWeight.w500,
             color: palette.text,
-            fontFamily: 'Inter',
-            fontFamilyFallback: fontFallback,
+            fontFamily: family,
+            fontFamilyFallback: fallback,
           ),
         ),
       ),

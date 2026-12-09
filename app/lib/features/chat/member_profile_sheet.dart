@@ -4,6 +4,7 @@ import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/adaptive_overlay.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../settings/verification_page.dart';
@@ -16,11 +17,9 @@ Future<void> showMemberProfileSheet({
   required User member,
   VoidCallback? onChanged,
 }) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveSheet<void>(
     context: context,
-    backgroundColor: context.det.surface,
-    showDragHandle: true,
-    isScrollControlled: true,
+    desktopMaxWidth: 400,
     builder: (sheet) =>
         _MemberProfileSheet(room: room, member: member, onChanged: onChanged),
   );
@@ -159,7 +158,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: EdgeInsets.fromLTRB(16, isDesktopUi(context) ? 18 : 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
