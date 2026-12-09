@@ -387,14 +387,19 @@ Start-Process -FilePath \$exePath -WorkingDirectory \$installDir
 \$exePath = $qExePath
 \$archivePath = $qArchivePath
 
-# Wait for the running det.exe process to exit so DLL/EXE handles are released.
+# Wait for the running det.exe process (and any instance from this install path)
+# to exit so DLL/EXE handles are released.
 for (\$i = 0; \$i -lt 150; \$i++) {
-  if (-not (Get-Process -Id \$targetPid -ErrorAction SilentlyContinue)) {
-    break
+  \$alive = Get-Process -Id \$targetPid -ErrorAction SilentlyContinue
+  if (-not \$alive) {
+    \$samePath = Get-Process -Name 'det' -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq \$exePath }
+    if (-not \$samePath) {
+      break
+    }
   }
   Start-Sleep -Milliseconds 200
 }
-Start-Sleep -Milliseconds 250
+Start-Sleep -Milliseconds 300
 
 # Overlay updated bundle files without purging unrelated files in installDir.
 \$copied = \$false
@@ -476,6 +481,7 @@ Future<void> applyDesktopUpdateAndRestart({
   required ExtractedDesktopUpdate extracted,
   String? executablePathOverride,
   String? scriptDirOverride,
+  int? targetPidOverride,
   bool relaunch = true,
   bool exitAfterLaunch = true,
 }) async {
@@ -483,11 +489,12 @@ Future<void> applyDesktopUpdateAndRestart({
   final installDir = p.dirname(exePath);
   final scriptDir = scriptDirOverride ?? (await getTemporaryDirectory()).path;
   final stamp = DateTime.now().microsecondsSinceEpoch;
+  final waitPid = targetPidOverride ?? pid;
 
   if (Platform.isWindows) {
     final scriptPath = p.join(scriptDir, 'det-apply-update-$stamp.ps1');
     final script = buildWindowsUpdaterScript(
-      targetPid: pid,
+      targetPid: waitPid,
       stageRoot: extracted.payloadRoot,
       stageDir: extracted.stageDir,
       installDir: installDir,
@@ -498,7 +505,17 @@ Future<void> applyDesktopUpdateAndRestart({
     // Write UTF-8 with BOM so Windows PowerShell 5.1 decodes CJK paths cleanly.
     final bytes = <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(script)];
     await File(scriptPath).writeAsBytes(bytes, flush: true);
-    await Process.start('powershell.exe', [
+    // Launch via cmd.exe's `start "" /b` rather than invoking powershell.exe
+    // directly with ProcessStartMode.detached: Dart's DETACHED_PROCESS passes
+    // INVALID_HANDLE_VALUE stdio handles, which causes Windows PowerShell 5.1
+    // to exit before running a single line of the script.
+    await Process.start('cmd.exe', [
+      '/d',
+      '/c',
+      'start',
+      '""',
+      '/b',
+      'powershell.exe',
       '-NoProfile',
       '-NonInteractive',
       '-WindowStyle',
@@ -511,7 +528,7 @@ Future<void> applyDesktopUpdateAndRestart({
   } else if (Platform.isLinux) {
     final scriptPath = p.join(scriptDir, 'det-apply-update-$stamp.sh');
     final script = buildLinuxUpdaterScript(
-      targetPid: pid,
+      targetPid: waitPid,
       stageRoot: extracted.payloadRoot,
       stageDir: extracted.stageDir,
       installDir: installDir,
@@ -528,7 +545,7 @@ Future<void> applyDesktopUpdateAndRestart({
   }
 
   if (exitAfterLaunch) {
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     exit(0);
   }
 }

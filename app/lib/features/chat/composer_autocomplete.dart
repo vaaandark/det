@@ -249,73 +249,82 @@ class ComposerAutocompleteBar extends StatelessWidget {
     final palette = context.det;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(2, 0, 2, 8),
-      constraints: const BoxConstraints(maxHeight: 240),
-      decoration: BoxDecoration(
-        color: palette.surface,
+    return Material(
+      elevation: 8,
+      shadowColor: Colors.black.withValues(alpha: 0.2),
+      color: palette.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: palette.line),
+        side: BorderSide(color: palette.line),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ListView.builder(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final item = items[index];
-          final selected = index == selectedIndex;
-          return Material(
-            color: selected ? palette.selected : Colors.transparent,
-            child: InkWell(
-              onTap: () => onSelect(item),
-              onHover: (hovering) {
-                if (hovering) onHover(index);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                child: Row(
-                  children: [
-                    if (item.leading != null) ...[
-                      SizedBox(width: 28, child: Center(child: item.leading!)),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: selected ? palette.accent : palette.text,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (item.subtitle != null &&
-                              item.subtitle!.isNotEmpty)
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 248),
+        child: ListView.builder(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(4),
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final item = items[index];
+            final selected = index == selectedIndex;
+            return Material(
+              color: selected ? palette.selected : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onSelect(item),
+                onHover: (hovering) {
+                  if (hovering) onHover(index);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      if (item.leading != null) ...[
+                        SizedBox(
+                          width: 26,
+                          child: Center(child: item.leading!),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             Text(
-                              item.subtitle!,
+                              item.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 11,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: selected ? palette.accent : palette.text,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                        ],
+                            if (item.subtitle != null &&
+                                item.subtitle!.isNotEmpty)
+                              Text(
+                                item.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 11,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

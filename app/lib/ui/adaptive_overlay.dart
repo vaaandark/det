@@ -65,13 +65,27 @@ Future<T?> showAdaptiveSheet<T>({
   );
 }
 
-/// Computes a [RelativeRect] positioned at a global pointer offset (for desktop
-/// right-click or anchored popup menus).
-RelativeRect menuPositionAt(BuildContext context, Offset globalPosition) {
+/// Computes a [RelativeRect] positioned slightly away from a global pointer
+/// offset (for desktop right-click menus) so the pointer never lands directly
+/// on the first menu item by accident.
+RelativeRect menuPositionAt(
+  BuildContext context,
+  Offset globalPosition, {
+  Offset offset = const Offset(10, 8),
+  double estimatedMenuWidth = 220,
+}) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
   final size = overlay?.size ?? MediaQuery.sizeOf(context);
+  final maxX = (size.width - 8.0).clamp(8.0, double.infinity);
+  final maxY = (size.height - 8.0).clamp(8.0, double.infinity);
+  final fitsRight =
+      globalPosition.dx + offset.dx + estimatedMenuWidth <= size.width - 8.0;
+  final left = fitsRight
+      ? (globalPosition.dx + offset.dx).clamp(8.0, maxX)
+      : (globalPosition.dx - offset.dx - estimatedMenuWidth).clamp(8.0, maxX);
+  final top = (globalPosition.dy + offset.dy).clamp(8.0, maxY);
   return RelativeRect.fromRect(
-    Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+    Rect.fromLTWH(left, top, 1, 1),
     Offset.zero & size,
   );
 }

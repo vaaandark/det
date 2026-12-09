@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -224,155 +225,166 @@ class _SearchPageState extends State<SearchPage> {
         ? context.l10n.searchMessages
         : context.l10n.searchInRoom(roomName(widget.room!));
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.det.line),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          Navigator.of(context).maybePop();
+        },
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(title),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Divider(height: 1, color: context.det.line),
+          ),
         ),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _controller,
-                  builder: (context, value, _) => TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      hintText: context.l10n.searchHint,
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: value.text.isNotEmpty
-                          ? IconButton(
-                              tooltip: context.l10n.clearSearch,
-                              onPressed: () {
-                                _controller.clear();
-                                setState(() {
-                                  _query = '';
-                                  _hits.clear();
-                                  _nextBatch = null;
-                                  _error = null;
-                                });
-                                _focus.requestFocus();
-                              },
-                              icon: const Icon(Icons.close, size: 18),
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.room?.encrypted == true)
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.lock_outline,
-                        size: 13,
-                        color: context.det.textDim,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          context.l10n.encryptedSearchLocalHint,
-                          style: textTheme.labelSmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_query.isNotEmpty && !_loading)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      context.l10n.searchResultCount(_hits.length),
-                      style: textTheme.labelSmall,
-                    ),
-                  ),
-                ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: context.det.danger.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: context.det.danger.withValues(alpha: 0.3),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _controller,
+                    builder: (context, value, _) => TextField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        hintText: context.l10n.searchHint,
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: value.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: context.l10n.clearSearch,
+                                onPressed: () {
+                                  _controller.clear();
+                                  setState(() {
+                                    _query = '';
+                                    _hits.clear();
+                                    _nextBatch = null;
+                                    _error = null;
+                                  });
+                                  _focus.requestFocus();
+                                },
+                                icon: const Icon(Icons.close, size: 18),
+                              )
+                            : null,
                       ),
                     ),
-                    child: Text(
-                      context.l10n.searchFailed('$_error'),
-                      style: TextStyle(color: context.det.danger, fontSize: 13),
-                    ),
                   ),
                 ),
-              Expanded(
-                child: _loading
-                    ? const Center(
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                if (widget.room?.encrypted == true)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_outline,
+                          size: 13,
+                          color: context.det.textDim,
                         ),
-                      )
-                    : _hits.isEmpty
-                    ? Center(
-                        child: Text(
-                          _query.isEmpty
-                              ? context.l10n.searchHint
-                              : context.l10n.noSearchResults,
-                          style: textTheme.bodySmall,
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            context.l10n.encryptedSearchLocalHint,
+                            style: textTheme.labelSmall,
+                          ),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                        itemCount: _hits.length + (_nextBatch == null ? 0 : 1),
-                        itemBuilder: (context, index) {
-                          if (index == _hits.length) {
-                            return Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Center(
-                                child: _loadingMore
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                      ],
+                    ),
+                  ),
+                if (_query.isNotEmpty && !_loading)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        context.l10n.searchResultCount(_hits.length),
+                        style: textTheme.labelSmall,
+                      ),
+                    ),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: context.det.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: context.det.danger.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(
+                        context.l10n.searchFailed('$_error'),
+                        style: TextStyle(
+                          color: context.det.danger,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: _loading
+                      ? const Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : _hits.isEmpty
+                      ? Center(
+                          child: Text(
+                            _query.isEmpty
+                                ? context.l10n.searchHint
+                                : context.l10n.noSearchResults,
+                            style: textTheme.bodySmall,
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                          itemCount:
+                              _hits.length + (_nextBatch == null ? 0 : 1),
+                          itemBuilder: (context, index) {
+                            if (index == _hits.length) {
+                              return Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Center(
+                                  child: _loadingMore
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : TextButton(
+                                          onPressed: () => _search(more: true),
+                                          child: Text(context.l10n.loadMore),
                                         ),
-                                      )
-                                    : TextButton(
-                                        onPressed: () => _search(more: true),
-                                        child: Text(context.l10n.loadMore),
-                                      ),
-                              ),
+                                ),
+                              );
+                            }
+                            final hit = _hits[index];
+                            return _HitTile(
+                              hit: hit,
+                              query: _query,
+                              roomName: _roomNameOf(hit.event),
+                              sender: _senderOf(hit.event),
+                              showRoom: widget.room == null,
+                              onTap: () => _open(hit.event),
                             );
-                          }
-                          final hit = _hits[index];
-                          return _HitTile(
-                            hit: hit,
-                            query: _query,
-                            roomName: _roomNameOf(hit.event),
-                            sender: _senderOf(hit.event),
-                            showRoom: widget.room == null,
-                            onTap: () => _open(hit.event),
-                          );
-                        },
-                      ),
-              ),
-            ],
+                          },
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
