@@ -88,6 +88,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     if (raw == null || raw.isEmpty) return;
     final alias = raw.startsWith('#')
         ? raw
+        : raw.contains(':')
+        ? '#$raw'
         : '#$raw${domain.isEmpty ? '' : ':$domain'}';
     setState(() => _busy = true);
     try {
@@ -259,8 +261,21 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       ),
     );
     if (confirmed != true) return;
-    await _save(room.leave);
-    if (mounted) Navigator.pop(context);
+    setState(() => _busy = true);
+    try {
+      await room.leave();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.roomLeftToast)));
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _changeAvatar() async {
@@ -311,7 +326,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     if (target.isEmpty) return;
     if (!target.startsWith('@')) {
       final domain = _client.userID?.domain ?? '';
-      target = '@$target:$domain';
+      target = target.contains(':') ? '@$target' : '@$target:$domain';
     }
     setState(() => _busy = true);
     try {
@@ -727,7 +742,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         actions: [
           IconButton(
             onPressed: _busy ? null : _refreshMembers,
-            tooltip: context.l10n.members,
+            tooltip: context.l10n.refresh,
             icon: const Icon(Icons.refresh, size: 20),
           ),
         ],
@@ -910,267 +925,271 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                   style: textTheme.titleSmall,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: palette.surface,
+              Material(
+                color: palette.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: palette.line),
+                  side: BorderSide(color: palette.line),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      context.l10n.roomNotifications,
-                      style: textTheme.labelSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<PushRuleState>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: PushRuleState.notify,
-                          icon: const Icon(
-                            Icons.notifications_active_outlined,
-                            size: 15,
-                          ),
-                          label: Text(context.l10n.notifyAll),
-                        ),
-                        ButtonSegment(
-                          value: PushRuleState.mentionsOnly,
-                          icon: const Icon(Icons.alternate_email, size: 15),
-                          label: Text(context.l10n.notifyMentions),
-                        ),
-                        ButtonSegment(
-                          value: PushRuleState.dontNotify,
-                          icon: const Icon(
-                            Icons.notifications_off_outlined,
-                            size: 15,
-                          ),
-                          label: Text(context.l10n.notifyMute),
-                        ),
-                      ],
-                      selected: {room.pushRuleState},
-                      onSelectionChanged: _busy
-                          ? null
-                          : (values) => _setPushRule(values.first),
-                    ),
-                    const SizedBox(height: 12),
-                    Divider(height: 1, color: palette.line),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            context.l10n.joinRuleLabel,
-                            style: textTheme.bodyMedium,
-                          ),
-                        ),
-                        DropdownButtonHideUnderline(
-                          child: DropdownButton<JoinRules>(
-                            value:
-                                const [
-                                  JoinRules.public,
-                                  JoinRules.invite,
-                                  JoinRules.knock,
-                                  JoinRules.restricted,
-                                ].contains(room.joinRules)
-                                ? room.joinRules
-                                : JoinRules.invite,
-                            isDense: true,
-                            dropdownColor: palette.surface,
-                            borderRadius: BorderRadius.circular(10),
-                            onChanged: _busy || !room.canChangeJoinRules
-                                ? null
-                                : (value) {
-                                    if (value != null &&
-                                        value != room.joinRules) {
-                                      _setJoinRule(value);
-                                    }
-                                  },
-                            items: [
-                              for (final rule in const [
-                                JoinRules.public,
-                                JoinRules.invite,
-                                JoinRules.knock,
-                                JoinRules.restricted,
-                              ])
-                                DropdownMenuItem(
-                                  value: rule,
-                                  child: Text(
-                                    _joinRuleLabel(context, rule),
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: room.canChangeJoinRules
-                                          ? palette.text
-                                          : palette.textDim,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Divider(height: 1, color: palette.line),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            context.l10n.historyVisibilityLabel,
-                            style: textTheme.bodyMedium,
-                          ),
-                        ),
-                        DropdownButtonHideUnderline(
-                          child: DropdownButton<HistoryVisibility>(
-                            value:
-                                room.historyVisibility ??
-                                HistoryVisibility.shared,
-                            isDense: true,
-                            dropdownColor: palette.surface,
-                            borderRadius: BorderRadius.circular(10),
-                            onChanged: _busy || !room.canChangeHistoryVisibility
-                                ? null
-                                : (value) {
-                                    if (value != null &&
-                                        value != room.historyVisibility) {
-                                      _setHistoryVisibility(value);
-                                    }
-                                  },
-                            items: [
-                              for (final vis in HistoryVisibility.values)
-                                DropdownMenuItem(
-                                  value: vis,
-                                  child: Text(
-                                    _historyLabel(context, vis),
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: room.canChangeHistoryVisibility
-                                          ? palette.text
-                                          : palette.textDim,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (!room.encrypted &&
-                        room.canChangeStateEvent(EventTypes.Encryption)) ...[
-                      const SizedBox(height: 12),
-                      Divider(height: 1, color: palette.line),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : _enableEncryption,
-                        icon: Icon(
-                          Icons.enhanced_encryption_outlined,
-                          size: 16,
-                          color: palette.accent,
-                        ),
-                        label: Text(context.l10n.enableEncryption),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        context.l10n.roomNotifications,
+                        style: textTheme.labelSmall,
                       ),
-                    ],
-                    if (room.canChangeStateEvent(
-                          EventTypes.RoomCanonicalAlias,
-                        ) ||
-                        _aliases.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SegmentedButton<PushRuleState>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: PushRuleState.notify,
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 15,
+                            ),
+                            label: Text(context.l10n.notifyAll),
+                          ),
+                          ButtonSegment(
+                            value: PushRuleState.mentionsOnly,
+                            icon: const Icon(Icons.alternate_email, size: 15),
+                            label: Text(context.l10n.notifyMentions),
+                          ),
+                          ButtonSegment(
+                            value: PushRuleState.dontNotify,
+                            icon: const Icon(
+                              Icons.notifications_off_outlined,
+                              size: 15,
+                            ),
+                            label: Text(context.l10n.notifyMute),
+                          ),
+                        ],
+                        selected: {room.pushRuleState},
+                        onSelectionChanged: _busy
+                            ? null
+                            : (values) => _setPushRule(values.first),
+                      ),
                       const SizedBox(height: 12),
                       Divider(height: 1, color: palette.line),
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          Text(
-                            context.l10n.roomAliases,
-                            style: textTheme.labelSmall,
-                          ),
-                          const Spacer(),
-                          if (room.canChangeStateEvent(
-                            EventTypes.RoomCanonicalAlias,
-                          ))
-                            TextButton.icon(
-                              onPressed: _busy ? null : _addAlias,
-                              icon: const Icon(Icons.add, size: 15),
-                              label: Text(context.l10n.addAlias),
+                          Expanded(
+                            child: Text(
+                              context.l10n.joinRuleLabel,
+                              style: textTheme.bodyMedium,
                             ),
-                        ],
-                      ),
-                      for (final alias in _aliases)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  alias,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: palette.text,
-                                    fontFamily: 'monospace',
-                                  ),
-                                ),
-                              ),
-                              if (room.canonicalAlias.toString() == alias)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette.selected,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    context.l10n.primaryAlias,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: palette.accent,
-                                      fontSize: 10.5,
+                          ),
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<JoinRules>(
+                              value:
+                                  const [
+                                    JoinRules.public,
+                                    JoinRules.invite,
+                                    JoinRules.knock,
+                                    JoinRules.restricted,
+                                  ].contains(room.joinRules)
+                                  ? room.joinRules
+                                  : JoinRules.invite,
+                              isDense: true,
+                              dropdownColor: palette.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              onChanged: _busy || !room.canChangeJoinRules
+                                  ? null
+                                  : (value) {
+                                      if (value != null &&
+                                          value != room.joinRules) {
+                                        _setJoinRule(value);
+                                      }
+                                    },
+                              items: [
+                                for (final rule in const [
+                                  JoinRules.public,
+                                  JoinRules.invite,
+                                  JoinRules.knock,
+                                  JoinRules.restricted,
+                                ])
+                                  DropdownMenuItem(
+                                    value: rule,
+                                    child: Text(
+                                      _joinRuleLabel(context, rule),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: room.canChangeJoinRules
+                                            ? palette.text
+                                            : palette.textDim,
+                                      ),
                                     ),
                                   ),
-                                )
-                              else if (room.canChangeStateEvent(
-                                EventTypes.RoomCanonicalAlias,
-                              ))
-                                TextButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _setCanonicalAlias(alias),
-                                  child: Text(context.l10n.setCanonicalAlias),
-                                ),
-                              if (room.canChangeStateEvent(
-                                EventTypes.RoomCanonicalAlias,
-                              ))
-                                IconButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _deleteAlias(alias),
-                                  icon: Icon(
-                                    Icons.delete_outline,
-                                    size: 17,
-                                    color: palette.danger,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                            ],
-                          ),
-                        ),
-                      if (room.canChangeStateEvent(
-                        EventTypes.RoomCanonicalAlias,
-                      ))
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            context.l10n.publishToDirectory,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: palette.text,
+                              ],
                             ),
                           ),
-                          value: _directoryVisibility == Visibility.public,
-                          onChanged: _busy ? null : _setDirectoryVisibility,
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(height: 1, color: palette.line),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.l10n.historyVisibilityLabel,
+                              style: textTheme.bodyMedium,
+                            ),
+                          ),
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<HistoryVisibility>(
+                              value:
+                                  room.historyVisibility ??
+                                  HistoryVisibility.shared,
+                              isDense: true,
+                              dropdownColor: palette.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              onChanged:
+                                  _busy || !room.canChangeHistoryVisibility
+                                  ? null
+                                  : (value) {
+                                      if (value != null &&
+                                          value != room.historyVisibility) {
+                                        _setHistoryVisibility(value);
+                                      }
+                                    },
+                              items: [
+                                for (final vis in HistoryVisibility.values)
+                                  DropdownMenuItem(
+                                    value: vis,
+                                    child: Text(
+                                      _historyLabel(context, vis),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: room.canChangeHistoryVisibility
+                                            ? palette.text
+                                            : palette.textDim,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!room.encrypted &&
+                          room.canChangeStateEvent(EventTypes.Encryption)) ...[
+                        const SizedBox(height: 12),
+                        Divider(height: 1, color: palette.line),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _enableEncryption,
+                          icon: Icon(
+                            Icons.enhanced_encryption_outlined,
+                            size: 16,
+                            color: palette.accent,
+                          ),
+                          label: Text(context.l10n.enableEncryption),
                         ),
+                      ],
+                      if (room.canChangeStateEvent(
+                            EventTypes.RoomCanonicalAlias,
+                          ) ||
+                          _aliases.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Divider(height: 1, color: palette.line),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Text(
+                              context.l10n.roomAliases,
+                              style: textTheme.labelSmall,
+                            ),
+                            const Spacer(),
+                            if (room.canChangeStateEvent(
+                              EventTypes.RoomCanonicalAlias,
+                            ))
+                              TextButton.icon(
+                                onPressed: _busy ? null : _addAlias,
+                                icon: const Icon(Icons.add, size: 15),
+                                label: Text(context.l10n.addAlias),
+                              ),
+                          ],
+                        ),
+                        for (final alias in _aliases)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    alias,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: palette.text,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                                if (room.canonicalAlias.toString() == alias)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: palette.selected,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      context.l10n.primaryAlias,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: palette.accent,
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  )
+                                else if (room.canChangeStateEvent(
+                                  EventTypes.RoomCanonicalAlias,
+                                ))
+                                  TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _setCanonicalAlias(alias),
+                                    child: Text(context.l10n.setCanonicalAlias),
+                                  ),
+                                if (room.canChangeStateEvent(
+                                  EventTypes.RoomCanonicalAlias,
+                                ))
+                                  IconButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _deleteAlias(alias),
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      size: 17,
+                                      color: palette.danger,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (room.canChangeStateEvent(
+                          EventTypes.RoomCanonicalAlias,
+                        ))
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              context.l10n.publishToDirectory,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: palette.text,
+                              ),
+                            ),
+                            value: _directoryVisibility == Visibility.public,
+                            onChanged: _busy ? null : _setDirectoryVisibility,
+                          ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -1181,33 +1200,36 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                   style: textTheme.titleSmall,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.surface,
+              Material(
+                color: palette.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: palette.line),
+                  side: BorderSide(color: palette.line),
                 ),
-                child: Column(
-                  children: [
-                    for (var i = 0; i < members.length; i++) ...[
-                      if (i > 0) Divider(height: 1, color: palette.line),
-                      _MemberTile(
-                        room: room,
-                        member: members[i],
-                        busy: _busy,
-                        ignored: _client.ignoredUsers.contains(members[i].id),
-                        onMessage: () => _messageUser(members[i]),
-                        onToggleIgnore: () => _toggleIgnore(members[i]),
-                        onSetRole: (level) => _setRole(members[i], level),
-                        onKick: () => _kick(members[i]),
-                        onBan: () => _ban(members[i]),
-                      ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < members.length; i++) ...[
+                        if (i > 0) Divider(height: 1, color: palette.line),
+                        _MemberTile(
+                          room: room,
+                          member: members[i],
+                          busy: _busy,
+                          ignored: _client.ignoredUsers.contains(members[i].id),
+                          onMessage: () => _messageUser(members[i]),
+                          onToggleIgnore: () => _toggleIgnore(members[i]),
+                          onSetRole: (level) => _setRole(members[i], level),
+                          onKick: () => _kick(members[i]),
+                          onBan: () => _ban(members[i]),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               if (banned.isNotEmpty) ...[
@@ -1219,27 +1241,30 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                     style: textTheme.titleSmall,
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.surface,
+                Material(
+                  color: palette.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: palette.line),
+                    side: BorderSide(color: palette.line),
                   ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < banned.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: palette.line),
-                        _BannedMemberTile(
-                          member: banned[i],
-                          busy: _busy,
-                          onUnban: () => _unban(banned[i]),
-                        ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < banned.length; i++) ...[
+                          if (i > 0) Divider(height: 1, color: palette.line),
+                          _BannedMemberTile(
+                            member: banned[i],
+                            busy: _busy,
+                            onUnban: () => _unban(banned[i]),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ],

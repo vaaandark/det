@@ -168,7 +168,8 @@ String previewFor(Room room, AppLocalizations l10n) {
         : '${eventSenderName(event)}: ${l10n.poll}';
   }
   if (event.type != EventTypes.Message) {
-    return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
+    if (_isBoilerplateRoomEvent(event.type)) return l10n.noMessages;
+    return systemEventLabel(event, l10n) ?? l10n.noMessages;
   }
 
   final media = switch (event.messageType) {
@@ -196,6 +197,22 @@ String previewFor(Room room, AppLocalizations l10n) {
   }
   if (room.isDirectChat) return body;
   return '${eventSenderName(event)}: $body';
+}
+
+bool _isBoilerplateRoomEvent(String type) {
+  return type == EventTypes.RoomCreate ||
+      type == EventTypes.RoomPowerLevels ||
+      type == EventTypes.RoomJoinRules ||
+      type == EventTypes.HistoryVisibility ||
+      type == EventTypes.GuestAccess ||
+      type == EventTypes.RoomCanonicalAlias ||
+      type == EventTypes.RoomPinnedEvents ||
+      type == EventTypes.SpaceChild ||
+      type == EventTypes.SpaceParent ||
+      type == EventTypes.Redaction ||
+      type == 'im.ponies.room_emotes' ||
+      type == 'im.vector.modular.widgets' ||
+      type == 'm.widget';
 }
 
 /// Removes the `> <@user> ...` fallback that Matrix puts in front of replies.

@@ -70,6 +70,7 @@ class _RoomListPageState extends State<RoomListPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
   StreamSubscription<KeyVerification>? _verificationSub;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   String _query = '';
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
@@ -128,6 +129,7 @@ class _RoomListPageState extends State<RoomListPage> {
     _syncSub?.cancel();
     _verificationSub?.cancel();
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -173,7 +175,7 @@ class _RoomListPageState extends State<RoomListPage> {
         await room.setReadMarker(
           last.eventId,
           mRead: last.eventId,
-          public: true,
+          public: widget.settings.sendPublicReceipts,
         );
       }
       if (room.markedUnread) {
@@ -252,6 +254,10 @@ class _RoomListPageState extends State<RoomListPage> {
       final chosen = await showMenu<String>(
         context: context,
         position: position,
+        popUpAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 100),
+          reverseDuration: Duration(milliseconds: 75),
+        ),
         items: <PopupMenuEntry<String>>[
           if (room.isUnread || room.notificationCount > 0)
             row('mark_read', Icons.done_all, l10n.markAsRead),
@@ -480,7 +486,8 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   bool _handleGlobalKey(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
     final keyboard = HardwareKeyboard.instance;
     final command = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (command && event.logicalKey == LogicalKeyboardKey.keyK) {
@@ -646,6 +653,7 @@ class _RoomListPageState extends State<RoomListPage> {
                                   ),
                                 ),
                                 IconButton(
+                                  tooltip: inner.l10n.close,
                                   onPressed: () => Navigator.pop(sheetContext),
                                   icon: const Icon(Icons.close, size: 18),
                                   visualDensity: VisualDensity.compact,
@@ -659,26 +667,29 @@ class _RoomListPageState extends State<RoomListPage> {
                             style: textTheme.titleMedium,
                           ),
                           const SizedBox(height: 10),
-                          SegmentedButton<ThemeMode>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: ThemeMode.system,
-                                label: Text(inner.l10n.systemBrightness),
-                              ),
-                              ButtonSegment(
-                                value: ThemeMode.light,
-                                label: Text(inner.l10n.lightTheme),
-                              ),
-                              ButtonSegment(
-                                value: ThemeMode.dark,
-                                label: Text(inner.l10n.darkTheme),
-                              ),
-                            ],
-                            selected: {settings.themeMode},
-                            onSelectionChanged: (value) {
-                              settings.setThemeMode(value.first);
-                            },
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<ThemeMode>(
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment(
+                                  value: ThemeMode.system,
+                                  label: Text(inner.l10n.systemBrightness),
+                                ),
+                                ButtonSegment(
+                                  value: ThemeMode.light,
+                                  label: Text(inner.l10n.lightTheme),
+                                ),
+                                ButtonSegment(
+                                  value: ThemeMode.dark,
+                                  label: Text(inner.l10n.darkTheme),
+                                ),
+                              ],
+                              selected: {settings.themeMode},
+                              onSelectionChanged: (value) {
+                                settings.setThemeMode(value.first);
+                              },
+                            ),
                           ),
                           const SizedBox(height: 20),
                           Text(
@@ -686,48 +697,66 @@ class _RoomListPageState extends State<RoomListPage> {
                             style: textTheme.titleMedium,
                           ),
                           const SizedBox(height: 10),
-                          SegmentedButton<ChatLayout>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: ChatLayout.bubble,
-                                icon: const Icon(
-                                  Icons.chat_bubble_outline,
-                                  size: 16,
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<ChatLayout>(
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment(
+                                  value: ChatLayout.bubble,
+                                  icon: const Icon(
+                                    Icons.chat_bubble_outline,
+                                    size: 16,
+                                  ),
+                                  label: Text(inner.l10n.chatLayoutBubble),
                                 ),
-                                label: Text(inner.l10n.chatLayoutBubble),
-                              ),
-                              ButtonSegment(
-                                value: ChatLayout.stream,
-                                icon: const Icon(
-                                  Icons.view_agenda_outlined,
-                                  size: 16,
+                                ButtonSegment(
+                                  value: ChatLayout.stream,
+                                  icon: const Icon(
+                                    Icons.view_agenda_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(inner.l10n.chatLayoutStream),
                                 ),
-                                label: Text(inner.l10n.chatLayoutStream),
-                              ),
-                            ],
-                            selected: {settings.chatLayout},
-                            onSelectionChanged: (value) {
-                              settings.setChatLayout(value.first);
-                            },
+                              ],
+                              selected: {settings.chatLayout},
+                              onSelectionChanged: (value) {
+                                settings.setChatLayout(value.first);
+                              },
+                            ),
                           ),
                           const SizedBox(height: 20),
                           Text(
-                            inner.l10n.appearance,
+                            inner.l10n.colorTheme,
                             style: textTheme.titleMedium,
                           ),
                           const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
+                          Row(
                             children: [
-                              for (final id in DetThemeId.values)
-                                _ThemeSwatchCard(
-                                  label: _themeName(inner, id),
-                                  preview: DetTheme.palette(id, brightness),
-                                  selected: settings.themeId == id,
-                                  onTap: () => settings.setTheme(id),
+                              for (
+                                var i = 0;
+                                i < DetThemeId.values.length;
+                                i++
+                              ) ...[
+                                if (i > 0) const SizedBox(width: 10),
+                                Expanded(
+                                  child: _ThemeSwatchCard(
+                                    label: _themeName(
+                                      inner,
+                                      DetThemeId.values[i],
+                                    ),
+                                    preview: DetTheme.palette(
+                                      DetThemeId.values[i],
+                                      brightness,
+                                    ),
+                                    selected:
+                                        settings.themeId ==
+                                        DetThemeId.values[i],
+                                    onTap: () =>
+                                        settings.setTheme(DetThemeId.values[i]),
+                                  ),
                                 ),
+                              ],
                             ],
                           ),
                         ],
@@ -804,6 +833,7 @@ class _RoomListPageState extends State<RoomListPage> {
                       ),
                       if (desktop)
                         IconButton(
+                          tooltip: context.l10n.close,
                           onPressed: () => Navigator.pop(sheetContext),
                           icon: const Icon(Icons.close, size: 18),
                           visualDensity: VisualDensity.compact,
@@ -980,6 +1010,7 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _createRoom() async {
     final controller = TextEditingController();
     var isPublic = false;
+    var enableEncryption = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -991,6 +1022,7 @@ class _RoomListPageState extends State<RoomListPage> {
               TextField(
                 controller: controller,
                 autofocus: true,
+                onSubmitted: (_) => Navigator.pop(context, true),
                 decoration: InputDecoration(
                   labelText: context.l10n.roomNameLabel,
                   hintText: context.l10n.roomNameHint,
@@ -1001,7 +1033,18 @@ class _RoomListPageState extends State<RoomListPage> {
                 title: Text(context.l10n.publicRoom),
                 subtitle: Text(context.l10n.publicRoomHint),
                 value: isPublic,
-                onChanged: (value) => setDialogState(() => isPublic = value),
+                onChanged: (value) => setDialogState(() {
+                  isPublic = value;
+                  enableEncryption = !value;
+                }),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.l10n.enableEncryptionOnCreate),
+                subtitle: Text(context.l10n.enableEncryptionOnCreateHint),
+                value: enableEncryption,
+                onChanged: (value) =>
+                    setDialogState(() => enableEncryption = value),
               ),
             ],
           ),
@@ -1029,13 +1072,21 @@ class _RoomListPageState extends State<RoomListPage> {
             ? CreateRoomPreset.publicChat
             : CreateRoomPreset.privateChat,
         visibility: isPublic ? Visibility.public : Visibility.private,
-        enableEncryption: !isPublic,
+        enableEncryption: enableEncryption,
       );
-      await widget.client.oneShotSync();
+      final targetId = RoomId(roomId);
+      if (widget.client.getRoomById(targetId) == null) {
+        try {
+          await widget.client
+              .waitForRoomInSync(roomId, join: true)
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {
+          await widget.client.oneShotSync().catchError((_) {});
+        }
+      }
       if (!mounted) return;
-      final room = widget.client.getRoomById(RoomId(roomId));
+      final room = widget.client.getRoomById(targetId);
       if (room != null) {
-        // Let the create dialog finish its route transition first.
         await Future<void>.delayed(Duration.zero);
         if (mounted) _openRoom(room);
       }
@@ -1232,9 +1283,13 @@ class _RoomListPageState extends State<RoomListPage> {
               borderRadius: BorderRadius.circular(13),
               child: Padding(
                 padding: const EdgeInsets.all(4),
-                child: InitialAvatar(
-                  id: userId,
-                  label: userId.isEmpty ? 'U' : userId.replaceFirst('@', ''),
+                child: UserAvatar(
+                  client: widget.client,
+                  userId: userId,
+                  displayName: userId.isEmpty
+                      ? 'U'
+                      : userId.replaceFirst('@', ''),
+                  avatarUrl: _ownAvatarUrl(),
                   size: 36,
                   radius: 11,
                 ),
@@ -1741,12 +1796,15 @@ class _RoomListPageState extends State<RoomListPage> {
         header(
           context.l10n.directMessages,
           icon: Icons.chat_bubble_outline,
-          trailing: InkWell(
-            onTap: _startDm,
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: Icon(Icons.add, size: 15, color: context.det.textDim),
+          trailing: Tooltip(
+            message: context.l10n.startDirectChat,
+            child: InkWell(
+              onTap: _startDm,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.add, size: 15, color: context.det.textDim),
+              ),
             ),
           ),
         ),
@@ -1988,6 +2046,16 @@ class _RoomListPageState extends State<RoomListPage> {
         });
   }
 
+  Uri? _ownAvatarUrl() {
+    final userId = widget.client.userID;
+    if (userId == null) return null;
+    for (final room in widget.client.rooms) {
+      final avatar = room.unsafeGetUserFromMemoryOrFallback(userId).avatarUrl;
+      if (avatar != null) return avatar;
+    }
+    return null;
+  }
+
   Future<void> _showMainMenu({required bool wide}) async {
     Widget buildContent(BuildContext sheetContext, {required bool isDialog}) {
       final palette = sheetContext.det;
@@ -2003,14 +2071,15 @@ class _RoomListPageState extends State<RoomListPage> {
       }
 
       Widget iconBadge(IconData icon, {bool danger = false}) {
+        final boxSize = isDialog ? 28.0 : 32.0;
         return Container(
-          width: 32,
-          height: 32,
+          width: boxSize,
+          height: boxSize,
           decoration: BoxDecoration(
             color: danger
                 ? palette.danger.withValues(alpha: 0.12)
                 : palette.inkSoft,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(isDialog ? 8 : 9),
             border: Border.all(
               color: danger
                   ? palette.danger.withValues(alpha: 0.25)
@@ -2019,7 +2088,7 @@ class _RoomListPageState extends State<RoomListPage> {
           ),
           child: Icon(
             icon,
-            size: 17,
+            size: isDialog ? 15.5 : 17,
             color: danger ? palette.danger : palette.accent,
           ),
         );
@@ -2035,7 +2104,10 @@ class _RoomListPageState extends State<RoomListPage> {
         return InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: isDialog ? 6 : 9,
+            ),
             child: Row(
               children: [
                 iconBadge(icon, danger: danger),
@@ -2060,12 +2132,12 @@ class _RoomListPageState extends State<RoomListPage> {
       }
 
       Widget groupCard(List<Widget> rows) {
-        return Container(
+        return Material(
+          color: palette.surface,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: palette.surface,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: palette.line),
+            side: BorderSide(color: palette.line),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2084,20 +2156,21 @@ class _RoomListPageState extends State<RoomListPage> {
           final notificationsOn = DetNotifications.isEnabled;
           return ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: isDialog ? 440 : double.infinity,
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.84,
+              maxWidth: isDialog ? 460 : double.infinity,
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.94,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isDialog)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 10, 4),
+                    padding: const EdgeInsets.fromLTRB(18, 10, 10, 0),
                     child: Row(
                       children: [
                         const DetWordmark(size: 19),
                         const Spacer(),
                         IconButton(
+                          tooltip: sheetContext.l10n.close,
                           onPressed: () => Navigator.pop(sheetContext),
                           icon: Icon(
                             Icons.close,
@@ -2114,14 +2187,14 @@ class _RoomListPageState extends State<RoomListPage> {
                     shrinkWrap: true,
                     padding: EdgeInsets.fromLTRB(
                       16,
-                      isDialog ? 8 : 2,
+                      isDialog ? 4 : 2,
                       16,
-                      isDialog ? 18 : 24,
+                      isDialog ? 12 : 24,
                     ),
                     children: [
                       // Account card: Profile + Switch account.
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: EdgeInsets.all(isDialog ? 10 : 12),
                         decoration: BoxDecoration(
                           color: palette.surface,
                           borderRadius: BorderRadius.circular(16),
@@ -2146,7 +2219,8 @@ class _RoomListPageState extends State<RoomListPage> {
                                       client: widget.client,
                                       userId: userId,
                                       displayName: displayName,
-                                      size: 42,
+                                      avatarUrl: _ownAvatarUrl(),
+                                      size: 40,
                                       radius: 12,
                                     ),
                                     const SizedBox(width: 11),
@@ -2190,7 +2264,7 @@ class _RoomListPageState extends State<RoomListPage> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: isDialog ? 8 : 12),
                       groupCard([
                         menuRow(
                           icon: Icons.palette_outlined,
@@ -2251,7 +2325,7 @@ class _RoomListPageState extends State<RoomListPage> {
                             ),
                           ),
                       ]),
-                      const SizedBox(height: 12),
+                      SizedBox(height: isDialog ? 8 : 12),
                       groupCard([
                         menuRow(
                           icon: notificationsOn
@@ -2287,19 +2361,20 @@ class _RoomListPageState extends State<RoomListPage> {
                             ),
                           ),
                         ),
-                        menuRow(
-                          icon: Icons.bolt_outlined,
-                          title: sheetContext.l10n.unifiedPush,
-                          onTap: () => runAfterClose(
-                            () => Navigator.of(this.context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const UnifiedPushPage(),
+                        if (PushService.supported)
+                          menuRow(
+                            icon: Icons.bolt_outlined,
+                            title: sheetContext.l10n.unifiedPush,
+                            onTap: () => runAfterClose(
+                              () => Navigator.of(this.context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const UnifiedPushPage(),
+                                ),
                               ),
                             ),
                           ),
-                        ),
                       ]),
-                      const SizedBox(height: 12),
+                      SizedBox(height: isDialog ? 8 : 12),
                       groupCard([
                         menuRow(
                           icon: Icons.shield_outlined,
@@ -2326,7 +2401,7 @@ class _RoomListPageState extends State<RoomListPage> {
                           ),
                         ),
                       ]),
-                      const SizedBox(height: 12),
+                      SizedBox(height: isDialog ? 8 : 12),
                       groupCard([
                         menuRow(
                           icon: Icons.code,
@@ -2373,13 +2448,13 @@ class _RoomListPageState extends State<RoomListPage> {
                           onTap: () => runAfterClose(_showAbout),
                         ),
                       ]),
-                      const SizedBox(height: 12),
-                      Container(
+                      SizedBox(height: isDialog ? 8 : 10),
+                      Material(
+                        color: palette.surface,
                         clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: palette.surface,
+                        shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
+                          side: BorderSide(
                             color: palette.danger.withValues(alpha: 0.3),
                           ),
                         ),
@@ -2407,6 +2482,10 @@ class _RoomListPageState extends State<RoomListPage> {
         builder: (dialogContext) => Dialog(
           backgroundColor: dialogContext.det.ink,
           surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 16,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
             side: BorderSide(color: dialogContext.det.line),
@@ -2533,7 +2612,7 @@ class _RoomListPageState extends State<RoomListPage> {
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
-                  tooltip: context.l10n.aboutDet,
+                  tooltip: context.l10n.settingsMenu,
                   onPressed: () => _showMainMenu(wide: wide),
                   icon: const Icon(Icons.tune_rounded, size: 19),
                   color: palette.textDim,
@@ -2546,63 +2625,83 @@ class _RoomListPageState extends State<RoomListPage> {
           if (widget.client.rooms.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-              child: TextField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _query = value),
-                style: textTheme.bodySmall?.copyWith(color: palette.text),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.l10n.searchRooms,
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 18,
-                    color: palette.textDim,
-                  ),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: Icon(
-                            Icons.close,
-                            size: 16,
-                            color: palette.textDim,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        )
-                      : wide
-                      ? Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: InkWell(
-                            onTap: _openCommandPalette,
-                            borderRadius: BorderRadius.circular(7),
-                            child: Center(
-                              widthFactor: 1,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: palette.surfaceHigh,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: palette.line),
-                                ),
-                                child: Text(
-                                  'Ctrl+K',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    fontSize: 10,
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): () {
+                    if (_query.isNotEmpty) {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    }
+                    _searchFocusNode.unfocus();
+                  },
+                },
+                child: TextField(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (value) => setState(() => _query = value),
+                  onSubmitted: (_) {
+                    if (rooms.isNotEmpty) {
+                      _openRoom(rooms.first);
+                      _searchFocusNode.unfocus();
+                    }
+                  },
+                  style: textTheme.bodySmall?.copyWith(color: palette.text),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: context.l10n.searchRooms,
+                    prefixIcon: Icon(
+                      Icons.search,
+                      size: 18,
+                      color: palette.textDim,
+                    ),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            tooltip: context.l10n.close,
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: palette.textDim,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          )
+                        : wide
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: InkWell(
+                              onTap: _openCommandPalette,
+                              borderRadius: BorderRadius.circular(7),
+                              child: Center(
+                                widthFactor: 1,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.surfaceHigh,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: palette.line),
+                                  ),
+                                  child: Text(
+                                    'Ctrl+K',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        )
-                      : null,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                   ),
                 ),
               ),
@@ -2619,7 +2718,7 @@ class _RoomListPageState extends State<RoomListPage> {
                   ),
           ),
           Container(
-            height: wide ? 60 : null,
+            height: wide ? 61 : null,
             alignment: Alignment.centerLeft,
             padding: wide
                 ? const EdgeInsets.symmetric(horizontal: 14)
@@ -2681,19 +2780,27 @@ class _RoomListPageState extends State<RoomListPage> {
               const SizedBox(height: 16),
               Text(context.l10n.selectRoom, style: textTheme.titleMedium),
               const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: palette.line),
-                ),
-                child: Text(
-                  context.l10n.commandShortcuts,
-                  style: textTheme.labelSmall,
+              InkWell(
+                onTap: _openCommandPalette,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: palette.line),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.search, size: 14, color: palette.textDim),
+                      const SizedBox(width: 6),
+                      Text('Ctrl+K · Alt+↑/↓', style: textTheme.labelSmall),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -2745,7 +2852,6 @@ class _ThemeSwatchCard extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        width: 82,
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: selected ? palette.selected : palette.inkSoft,
@@ -2921,56 +3027,57 @@ class _SpacePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.det;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 10 : 10,
-            vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? palette.selected : palette.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected
-                  ? palette.accent.withValues(alpha: 0.6)
-                  : palette.line,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (space != null)
-                RoomAvatar(room: space!, size: 22, radius: 6)
-              else if (icon != null)
-                Icon(
-                  icon,
-                  size: 16,
-                  color: selected ? palette.accent : palette.textDim,
-                ),
-              if (!compact) ...[
-                const SizedBox(width: 7),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 110),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: selected ? palette.accent : palette.text,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+    final pill = InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 10,
+          vertical: 6,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? palette.selected : palette.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? palette.accent.withValues(alpha: 0.6)
+                : palette.line,
           ),
         ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (space != null)
+              RoomAvatar(room: space!, size: 22, radius: 6)
+            else if (icon != null)
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? palette.accent : palette.textDim,
+              ),
+            if (!compact) ...[
+              const SizedBox(width: 7),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 110),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: selected ? palette.accent : palette.text,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: compact ? Tooltip(message: label, child: pill) : pill,
     );
   }
 }

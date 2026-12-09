@@ -17,5 +17,18 @@ void main() {
           .any((e) => e.emoji == '🐱'),
       isTrue,
     );
+    expect(
+      catalog.groups.expand((g) => g.emojis).any((e) => e.emoji == '\u{1FAEB}'),
+      isFalse,
+    );
+    expect(
+      catalog.groups
+          .expand((g) => g.emojis)
+          .any((e) => e.emoji == '🙂‍↔️' || e.emoji == '🙂‍↕️'),
+      isFalse,
+    );
+    final smMatches = catalog.search('sm').take(5).toList();
+    expect(smMatches, isNotEmpty);
+    expect(smMatches.first.label.toLowerCase().startsWith('sm'), isTrue);
   });
 }

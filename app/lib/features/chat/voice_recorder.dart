@@ -39,6 +39,8 @@ class RecordedVoice {
 abstract class VoiceRecorder {
   factory VoiceRecorder() => impl.createVoiceRecorder();
 
+  static bool get isSupported => impl.isVoiceRecorderSupported;
+
   Future<void> start();
   Future<RecordedVoice?> stop();
   Future<void> cancel();

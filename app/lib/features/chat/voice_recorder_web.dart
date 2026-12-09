@@ -7,6 +7,8 @@ import 'voice_recorder.dart';
 
 VoiceRecorder createVoiceRecorder() => _WebVoiceRecorder();
 
+bool get isVoiceRecorderSupported => true;
+
 class _WebVoiceRecorder implements VoiceRecorder {
   web.MediaStream? _stream;
   web.MediaRecorder? _recorder;

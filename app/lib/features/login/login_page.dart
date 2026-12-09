@@ -492,7 +492,12 @@ class _LoginPageState extends State<LoginPage> {
             labelText: context.l10n.password,
             prefixIcon: const Icon(Icons.lock_outline, size: 20),
             suffixIcon: IconButton(
-              onPressed: () => setState(() => _obscure = !_obscure),
+              tooltip: _obscure
+                  ? context.l10n.showPassword
+                  : context.l10n.hidePassword,
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _obscure = !_obscure),
               icon: Icon(
                 _obscure
                     ? Icons.visibility_outlined
@@ -508,6 +513,7 @@ class _LoginPageState extends State<LoginPage> {
             controller: _confirm,
             enabled: !_busy,
             obscureText: _obscure,
+            textInputAction: TextInputAction.next,
             decoration: InputDecoration(
               labelText: context.l10n.confirmPassword,
               prefixIcon: const Icon(Icons.lock_outline, size: 20),
@@ -518,6 +524,8 @@ class _LoginPageState extends State<LoginPage> {
             controller: _token,
             enabled: !_busy,
             autocorrect: false,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               labelText: context.l10n.registrationToken,
               prefixIcon: const Icon(Icons.key_outlined, size: 20),
@@ -554,7 +562,7 @@ class _LoginPageState extends State<LoginPage> {
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: palette.accentInk,
+                      color: palette.accent,
                     ),
                   )
                 : Text(_register ? context.l10n.register : context.l10n.login),
@@ -566,6 +574,12 @@ class _LoginPageState extends State<LoginPage> {
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: _busy ? null : _ssoLogin,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 46),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
               icon: const Icon(Icons.account_circle_outlined, size: 18),
               label: Text(context.l10n.ssoLogin),
             ),

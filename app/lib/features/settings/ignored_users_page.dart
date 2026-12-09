@@ -131,41 +131,46 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
                   ),
                 )
               else
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.surface,
+                Material(
+                  color: palette.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: palette.line),
+                    side: BorderSide(color: palette.line),
                   ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < ignored.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: palette.line),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: UserAvatar(
-                            client: widget.client,
-                            userId: ignored[i],
-                            displayName: ignored[i].replaceFirst('@', ''),
-                            size: 36,
-                            radius: 10,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < ignored.length; i++) ...[
+                          if (i > 0) Divider(height: 1, color: palette.line),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: UserAvatar(
+                              client: widget.client,
+                              userId: ignored[i],
+                              displayName: ignored[i].replaceFirst('@', ''),
+                              size: 36,
+                              radius: 10,
+                            ),
+                            title: Text(
+                              ignored[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _remove(ignored[i]),
+                              child: Text(context.l10n.unignoreUser),
+                            ),
                           ),
-                          title: Text(
-                            ignored[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: TextButton(
-                            onPressed: _busy ? null : () => _remove(ignored[i]),
-                            child: Text(context.l10n.unignoreUser),
-                          ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
             ],

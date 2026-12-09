@@ -24,17 +24,17 @@ const List<SlashCommandSpec> kSlashCommands = [
   SlashCommandSpec(
     name: 'shrug',
     usage: '/shrug [message]',
-    summary: r'Append ¯\_(ツ)_/¯',
+    summary: 'Append shrug emoticon',
   ),
   SlashCommandSpec(
     name: 'tableflip',
     usage: '/tableflip [message]',
-    summary: 'Append (╯°□°)╯︵ ┻━┻',
+    summary: 'Append tableflip emoticon',
   ),
   SlashCommandSpec(
     name: 'unflip',
     usage: '/unflip [message]',
-    summary: 'Append ┬─┬ノ( º _ ºノ)',
+    summary: 'Append unflip emoticon',
   ),
   SlashCommandSpec(
     name: 'nick',

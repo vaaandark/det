@@ -436,11 +436,12 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: palette.surface,
+                    Material(
+                      color: palette.surface,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.line),
+                        side: BorderSide(color: palette.line),
                       ),
                       child: Column(
                         children: [
@@ -483,11 +484,12 @@ class _ProfilePageState extends State<ProfilePage> {
                         style: textTheme.titleSmall,
                       ),
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: palette.surface,
+                    Material(
+                      color: palette.surface,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.line),
+                        side: BorderSide(color: palette.line),
                       ),
                       child: _threePids.isEmpty
                           ? Padding(
@@ -532,11 +534,12 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                     ),
                     const SizedBox(height: 16),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: palette.surface,
+                    Material(
+                      color: palette.surface,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
+                        side: BorderSide(
                           color: palette.danger.withValues(alpha: 0.35),
                         ),
                       ),

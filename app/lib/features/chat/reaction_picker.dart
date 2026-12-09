@@ -115,6 +115,7 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                 prefixIcon: const Icon(Icons.search, size: 19),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
+                        tooltip: context.l10n.clearSearch,
                         onPressed: () {
                           _search.clear();
                           setState(() => _query = '');
@@ -132,9 +133,13 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (trimmed.isEmpty) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                    GridView.count(
+                      crossAxisCount: 5,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      childAspectRatio: 1.25,
                       children: [
                         for (final emoji in _kQuickReactions)
                           _EmojiTile(

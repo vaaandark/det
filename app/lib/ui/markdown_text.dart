@@ -721,19 +721,20 @@ class _SpoilerTextState extends State<SpoilerText> {
   @override
   Widget build(BuildContext context) {
     final base = widget.style ?? DefaultTextStyle.of(context).style;
-    final cover = Theme.of(context).colorScheme.onSurface
-        .withValues(alpha: 0.82);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final cover = dark ? const Color(0xFF3A414E) : const Color(0xFFD0D6C9);
     return Semantics(
-      button: true,
-      label: _revealed ? widget.text : 'spoiler',
+      button: !_revealed,
+      excludeSemantics: !_revealed,
+      label: _revealed ? null : 'spoiler',
       child: GestureDetector(
         onTap: () => setState(() => _revealed = true),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
           decoration: BoxDecoration(
             color: _revealed ? Colors.transparent : cover,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(5),
           ),
           child: Text(
             widget.text,

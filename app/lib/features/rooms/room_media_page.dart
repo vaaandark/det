@@ -143,27 +143,32 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
             ? Center(
                 child: Text('$_error', style: TextStyle(color: palette.danger)),
               )
-            : TabBarView(
-                children: [
-                  _VisualsTab(
-                    events: visuals,
-                    canLoadMore: canMore,
-                    loadingMore: _loadingMore,
-                    onLoadMore: _loadMore,
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 860),
+                  child: TabBarView(
+                    children: [
+                      _VisualsTab(
+                        events: visuals,
+                        canLoadMore: canMore,
+                        loadingMore: _loadingMore,
+                        onLoadMore: _loadMore,
+                      ),
+                      _FilesTab(
+                        events: files,
+                        canLoadMore: canMore,
+                        loadingMore: _loadingMore,
+                        onLoadMore: _loadMore,
+                      ),
+                      _AudioTab(
+                        events: audios,
+                        canLoadMore: canMore,
+                        loadingMore: _loadingMore,
+                        onLoadMore: _loadMore,
+                      ),
+                    ],
                   ),
-                  _FilesTab(
-                    events: files,
-                    canLoadMore: canMore,
-                    loadingMore: _loadingMore,
-                    onLoadMore: _loadMore,
-                  ),
-                  _AudioTab(
-                    events: audios,
-                    canLoadMore: canMore,
-                    loadingMore: _loadingMore,
-                    onLoadMore: _loadMore,
-                  ),
-                ],
+                ),
               ),
       ),
     );

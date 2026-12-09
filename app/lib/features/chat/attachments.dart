@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -208,21 +208,24 @@ class _AttachmentImageState extends State<AttachmentImage> {
                 }
                 return Stack(
                   children: [
-                    GestureDetector(
-                      onTap: () => _openViewer(context, file),
-                      child: Image.memory(
-                        file.bytes,
-                        width: boxWidth,
-                        height: boxHeight,
-                        fit: (hasDimensions && !cropped)
-                            ? BoxFit.cover
-                            : BoxFit.contain,
-                        filterQuality: FilterQuality.medium,
-                        gaplessPlayback: true,
-                        errorBuilder: (context, _, _) => SizedBox(
-                          width: boxWidth ?? fallbackW,
-                          height: boxHeight ?? fallbackH,
-                          child: _AttachmentError(onRetry: _retry),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () => _openViewer(context, file),
+                        child: Image.memory(
+                          file.bytes,
+                          width: boxWidth,
+                          height: boxHeight,
+                          fit: (hasDimensions && !cropped)
+                              ? BoxFit.cover
+                              : BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          errorBuilder: (context, _, _) => SizedBox(
+                            width: boxWidth ?? fallbackW,
+                            height: boxHeight ?? fallbackH,
+                            child: _AttachmentError(onRetry: _retry),
+                          ),
                         ),
                       ),
                     ),
@@ -376,123 +379,133 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
   @override
   Widget build(BuildContext context) {
     final opacity = (1.0 - (_dragDy.abs() / 320.0)).clamp(0.35, 1.0);
-    return Scaffold(
-      backgroundColor: Colors.black.withValues(alpha: opacity),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          GestureDetector(
-            onTap: () => setState(() => _showChrome = !_showChrome),
-            onDoubleTapDown: (details) => _doubleTapPos = details.localPosition,
-            onDoubleTap: _handleDoubleTap,
-            onVerticalDragUpdate: (details) {
-              if (_isZoomed) return;
-              setState(() => _dragDy += details.delta.dy);
-            },
-            onVerticalDragEnd: (details) {
-              if (_isZoomed) return;
-              final velocity = details.primaryVelocity ?? 0;
-              if (_dragDy.abs() > 110 || velocity.abs() > 750) {
-                Navigator.of(context).pop();
-              } else {
-                setState(() => _dragDy = 0);
-              }
-            },
-            child: Transform.translate(
-              offset: Offset(0, _dragDy),
-              child: InteractiveViewer(
-                transformationController: _transform,
-                minScale: 1.0,
-                maxScale: 6.0,
-                child: Center(
-                  child: Image.memory(
-                    widget.bytes,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                    gaplessPlayback: true,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          IgnorePointer(
-            ignoring: !_showChrome,
-            child: AnimatedOpacity(
-              opacity: _showChrome ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 160),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.72),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: context.l10n.close,
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(
-                              Icons.arrow_back,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  widget.fileName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                if (widget.dimensions != null)
-                                  Text(
-                                    widget.dimensions!,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.72,
-                                      ),
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: context.l10n.download,
-                            onPressed: _save,
-                            icon: const Icon(
-                              Icons.download_rounded,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: Colors.black.withValues(alpha: opacity),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                onTap: () => setState(() => _showChrome = !_showChrome),
+                onDoubleTapDown: (details) =>
+                    _doubleTapPos = details.localPosition,
+                onDoubleTap: _handleDoubleTap,
+                onVerticalDragUpdate: (details) {
+                  if (_isZoomed) return;
+                  setState(() => _dragDy += details.delta.dy);
+                },
+                onVerticalDragEnd: (details) {
+                  if (_isZoomed) return;
+                  final velocity = details.primaryVelocity ?? 0;
+                  if (_dragDy.abs() > 110 || velocity.abs() > 750) {
+                    Navigator.of(context).pop();
+                  } else {
+                    setState(() => _dragDy = 0);
+                  }
+                },
+                child: Transform.translate(
+                  offset: Offset(0, _dragDy),
+                  child: InteractiveViewer(
+                    transformationController: _transform,
+                    minScale: 1.0,
+                    maxScale: 6.0,
+                    child: Center(
+                      child: Image.memory(
+                        widget.bytes,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                        gaplessPlayback: true,
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
+              IgnorePointer(
+                ignoring: !_showChrome,
+                child: AnimatedOpacity(
+                  opacity: _showChrome ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 160),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.72),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                      child: SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                tooltip: context.l10n.close,
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(
+                                  Icons.arrow_back,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      widget.fileName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (widget.dimensions != null)
+                                      Text(
+                                        widget.dimensions!,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: context.l10n.download,
+                                onPressed: _save,
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

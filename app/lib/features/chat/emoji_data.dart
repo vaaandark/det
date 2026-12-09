@@ -46,12 +46,40 @@ class EmojiCatalog {
     return groups.isEmpty ? const [] : groups.first.emojis;
   }
 
-  Iterable<EmojiEntry> search(String query) sync* {
+  Iterable<EmojiEntry> search(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) {
+      return groups.expand((g) => g.emojis);
+    }
+    final scored = <(int, int, EmojiEntry)>[];
+    var order = 0;
     for (final group in groups) {
       for (final entry in group.emojis) {
-        if (entry.matches(query)) yield entry;
+        final score = _matchScore(entry, q);
+        if (score != null) {
+          scored.add((score, order, entry));
+        }
+        order++;
       }
     }
+    scored.sort((a, b) {
+      final byScore = a.$1.compareTo(b.$1);
+      return byScore != 0 ? byScore : a.$2.compareTo(b.$2);
+    });
+    return scored.map((item) => item.$3);
+  }
+
+  static int? _matchScore(EmojiEntry entry, String q) {
+    if (entry.emoji == q) return 0;
+    final label = entry.label.toLowerCase();
+    if (label == q || entry.zhLabel == q) return 1;
+    if (label.startsWith(q) || entry.zhLabel.startsWith(q)) return 2;
+    if (label.split(' ').any((w) => w.startsWith(q))) return 3;
+    if (label.contains(q) || entry.zhLabel.contains(q)) return 4;
+    final kw = entry.keywords.toLowerCase();
+    if (kw.split(' ').any((w) => w.startsWith(q))) return 5;
+    if (kw.contains(q)) return 6;
+    return null;
   }
 
   static EmojiCatalog? _cache;

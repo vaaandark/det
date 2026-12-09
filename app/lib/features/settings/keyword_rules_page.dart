@@ -207,11 +207,12 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
                   ),
                 )
               else
-                Container(
-                  decoration: BoxDecoration(
-                    color: palette.surface,
+                Material(
+                  color: palette.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: palette.line),
+                    side: BorderSide(color: palette.line),
                   ),
                   child: Column(
                     children: [
@@ -239,7 +240,7 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
                                     : (v) => _toggle(_rules[i], v),
                               ),
                               IconButton(
-                                tooltip: context.l10n.deleteMessage,
+                                tooltip: context.l10n.removeAttachment,
                                 icon: Icon(
                                   Icons.delete_outline,
                                   size: 18,
