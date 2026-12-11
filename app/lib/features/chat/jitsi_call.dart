@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/sliding_sync.dart';
+
 const String kMatrixWidgetEventType = 'im.vector.modular.widgets';
 const String kDefaultJitsiDomain = 'meet.jit.si';
 
@@ -141,7 +143,7 @@ Future<JitsiCallInfo> startJitsiCall(
       },
     },
   );
-  await room.client.oneShotSync().catchError((_) {});
+  await SlidingSyncController.syncOnce(room.client).catchError((_) {});
 
   return JitsiCallInfo(
     eventType: kMatrixWidgetEventType,
@@ -161,5 +163,5 @@ Future<void> endJitsiCall(Room room, JitsiCallInfo call) async {
     call.stateKey,
     {},
   );
-  await room.client.oneShotSync().catchError((_) {});
+  await SlidingSyncController.syncOnce(room.client).catchError((_) {});
 }

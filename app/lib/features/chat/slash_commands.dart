@@ -1,6 +1,7 @@
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/app_localizations.dart';
 
 class SlashCommandSpec {
@@ -216,7 +217,7 @@ Future<SlashCommandOutcome> executeSlashCommand({
         throw Exception(l10n.commandUsage('/join <#room:server>'));
       }
       final roomId = await client.joinRoom(args.split(RegExp(r'\s')).first);
-      await client.oneShotSync();
+      await SlidingSyncController.syncOnce(client);
       DetNotifications.onOpenRoom?.call(roomId);
       return const SlashCommandOutcome();
 

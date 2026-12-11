@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/network_monitor.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
@@ -112,7 +113,7 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
         target,
         via: server.isEmpty ? null : [server],
       );
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       final joined = widget.client.getRoomById(RoomId(roomId));
       Navigator.pop(context);

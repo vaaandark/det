@@ -1079,7 +1079,7 @@ class _ChatPageState extends State<ChatPage> {
       if (needsClear) {
         // Pull the cleared unread count immediately instead of waiting for the
         // next long-poll sync window.
-        widget.room.client.oneShotSync().catchError((_) {});
+        SlidingSyncController.syncOnce(widget.room.client).catchError((_) {});
       }
     } catch (_) {
       // Retry on the next sync tick if the request failed.

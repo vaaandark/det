@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide Visibility;
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/format.dart';
@@ -51,7 +52,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await room.setFavourite(next);
       if (next) await room.setLowPriority(false);
     });
-    await _client.oneShotSync().catchError((_) {});
+    await SlidingSyncController.syncOnce(_client).catchError((_) {});
     if (mounted) setState(() {});
   }
 
@@ -188,7 +189,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         '',
         {'alias': alias, if (alt.isNotEmpty) 'alt_aliases': alt},
       );
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
     });
   }
 
@@ -332,7 +333,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     await _save(() async {
       await room.setAvatar(file);
     });
-    await _client.oneShotSync();
+    await SlidingSyncController.syncOnce(_client);
     if (mounted) setState(() {});
   }
 
@@ -369,7 +370,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       await room.invite(UserId(target));
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.inviteSent);
       await _refreshMembers();
@@ -414,7 +415,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       await room.kick(member.id);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
@@ -471,7 +472,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         member.id,
         reason: reason.isEmpty ? null : reason,
       );
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
@@ -487,7 +488,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       await room.unban(member.id);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
@@ -582,7 +583,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       final newRoomId = await _client.upgradeRoom(room.id, selected);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.roomUpgradeSuccess);
       Navigator.of(context).pop();
@@ -600,21 +601,21 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   Future<void> _setPushRule(PushRuleState state) async {
     await _save(() async {
       await room.setPushRuleState(state);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
     });
   }
 
   Future<void> _setJoinRule(JoinRules rule) async {
     await _save(() async {
       await room.setJoinRules(rule);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
     });
   }
 
   Future<void> _setHistoryVisibility(HistoryVisibility visibility) async {
     await _save(() async {
       await room.setHistoryVisibility(visibility);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
     });
   }
 
@@ -640,7 +641,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       await room.enableEncryption();
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.encryptionEnabledToast);
       setState(() {});
@@ -661,7 +662,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       } else {
         await _client.ignoreUser(member.id);
       }
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       DetToast.show(
         context,
@@ -680,7 +681,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       final dmId = await _client.startDirectChat(member.id);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       Navigator.of(context).pop();
       WidgetsBinding.instance.addPostFrameCallback((_) {

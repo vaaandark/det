@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
 import 'package:matrix/encryption/utils/key_verification.dart';
@@ -26,6 +28,56 @@ Filter buildDetSyncFilter() => Filter(
   ),
 );
 
+/// `Client` subclass that allows [SlidingSyncController] to suppress the SDK's
+/// built-in `GET /_matrix/client/v3/sync` (including the unconditional initial
+/// `_sync(timeout: Duration.zero)` inside `Client.init()`) while MSC4186
+/// Simplified Sliding Sync is probing or active.
+class DetMatrixClient extends Client {
+  DetMatrixClient(
+    super.clientName, {
+    required super.database,
+    super.httpClient,
+    super.syncFilter,
+    super.shareKeysWith,
+    super.enableDehydratedDevices,
+    super.enableLatexMarkdown,
+    super.importantStateEvents,
+    super.verificationMethods,
+    super.logLevel,
+  });
+
+  bool suppressStandardSync = false;
+
+  @override
+  Future<SyncUpdate> sync({
+    String? filter,
+    String? since,
+    bool? fullState,
+    PresenceType? setPresence,
+    int? timeout,
+    bool? useStateAfter,
+  }) async {
+    if (suppressStandardSync) {
+      // Yield once so `Client._innerSync` records `_currentSyncId`, then abort
+      // so `_innerSync` drops this no-op response cleanly without network I/O,
+      // database writes, prevBatch mutation, or SyncStatus.error emission.
+      await Future<void>.delayed(Duration.zero);
+      if (suppressStandardSync) {
+        unawaited(abortSync());
+        return SyncUpdate(nextBatch: prevBatch ?? '');
+      }
+    }
+    return super.sync(
+      filter: filter,
+      since: since,
+      fullState: fullState,
+      setPresence: setPresence,
+      timeout: timeout,
+      useStateAfter: useStateAfter,
+    );
+  }
+}
+
 /// Builds the one [Client] the app talks to.
 ///
 /// The access token lives inside the SDK database, so `client.init()` is enough
@@ -37,14 +89,14 @@ abstract final class DetClient {
   static String databaseNameFor(String accountId) =>
       accountId == 'default' ? databaseName : '${databaseName}_$accountId';
 
-  static Future<Client> create({String accountId = 'default'}) async {
+  static Future<DetMatrixClient> create({String accountId = 'default'}) async {
     await initCrypto();
     final dbName = databaseNameFor(accountId);
     final database = await MatrixSdkDatabase.init(
       dbName,
       database: await openDetDatabase(dbName),
     );
-    return Client(
+    return DetMatrixClient(
       clientName,
       database: database,
       httpClient: DetProxy.createHttpClient(),

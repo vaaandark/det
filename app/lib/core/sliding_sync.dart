@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'det_client.dart';
 import 'proxy_config.dart';
 import 'sliding_sync_translator.dart';
 
@@ -70,8 +71,11 @@ class SlidingSyncController extends ChangeNotifier {
   StreamSubscription<LoginState>? _loginSub;
   int _generation = 0;
   bool _running = false;
+  bool _offlinePaused = false;
+  bool _immediateNextPoll = false;
   http.Client? _pollHttp;
   Completer<void>? _wakeCompleter;
+  final List<Completer<void>> _syncOnceWaiters = <Completer<void>>[];
 
   String? _pos;
   String? _toDeviceSince;
@@ -95,6 +99,7 @@ class SlidingSyncController extends ChangeNotifier {
   ActiveSyncTransport get activeTransport => _activeTransport;
   bool get isSlidingSyncActive =>
       _activeTransport == ActiveSyncTransport.slidingSync && _running;
+  bool get isOfflinePaused => _offlinePaused;
   bool? get serverSupportsSlidingSync => _serverSupported;
   String? get pos => _pos;
   int get roomRangeEnd => _roomRangeEnd;
@@ -131,6 +136,7 @@ class SlidingSyncController extends ChangeNotifier {
       if (!identical(_client, client)) return;
       if (state == LoginState.loggedIn) {
         if (_mode == SyncTransportMode.auto) {
+          _setStandardSyncSuppressed(client, true);
           client.backgroundSync = false;
           unawaited(client.abortSync());
         }
@@ -247,13 +253,76 @@ class SlidingSyncController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pauses or resumes the Sliding Sync poll loop when the host OS reports
+  /// offline / online connectivity changes, avoiding wasted battery retries in
+  /// airplane mode while waking immediately when connectivity returns.
+  void setOfflinePaused(bool paused) {
+    if (_offlinePaused == paused) return;
+    _offlinePaused = paused;
+    if (paused) {
+      _completeSyncOnceWaiters();
+      _closePollHttp();
+      _wake();
+    } else if (isSlidingSyncActive) {
+      _consecutiveErrors = 0;
+      _immediateNextPoll = true;
+      _interruptPoll();
+    }
+    notifyListeners();
+  }
+
   /// Aborts any stalled long-poll socket and immediately initiates a fresh
   /// poll (called by `DetNetworkController` on resume, Wi-Fi↔5G handoff, or
   /// proxy updates).
   void reconnectNow() {
     if (!isSlidingSyncActive) return;
+    _offlinePaused = false;
     _consecutiveErrors = 0;
+    _immediateNextPoll = true;
     _interruptPoll();
+  }
+
+  /// Triggers an immediate single sync cycle on whichever transport currently
+  /// drives [client]:
+  /// - When MSC4186 Sliding Sync is active for [client], interrupts the current
+  ///   long-poll and awaits the next completed Sliding Sync tick without ever
+  ///   firing a full `/_matrix/client/v3/sync`.
+  /// - Otherwise delegates to `client.oneShotSync(timeout: timeout)`.
+  static Future<void> syncOnce(
+    Client client, {
+    Duration timeout = Duration.zero,
+  }) async {
+    final ctrl = instance;
+    if (!identical(ctrl._client, client) || !ctrl.isSlidingSyncActive) {
+      await client.oneShotSync(timeout: timeout);
+      return;
+    }
+    if (ctrl._offlinePaused || !client.isLogged()) return;
+    final waiter = Completer<void>();
+    ctrl._syncOnceWaiters.add(waiter);
+    ctrl._interruptPoll();
+    try {
+      await waiter.future.timeout(const Duration(seconds: 6));
+    } on TimeoutException {
+      // Best-effort sync flush; keep UI responsive on slow connections.
+    } finally {
+      ctrl._syncOnceWaiters.remove(waiter);
+    }
+  }
+
+  void _completeSyncOnceWaiters([List<Completer<void>>? subset]) {
+    if (_syncOnceWaiters.isEmpty) return;
+    final pending = subset ?? List<Completer<void>>.of(_syncOnceWaiters);
+    for (final completer in pending) {
+      _syncOnceWaiters.remove(completer);
+      if (!completer.isCompleted) completer.complete();
+    }
+  }
+
+  static void _setStandardSyncSuppressed(Client? client, bool suppressed) {
+    if (client is DetMatrixClient) {
+      client.suppressStandardSync = suppressed;
+    }
   }
 
   Future<void> _evaluateAndStart(Client client) async {
@@ -265,6 +334,7 @@ class SlidingSyncController extends ChangeNotifier {
 
     // Pause standard /v3/sync while probing /_matrix/client/versions so large
     // accounts on MSC4186 servers never trigger a wasteful full initial /sync.
+    _setStandardSyncSuppressed(client, true);
     client.backgroundSync = false;
     unawaited(client.abortSync());
 
@@ -291,6 +361,7 @@ class SlidingSyncController extends ChangeNotifier {
       return;
     }
 
+    _setStandardSyncSuppressed(client, true);
     client.backgroundSync = false;
     _activeTransport = ActiveSyncTransport.slidingSync;
     _lastFallbackReason = null;
@@ -311,6 +382,7 @@ class SlidingSyncController extends ChangeNotifier {
     _stopLoop(enableStandardSync: false);
     _activeTransport = ActiveSyncTransport.standard;
     _lastFallbackReason = reason;
+    _setStandardSyncSuppressed(client, false);
     if (client.isLogged()) {
       client.backgroundSync = true;
     }
@@ -320,12 +392,18 @@ class SlidingSyncController extends ChangeNotifier {
   void _stopLoop({required bool enableStandardSync}) {
     _generation++;
     _running = false;
+    _offlinePaused = false;
+    _immediateNextPoll = false;
+    _completeSyncOnceWaiters();
     _closePollHttp();
     _wake();
     _activeTransport = ActiveSyncTransport.standard;
     final client = _client;
-    if (enableStandardSync && client != null && client.isLogged()) {
-      client.backgroundSync = true;
+    if (enableStandardSync && client != null) {
+      _setStandardSyncSuppressed(client, false);
+      if (client.isLogged()) {
+        client.backgroundSync = true;
+      }
     }
     notifyListeners();
   }
@@ -449,6 +527,10 @@ class SlidingSyncController extends ChangeNotifier {
 
   Future<void> _runLoop(Client client, int gen) async {
     while (_running && gen == _generation && client.isLogged()) {
+      if (_offlinePaused) {
+        await _sleepInterruptible(const Duration(seconds: 30));
+        continue;
+      }
       final homeserver = client.homeserver;
       final token = client.accessToken;
       if (homeserver == null || token == null || token.isEmpty) {
@@ -478,9 +560,13 @@ class SlidingSyncController extends ChangeNotifier {
       );
 
       final isInitial = _pos == null || _pos!.isEmpty;
+      final waitersAtStart = List<Completer<void>>.of(_syncOnceWaiters);
+      final forceImmediate =
+          isInitial || _immediateNextPoll || waitersAtStart.isNotEmpty;
+      _immediateNextPoll = false;
       final queryParams = <String, String>{
         if (!isInitial) 'pos': _pos!,
-        'timeout': isInitial ? '0' : '${pollTimeout.inMilliseconds}',
+        'timeout': forceImmediate ? '0' : '${pollTimeout.inMilliseconds}',
       };
       final uri = homeserver
           .resolve(kSimplifiedSlidingSyncPath)
@@ -575,6 +661,7 @@ class SlidingSyncController extends ChangeNotifier {
           }
 
           client.onSyncStatus.add(SyncStatusUpdate(SyncStatus.finished));
+          _completeSyncOnceWaiters(waitersAtStart);
           notifyListeners();
           continue;
         }

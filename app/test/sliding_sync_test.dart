@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:det/core/det_client.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/sliding_sync.dart';
@@ -17,21 +18,24 @@ import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-Future<Client> _makeLoggedInTestClient(
+Future<DetMatrixClient> _makeLoggedInTestClient(
   String name,
-  http.Client httpClient,
-) async {
+  http.Client httpClient, {
+  bool suppressStandardSync = true,
+}) async {
   sqfliteFfiInit();
   final db = await MatrixSdkDatabase.init(
     name,
     database: await databaseFactoryFfi.openDatabase(inMemoryDatabasePath),
   );
-  final client = Client(
+  final client = DetMatrixClient(
     name,
     database: db,
     httpClient: httpClient,
     logLevel: Level.error,
   );
+  client.suppressStandardSync = suppressStandardSync;
+  client.backgroundSync = false;
   await client.init(
     newToken: 'syt_test_token',
     newUserID: UserId('@alice:example.org'),
@@ -41,7 +45,6 @@ Future<Client> _makeLoggedInTestClient(
     waitForFirstSync: false,
     waitUntilLoadCompletedLoaded: true,
   );
-  client.backgroundSync = false;
   return client;
 }
 
@@ -852,5 +855,197 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('SlidingSyncController.syncOnce wakes Sliding Sync with timeout=0 and never hits /v3/sync', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+
+    final controller = SlidingSyncController.instance;
+    controller.pollTimeout = const Duration(milliseconds: 500);
+    var standardSyncHits = 0;
+    var slidingHits = 0;
+    final recordedTimeouts = <String>[];
+    final initialDone = Completer<void>();
+
+    http.Client makeHttp() => MockClient((request) async {
+      if (request.url.path.contains('/filter')) {
+        return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+      }
+      if (request.url.path.contains('/v3/sync')) {
+        standardSyncHits++;
+        return http.Response(
+          jsonEncode({'next_batch': 'bad_v3', 'rooms': {}}),
+          200,
+        );
+      }
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == kSimplifiedSlidingSyncPath) {
+        slidingHits++;
+        final t = request.url.queryParameters['timeout'] ?? '';
+        recordedTimeouts.add(t);
+        if (slidingHits == 1) {
+          return http.Response(
+            jsonEncode({
+              'pos': 'pos_1',
+              'lists': {
+                'rooms': {'count': 1},
+              },
+              'rooms': {},
+            }),
+            200,
+          );
+        }
+        if (t != '0') {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        return http.Response(
+          jsonEncode({'pos': 'pos_$slidingHits', 'rooms': {}}),
+          200,
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    void onChange() {
+      if (controller.pos == 'pos_1' && !initialDone.isCompleted) {
+        initialDone.complete();
+      }
+    }
+
+    controller.addListener(onChange);
+    controller.httpClientFactory = makeHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_synconce',
+      makeHttp(),
+    );
+    addTearDown(() async {
+      controller.removeListener(onChange);
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      controller.pollTimeout = const Duration(seconds: 30);
+      await controller.detach();
+      client.backgroundSync = false;
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc_synconce',
+      mode: SyncTransportMode.auto,
+    );
+    await initialDone.future.timeout(const Duration(seconds: 5));
+
+    final hitsBefore = slidingHits;
+    await SlidingSyncController.syncOnce(client);
+
+    expect(standardSyncHits, 0);
+    expect(slidingHits, greaterThan(hitsBefore));
+    // Both the initial poll and at least one syncOnce tick used timeout=0.
+    expect(
+      recordedTimeouts.where((t) => t == '0').length,
+      greaterThanOrEqualTo(2),
+    );
+  });
+
+  test('SlidingSyncController.setOfflinePaused suspends polling offline and resumes immediately with timeout=0', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+
+    final controller = SlidingSyncController.instance;
+    controller.pollTimeout = const Duration(milliseconds: 200);
+    var slidingHits = 0;
+    final resumedImmediate = Completer<void>();
+    var resumePhase = false;
+    final initialDone = Completer<void>();
+
+    http.Client makeHttp() => MockClient((request) async {
+      if (request.url.path.contains('/filter')) {
+        return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+      }
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == kSimplifiedSlidingSyncPath) {
+        slidingHits++;
+        final t = request.url.queryParameters['timeout'] ?? '';
+        if (resumePhase && t == '0' && !resumedImmediate.isCompleted) {
+          resumedImmediate.complete();
+        }
+        if (slidingHits > 1 && t != '0') {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        return http.Response(
+          jsonEncode({
+            'pos': 'pos_$slidingHits',
+            'lists': {
+              'rooms': {'count': 1},
+            },
+            'rooms': {},
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    void onChange() {
+      if (controller.pos == 'pos_1' && !initialDone.isCompleted) {
+        initialDone.complete();
+      }
+    }
+
+    controller.addListener(onChange);
+    controller.httpClientFactory = makeHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_offline',
+      makeHttp(),
+    );
+    addTearDown(() async {
+      controller.removeListener(onChange);
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      controller.pollTimeout = const Duration(seconds: 30);
+      await controller.detach();
+      client.backgroundSync = false;
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc_offline',
+      mode: SyncTransportMode.auto,
+    );
+    await initialDone.future.timeout(const Duration(seconds: 5));
+
+    controller.setOfflinePaused(true);
+    expect(controller.isOfflinePaused, isTrue);
+    // Let any in-flight mock request settle, then verify polling stays quiet.
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final hitsWhilePaused = slidingHits;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(slidingHits, hitsWhilePaused);
+
+    resumePhase = true;
+    controller.setOfflinePaused(false);
+    expect(controller.isOfflinePaused, isFalse);
+    await resumedImmediate.future.timeout(const Duration(seconds: 3));
+    expect(slidingHits, greaterThan(hitsWhilePaused));
   });
 }
