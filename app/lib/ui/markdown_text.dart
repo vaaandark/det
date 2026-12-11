@@ -626,6 +626,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
   bool _copied = false;
 
   Future<void> _copy() async {
+    HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: widget.code));
     if (!mounted) return;
     setState(() => _copied = true);
@@ -728,7 +729,10 @@ class _SpoilerTextState extends State<SpoilerText> {
       excludeSemantics: !_revealed,
       label: _revealed ? null : 'spoiler',
       child: GestureDetector(
-        onTap: () => setState(() => _revealed = true),
+        onTap: () {
+          if (!_revealed) HapticFeedback.selectionClick();
+          setState(() => _revealed = true);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),

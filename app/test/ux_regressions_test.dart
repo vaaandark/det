@@ -2591,4 +2591,47 @@ void main() {
     expect(find.byType(AutofillGroup), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'showAdaptiveSheet lifts mobile bottom sheet above keyboard insets',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetViewInsets();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAdaptiveSheet<void>(
+                  context: context,
+                  builder: (_) => const SizedBox(
+                    height: 120,
+                    child: Center(child: Text('Sheet Input')),
+                  ),
+                ),
+                child: const Text('Launch Sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Launch Sheet'));
+      await tester.pumpAndSettle();
+
+      final padding = tester.widget<AnimatedPadding>(
+        find.byType(AnimatedPadding).last,
+      );
+      expect(padding.padding, const EdgeInsets.only(bottom: 280));
+      expect(find.text('Sheet Input'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

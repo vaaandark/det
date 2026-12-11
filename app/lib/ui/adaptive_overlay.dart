@@ -61,11 +61,20 @@ Future<T?> showAdaptiveSheet<T>({
     backgroundColor: bg,
     showDragHandle: showDragHandle,
     isScrollControlled: isScrollControlled,
+    useSafeArea: true,
     clipBehavior: Clip.antiAlias,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
-    builder: builder,
+    builder: (sheetContext) {
+      final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+      return AnimatedPadding(
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: builder(sheetContext),
+      );
+    },
   );
 }
 
