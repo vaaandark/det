@@ -2090,7 +2090,7 @@ class _RoomListPageState extends State<RoomListPage> {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 5),
+          separatorBuilder: (_, _) => const SizedBox(width: 4),
           itemBuilder: (context, index) {
             final (value, label, badge) = items[index];
             final active = _filter == value;
@@ -2105,7 +2105,7 @@ class _RoomListPageState extends State<RoomListPage> {
                   _filter = active ? null : value;
                 }),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 7.5),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(15),
@@ -2121,7 +2121,7 @@ class _RoomListPageState extends State<RoomListPage> {
                       Text(
                         label,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: active
                               ? FontWeight.w600
                               : FontWeight.w500,
@@ -2129,7 +2129,7 @@ class _RoomListPageState extends State<RoomListPage> {
                         ),
                       ),
                       if (badge != null) ...[
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 5,
