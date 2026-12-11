@@ -21,18 +21,6 @@
   <meta name="description" content="det — a lightweight Matrix client">
   <meta name="theme-color" content="#4C6B00">
 
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
-
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -59,6 +47,8 @@
       align-items: center;
       justify-content: center;
       gap: 14px;
+      padding: 24px;
+      text-align: center;
       background: #F3F5F0;
       color: #4C6B00;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -88,6 +78,33 @@
       letter-spacing: 0.04em;
       opacity: 0.72;
     }
+    #det-boot-status {
+      display: none;
+      max-width: 360px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #5C6652;
+      word-break: break-word;
+    }
+    #det-boot-actions {
+      display: none;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    #det-boot-actions button {
+      appearance: none;
+      border: 1px solid rgba(76, 107, 0, 0.35);
+      background: #E8EFE0;
+      color: #364D00;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    #det-boot-actions button:hover {
+      background: #DCE8CE;
+    }
     @keyframes detPulse {
       0%, 100% { transform: scale(1); opacity: 0.92; }
       50% { transform: scale(1.05); opacity: 1; }
@@ -104,6 +121,17 @@
       #det-boot-loader .bar {
         background: #A6D440;
       }
+      #det-boot-status {
+        color: #9AA68E;
+      }
+      #det-boot-actions button {
+        border-color: rgba(166, 212, 64, 0.35);
+        background: #1F261A;
+        color: #C7EB73;
+      }
+      #det-boot-actions button:hover {
+        background: #2A3423;
+      }
     }
   </style>
 </head>
@@ -111,15 +139,137 @@
   <div id="det-boot-loader" aria-label="Loading det">
     <div class="mark"><span class="bar"></span><span class="bar"></span></div>
     <div class="label">det</div>
+    <div id="det-boot-status"></div>
+    <div id="det-boot-actions">
+      <button type="button" id="det-boot-reset">清除缓存并重试 / Reset &amp; reload</button>
+    </div>
   </div>
   <script>
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('det-boot-loader');
-      if (!el) return;
-      el.style.opacity = '0';
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
-    });
+    (function () {
+      var dismissed = false;
+      var bootError = null;
+      var loader = document.getElementById('det-boot-loader');
+      var statusEl = document.getElementById('det-boot-status');
+      var actionsEl = document.getElementById('det-boot-actions');
+      var resetBtn = document.getElementById('det-boot-reset');
+
+      function dismissLoader() {
+        if (dismissed) return;
+        dismissed = true;
+        if (observer) observer.disconnect();
+        clearTimeout(slowTimer);
+        if (!loader) return;
+        loader.style.opacity = '0';
+        loader.style.pointerEvents = 'none';
+        setTimeout(function () {
+          if (loader && loader.parentNode) loader.parentNode.removeChild(loader);
+        }, 220);
+      }
+
+      function showRecovery(message) {
+        if (dismissed || !statusEl || !actionsEl) return;
+        statusEl.textContent = message;
+        statusEl.style.display = 'block';
+        actionsEl.style.display = 'flex';
+      }
+
+      async function clearCachesAndReload() {
+        try {
+          if ('serviceWorker' in navigator) {
+            var regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(function (r) { return r.unregister(); }));
+          }
+        } catch (_) {}
+        try {
+          if ('caches' in window) {
+            var keys = await caches.keys();
+            await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+          }
+        } catch (_) {}
+        var url = new URL(window.location.href);
+        url.searchParams.set('_r', String(Date.now()));
+        window.location.replace(url.toString());
+      }
+
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+          resetBtn.disabled = true;
+          clearCachesAndReload();
+        });
+      }
+
+      function handleBootFailure(reason) {
+        if (dismissed) return;
+        var text = String(reason || 'Unknown startup error');
+        bootError = text;
+        // Auto-recover once if an older cached flutter_bootstrap.js tries to
+        // fetch the retired dart2wasm bundle or stale SW assets.
+        var looksLikeStaleCache =
+          text.indexOf('main.dart.wasm') !== -1 ||
+          text.indexOf('skwasm') !== -1 ||
+          text.indexOf('flutter_bootstrap') !== -1;
+        if (looksLikeStaleCache) {
+          try {
+            if (!sessionStorage.getItem('det_boot_recovered')) {
+              sessionStorage.setItem('det_boot_recovered', '1');
+              clearCachesAndReload();
+              return;
+            }
+          } catch (_) {}
+        }
+        showRecovery('启动失败 / Startup failed: ' + text);
+      }
+
+      window.addEventListener('flutter-first-frame', dismissLoader);
+      window.addEventListener('error', function (ev) {
+        handleBootFailure(ev && (ev.message || (ev.error && ev.error.message)));
+      });
+      window.addEventListener('unhandledrejection', function (ev) {
+        var r = ev && ev.reason;
+        handleBootFailure(r && r.message ? r.message : r);
+      });
+
+      // Fallback: if Flutter mounts a rendered scene/canvas even when
+      // flutter-first-frame was missed, never leave the splash covering the app.
+      var observer = null;
+      if (typeof MutationObserver !== 'undefined') {
+        observer = new MutationObserver(function () {
+          if (dismissed) return;
+          var painted = document.querySelector(
+            'flutter-view canvas, flutter-view flt-scene-host, flt-glass-pane canvas',
+          );
+          if (painted) {
+            setTimeout(dismissLoader, 600);
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+
+      // Proactively remove legacy Flutter service workers from pre-v0.2.15
+      // wasm builds so they stop serving stale index/bootstrap assets.
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) {
+            var script = (reg.active && reg.active.scriptURL) ||
+              (reg.waiting && reg.waiting.scriptURL) ||
+              (reg.installing && reg.installing.scriptURL) || '';
+            if (script.indexOf('flutter_service_worker.js') !== -1) {
+              reg.unregister().catch(function () {});
+            }
+          });
+        }).catch(function () {});
+      }
+
+      var slowTimer = setTimeout(function () {
+        if (dismissed || bootError) return;
+        showRecovery('加载较慢，可能是旧版缓存冲突或网络波动 / Taking longer than expected…');
+      }, 12000);
+
+      window.__detOnBootstrapError = function () {
+        handleBootFailure('Failed to load flutter_bootstrap.js');
+      };
+    })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js?v=__DET_BUILD_ID__" async onerror="window.__detOnBootstrapError && window.__detOnBootstrapError()"></script>
 </body>
 </html>

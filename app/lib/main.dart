@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -13,8 +14,21 @@ import 'core/temp_cleanup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
-  await DetNotifications.init();
+  try {
+    MediaKit.ensureInitialized();
+  } catch (_) {
+    // Never let media backend init block the app from rendering its first frame.
+  }
+  if (kIsWeb) {
+    // On Web, notification init registers a service worker; run it in the
+    // background so a blocked/stalled SW can never hold up flutter-first-frame.
+    unawaited(DetNotifications.init());
+  } else {
+    await DetNotifications.init().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () {},
+    );
+  }
   unawaited(PushService.init());
   unawaited(pruneStaleTempFiles());
   final accounts = await AccountManager.load();
