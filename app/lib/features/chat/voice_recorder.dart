@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import 'package:matrix/matrix.dart';
 
@@ -6,6 +7,17 @@ import 'attachments.dart';
 import 'voice_recorder_web.dart'
     if (dart.library.io) 'voice_recorder_io.dart'
     as impl;
+
+/// Drag gesture intent while holding the mobile voice-record button.
+enum VoiceDragIntent { none, cancel, lock }
+
+/// Classifies a pointer offset delta relative to where a voice hold began:
+/// sliding left (`dx <= -80`) cancels, sliding up (`dy <= -60`) locks hands-free.
+VoiceDragIntent classifyVoiceDrag(Offset delta) {
+  if (delta.dx <= -80) return VoiceDragIntent.cancel;
+  if (delta.dy <= -60) return VoiceDragIntent.lock;
+  return VoiceDragIntent.none;
+}
 
 /// Exception thrown when microphone permission was denied.
 class MicPermissionDeniedException implements Exception {

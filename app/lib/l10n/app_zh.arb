@@ -687,5 +687,10 @@
   "sendFailedTapRetry": "发送失败 · 点击重发",
   "unreadMessagesDivider": "以下为新消息",
   "showKeyboard": "切换到键盘",
-  "backspace": "退格"
+  "backspace": "退格",
+  "voiceSlideToCancel": "左滑取消",
+  "voiceReleaseToCancel": "松手取消",
+  "voiceSlideUpToLock": "上滑锁定",
+  "voiceStopToPreview": "停止并试听",
+  "voicePreviewReady": "语音已录制"
 }

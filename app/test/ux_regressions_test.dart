@@ -25,6 +25,7 @@ import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/reaction_picker.dart';
 import 'package:det/features/chat/slash_commands.dart';
 import 'package:det/features/chat/url_preview.dart';
+import 'package:det/features/chat/voice_recorder.dart';
 import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/explore_page.dart';
@@ -3186,5 +3187,78 @@ void main() {
     const directShare = IncomingShare(text: 'hello', targetRoomId: '!r1:e');
     expect(directShare.targetRoomId, '!r1:e');
     expect(directShare.isEmpty, isFalse);
+  });
+
+  test('classifyVoiceDrag distinguishes cancel, lock, and neutral offsets', () {
+    expect(classifyVoiceDrag(const Offset(-20, -10)), VoiceDragIntent.none);
+    expect(classifyVoiceDrag(const Offset(-95, -5)), VoiceDragIntent.cancel);
+    expect(classifyVoiceDrag(const Offset(-10, -75)), VoiceDragIntent.lock);
+    expect(classifyVoiceDrag(const Offset(-90, -75)), VoiceDragIntent.cancel);
+  });
+
+  test(
+    'findNextVoiceEventId advances chronologically within the same room only',
+    () {
+      final t = DateTime(2026, 12, 11, 15, 0);
+      final entries = [
+        VoiceQueueEntry(
+          roomId: '!r1:e',
+          eventId: '\$v3',
+          timestamp: t.add(const Duration(seconds: 30)),
+        ),
+        VoiceQueueEntry(
+          roomId: '!r2:e',
+          eventId: '\$other',
+          timestamp: t.add(const Duration(seconds: 15)),
+        ),
+        VoiceQueueEntry(roomId: '!r1:e', eventId: '\$v1', timestamp: t),
+        VoiceQueueEntry(
+          roomId: '!r1:e',
+          eventId: '\$v2',
+          timestamp: t.add(const Duration(seconds: 10)),
+        ),
+      ];
+
+      expect(findNextVoiceEventId(entries, '\$v1'), '\$v2');
+      expect(findNextVoiceEventId(entries, '\$v2'), '\$v3');
+      expect(findNextVoiceEventId(entries, '\$v3'), isNull);
+      expect(findNextVoiceEventId(entries, '\$other'), isNull);
+    },
+  );
+
+  testWidgets('VoicePreviewBar renders duration, waveform, discard, and send', (
+    tester,
+  ) async {
+    var discarded = false;
+    var sent = false;
+    final voice = RecordedVoice(
+      bytes: Uint8List.fromList([0, 1, 2, 3]),
+      name: 'voice.m4a',
+      mimeType: 'audio/mp4',
+      durationMs: 12000,
+      waveform: const [200, 600, 900, 400],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(12),
+            child: VoicePreviewBar(
+              voice: voice,
+              onDiscard: () => discarded = true,
+              onSend: () => sent = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('0:12'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    expect(discarded, isTrue);
+    await tester.tap(find.byIcon(Icons.arrow_upward));
+    expect(sent, isTrue);
   });
 }
