@@ -46,6 +46,7 @@ import 'photo_picker.dart';
 import 'poll_card.dart';
 import 'reaction_picker.dart';
 import 'rich_text_toolbar.dart';
+import 'send_queue.dart';
 import 'slash_commands.dart';
 import 'thread_page.dart';
 import 'url_preview.dart';
@@ -159,6 +160,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _pasting = false;
   bool _showInlineEmoji = false;
   bool _showFormatToolbar = false;
+  bool _retryingSendQueue = false;
   final Set<EventId> _selectedEvents = <EventId>{};
 
   bool get _selectionMode => _selectedEvents.isNotEmpty;
@@ -622,6 +624,10 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     _requestMissingSessionKeys(timeline);
+    final queue = summarizeSendQueue(timeline.events);
+    if (queue.failed.isNotEmpty) {
+      unawaited(_retryFailedQueue(queue.failed));
+    }
     final hideMembership =
         AppSettingsScope.maybeOf(context)?.hideMembershipEvents ?? false;
     final visible = _computeVisibleEvents(
@@ -636,6 +642,37 @@ class _ChatPageState extends State<ChatPage> {
           pagesFetched: 0,
         )) {
       unawaited(_ensureInitialHistory());
+    }
+  }
+
+  Future<void> _retryFailedQueue(List<Event> failed) async {
+    if (_retryingSendQueue || failed.isEmpty) return;
+    setState(() => _retryingSendQueue = true);
+    try {
+      for (final event in failed) {
+        if (!mounted) return;
+        try {
+          await event.sendAgain();
+        } catch (_) {
+          // Keep retrying remaining queued messages.
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _retryingSendQueue = false);
+    }
+  }
+
+  Future<void> _discardFailedQueue(List<Event> failed) async {
+    if (_retryingSendQueue || failed.isEmpty) return;
+    setState(() => _retryingSendQueue = true);
+    try {
+      for (final event in failed) {
+        try {
+          await event.cancelSend();
+        } catch (_) {}
+      }
+    } finally {
+      if (mounted) setState(() => _retryingSendQueue = false);
     }
   }
 
@@ -2696,6 +2733,25 @@ class _ChatPageState extends State<ChatPage> {
                                 ],
                               ),
                             ),
+                            if (_timeline != null)
+                              Builder(
+                                builder: (context) {
+                                  final queue = summarizeSendQueue(
+                                    _timeline!.events,
+                                  );
+                                  if (!queue.hasItems) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return SendQueueBanner(
+                                    summary: queue,
+                                    retrying: _retryingSendQueue,
+                                    onRetryAll: () =>
+                                        _retryFailedQueue(queue.failed),
+                                    onDiscardAll: () =>
+                                        _discardFailedQueue(queue.failed),
+                                  );
+                                },
+                              ),
                             _Composer(
                               controller: _input,
                               focusNode: _focus,
@@ -5194,30 +5250,50 @@ class _StatusIcon extends StatelessWidget {
         size: 12,
         color: context.det.textDim,
       ),
-      EventStatus.error => Tooltip(
-        message: context.l10n.sendFailedTapRetry,
-        child: InkWell(
-          onTap: () => event.sendAgain(),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.error_outline, size: 14, color: context.det.danger),
-                const SizedBox(width: 3),
-                Text(
-                  context.l10n.resend,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: context.det.danger,
-                  ),
+      EventStatus.error => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: context.l10n.sendFailedTapRetry,
+            child: InkWell(
+              onTap: () => event.sendAgain(),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 14,
+                      color: context.det.danger,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      context.l10n.resend,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: context.det.danger,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+          Tooltip(
+            message: context.l10n.cancel,
+            child: InkWell(
+              onTap: () => event.cancelSend(),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 13, color: context.det.textDim),
+              ),
+            ),
+          ),
+        ],
       ),
       _ => const SizedBox.shrink(),
     };

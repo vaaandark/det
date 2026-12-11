@@ -110,6 +110,22 @@ class DetVoip extends ChangeNotifier {
     }
   }
 
+  /// Starts playing the native Android system ringtone for an incoming call.
+  static Future<void> startRingtone() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _permChannel.invokeMethod<bool>('startRingtone');
+    } catch (_) {}
+  }
+
+  /// Stops any active native incoming call ringtone.
+  static Future<void> stopRingtone() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _permChannel.invokeMethod<bool>('stopRingtone');
+    } catch (_) {}
+  }
+
   /// Starts an outgoing native Matrix WebRTC voice or video call in [room].
   Future<CallSession> startCall(Room room, {required bool video}) async {
     attachClient(room.client);
@@ -164,12 +180,14 @@ class DetVoip extends ChangeNotifier {
       throw const CallPermissionDeniedException();
     }
     unawaited(DetNotifications.cancelIncomingCall());
+    unawaited(stopRingtone());
     await call.answer();
     notifyListeners();
   }
 
   /// Ends or rejects the active call cleanly.
   Future<void> hangupOrRejectActive() async {
+    unawaited(stopRingtone());
     final call = _activeCall;
     if (call == null) return;
     try {
@@ -282,6 +300,7 @@ class DetVoip extends ChangeNotifier {
     }
     if (!session.isOutgoing && !kIsWeb) {
       HapticFeedback.mediumImpact();
+      unawaited(startRingtone());
     }
     if (!session.isOutgoing && !DetNotifications.appInForeground.value) {
       final caller = session.room.getLocalizedDisplayname();
@@ -311,6 +330,7 @@ class DetVoip extends ChangeNotifier {
     _connectedAt = null;
     _speakerOn = false;
     unawaited(DetNotifications.cancelIncomingCall());
+    unawaited(stopRingtone());
     if (notify) {
       notifyListeners();
     }
@@ -336,10 +356,10 @@ class _DetWebRTCDelegate implements WebRTCDelegate {
   }
 
   @override
-  Future<void> playRingtone() async {}
+  Future<void> playRingtone() => DetVoip.startRingtone();
 
   @override
-  Future<void> stopRingtone() async {}
+  Future<void> stopRingtone() => DetVoip.stopRingtone();
 
   @override
   Future<void> registerListeners(CallSession session) async {

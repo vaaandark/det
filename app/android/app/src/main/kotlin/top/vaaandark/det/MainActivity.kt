@@ -15,7 +15,11 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaRecorder
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -88,6 +92,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var mediaRecorder: MediaRecorder? = null
+    private var activeRingtone: Ringtone? = null
     private var voiceFile: File? = null
     private var voiceStartElapsedMs: Long = 0L
     private val waveformSamples = mutableListOf<Int>()
@@ -153,6 +158,14 @@ class MainActivity : FlutterActivity() {
                     "request" -> {
                         val video = call.argument<Boolean>("video") ?: false
                         handleCallPermissionsRequest(video, result)
+                    }
+                    "startRingtone" -> {
+                        startIncomingRingtone()
+                        result.success(true)
+                    }
+                    "stopRingtone" -> {
+                        stopIncomingRingtone()
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
@@ -558,8 +571,41 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         unregisterNetworkMonitor()
+        stopIncomingRingtone()
         stopVoiceInternal(deleteFile = true)
         super.onDestroy()
+    }
+
+    private fun startIncomingRingtone() {
+        try {
+            val audioManager = getSystemService(AudioManager::class.java)
+            if (audioManager != null && audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+                return
+            }
+            stopIncomingRingtone()
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: return
+            val ringtone = RingtoneManager.getRingtone(applicationContext, uri) ?: return
+            ringtone.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone.isLooping = true
+            }
+            ringtone.play()
+            activeRingtone = ringtone
+        } catch (_: Throwable) {
+            // Best effort ringtone.
+        }
+    }
+
+    private fun stopIncomingRingtone() {
+        try {
+            activeRingtone?.stop()
+        } catch (_: Throwable) {
+        } finally {
+            activeRingtone = null
+        }
     }
 
     private fun currentNetworkStatus(lostNetwork: Network? = null): Map<String, Any?> {

@@ -24,6 +24,7 @@ import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/reaction_picker.dart';
 import 'package:det/features/chat/rich_text_toolbar.dart';
+import 'package:det/features/chat/send_queue.dart';
 import 'package:det/features/chat/slash_commands.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/chat/voice_recorder.dart';
@@ -845,6 +846,7 @@ void main() {
         MaterialApp(
           theme: DetTheme.build(DetThemeId.lime, Brightness.light),
           locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
           localizationsDelegates: detLocalizationsDelegates,
           home: Scaffold(
             body: SizedBox(
@@ -3330,4 +3332,61 @@ void main() {
     final reloaded = await AppSettings.load();
     expect(reloaded.fontScale, closeTo(1.35, 0.001));
   });
+
+  testWidgets(
+    'summarizeSendQueue orders pending/failed chronologically and SendQueueBanner wires actions',
+    (tester) async {
+      final client = (await tester.runAsync(
+        () => _makeClient('det_ux_send_q'),
+      ))!;
+      final room = Room(id: RoomId('!q:example.org'), client: client);
+      final t = DateTime(2026, 12, 11, 16, 0);
+      Event mk(String id, EventStatus status, int sec) => Event(
+        type: EventTypes.Message,
+        content: {'msgtype': MessageTypes.Text, 'body': id},
+        eventId: EventId(id),
+        senderId: UserId('@me:e'),
+        originServerTs: t.add(Duration(seconds: sec)),
+        status: status,
+        room: room,
+      );
+
+      final summary = summarizeSendQueue([
+        mk('\$ok', EventStatus.synced, 1),
+        mk('~fail2', EventStatus.error, 20),
+        mk('~pend1', EventStatus.sending, 5),
+        mk('~fail1', EventStatus.error, 10),
+      ]);
+
+      expect(summary.pending.map((e) => e.eventId).toList(), ['~pend1']);
+      expect(summary.failed.map((e) => e.eventId).toList(), [
+        '~fail1',
+        '~fail2',
+      ]);
+
+      var retried = false;
+      var discarded = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: Scaffold(
+            body: SendQueueBanner(
+              summary: summary,
+              retrying: false,
+              onRetryAll: () => retried = true,
+              onDiscardAll: () => discarded = true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('2 条消息发送失败'), findsOneWidget);
+      await tester.tap(find.text('全部重试'));
+      expect(retried, isTrue);
+      await tester.tap(find.text('清除'));
+      expect(discarded, isTrue);
+    },
+  );
 }

@@ -1073,5 +1073,23 @@
   "formatQuote": "Quote",
   "formatBulletList": "Bullet list",
   "formatSpoiler": "Spoiler",
-  "formatLink": "Link"
+  "formatLink": "Link",
+  "sendQueuePending": "{count} queued to send…",
+  "@sendQueuePending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendQueueFailed": "{count} failed to send",
+  "@sendQueueFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendQueueRetryAll": "Retry all",
+  "sendQueueDiscardAll": "Discard"
 }
