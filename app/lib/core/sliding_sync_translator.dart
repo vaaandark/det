@@ -1,0 +1,565 @@
+import 'package:matrix/matrix.dart';
+
+/// Official MSC4186 unstable feature flag advertised in `/_matrix/client/versions`.
+const String kSimplifiedSlidingSyncFeature = 'org.matrix.simplified_msc3575';
+
+/// MSC4186 sync endpoint path relative to the homeserver base URI.
+const String kSimplifiedSlidingSyncPath =
+    '/_matrix/client/unstable/org.matrix.simplified_msc3575/sync';
+
+/// Default `required_state` pairs requested for rooms in the `rooms` list so
+/// the room list, spaces, encryption badges, and DM names render immediately.
+const List<List<String>> kSlidingSyncListRequiredState = <List<String>>[
+  ['m.room.create', ''],
+  ['m.room.name', ''],
+  ['m.room.avatar', ''],
+  ['m.room.canonical_alias', ''],
+  ['m.room.encryption', ''],
+  ['m.room.tombstone', ''],
+  ['m.room.power_levels', ''],
+  ['m.room.join_rules', ''],
+  ['m.room.topic', ''],
+  ['m.space.child', '*'],
+  ['m.room.member', r'$ME'],
+  ['m.room.member', r'$LAZY'],
+];
+
+/// Lighter `required_state` for the `invites` list.
+const List<List<String>> kSlidingSyncInviteRequiredState = <List<String>>[
+  ['m.room.create', ''],
+  ['m.room.name', ''],
+  ['m.room.avatar', ''],
+  ['m.room.encryption', ''],
+  ['m.room.member', r'$ME'],
+];
+
+/// Full `required_state` requested when actively subscribed to an open room in
+/// `ChatPage`, covering pinned messages, calls, beacons, emotes, and widgets.
+const List<List<String>> kSlidingSyncSubscribedRequiredState = <List<String>>[
+  ...kSlidingSyncListRequiredState,
+  ['m.room.pinned_events', ''],
+  ['m.room.history_visibility', ''],
+  ['m.call.member', '*'],
+  ['org.matrix.msc3401.call.member', '*'],
+  ['org.matrix.msc3672.beacon_info', '*'],
+  ['im.ponies.room_emotes', '*'],
+  ['im.vector.modular.widgets', '*'],
+  ['m.widget', '*'],
+];
+
+/// Returns `true` when a `/_matrix/client/versions` JSON payload advertises
+/// MSC4186 Simplified Sliding Sync support.
+bool supportsSimplifiedSlidingSync(Map<String, Object?> versionsJson) {
+  final unstable = versionsJson['unstable_features'];
+  if (unstable is! Map) return false;
+  return unstable[kSimplifiedSlidingSyncFeature] == true;
+}
+
+/// Checks whether a Matrix error response indicates an expired/unknown
+/// Sliding Sync `pos` token (`M_UNKNOWN_POS`), which should trigger a clean
+/// position reset without falling back to standard `/sync`.
+bool isUnknownSlidingSyncPosError({required int statusCode, String? errcode}) =>
+    statusCode == 400 && errcode == 'M_UNKNOWN_POS';
+
+/// Checks whether a Matrix error response indicates the server does not
+/// implement MSC4186, so the client should seamlessly fall back to standard
+/// `/_matrix/client/v3/sync`.
+bool isUnsupportedSlidingSyncError({required int statusCode, String? errcode}) {
+  if (statusCode == 404 || statusCode == 405 || statusCode == 501) return true;
+  return errcode == 'M_UNRECOGNIZED' || errcode == 'M_UNIMPLEMENTED';
+}
+
+/// Parsed output of a single MSC4186 Simplified Sliding Sync response.
+class TranslatedSlidingSync {
+  const TranslatedSlidingSync({
+    required this.pos,
+    required this.syncUpdate,
+    this.toDeviceNextBatch,
+    this.listCounts = const <String, int>{},
+    this.roomsTouched = 0,
+  });
+
+  /// Next sliding sync position token (`pos`) to pass on the following request.
+  final String pos;
+
+  /// Standard Matrix SDK [SyncUpdate] ready for `Client.handleSync(...)`.
+  final SyncUpdate syncUpdate;
+
+  /// Next `extensions.to_device.next_batch` token, when returned by the server.
+  final String? toDeviceNextBatch;
+
+  /// Total room counts reported per list name (e.g. `rooms`, `invites`).
+  final Map<String, int> listCounts;
+
+  /// Number of rooms present in this response.
+  final int roomsTouched;
+}
+
+/// Builds an MSC4186 Simplified Sliding Sync POST request body.
+///
+/// Follows MSC4186 sticky semantics: when [includeStickyParams] is `false`
+/// (steady-state incremental poll with unchanged subscriptions/ranges), only
+/// minimal changed fields are included to minimize uplink overhead.
+Map<String, Object?> buildSlidingSyncRequestBody({
+  required String connId,
+  required bool includeStickyParams,
+  required int roomRangeEnd,
+  int inviteRangeEnd = 19,
+  bool rangesChanged = false,
+  Set<String> newSubscriptions = const <String>{},
+  Set<String> activeSubscriptions = const <String>{},
+  Set<String> unsubscribedRooms = const <String>{},
+  String? activeTypingRoomId,
+  bool typingChanged = false,
+  String? toDeviceSince,
+  bool toDeviceSinceChanged = false,
+  int listTimelineLimit = 1,
+  int subscribedTimelineLimit = 20,
+}) {
+  final body = <String, Object?>{'conn_id': connId};
+
+  if (includeStickyParams || rangesChanged) {
+    final safeRoomEnd = roomRangeEnd < 0 ? 0 : roomRangeEnd;
+    final safeInviteEnd = inviteRangeEnd < 0 ? 0 : inviteRangeEnd;
+    final roomsList = <String, Object?>{
+      'ranges': [
+        [0, safeRoomEnd],
+      ],
+    };
+    final invitesList = <String, Object?>{
+      'ranges': [
+        [0, safeInviteEnd],
+      ],
+    };
+    if (includeStickyParams) {
+      roomsList['required_state'] = kSlidingSyncListRequiredState;
+      roomsList['timeline_limit'] = listTimelineLimit;
+      roomsList['filters'] = const <String, Object?>{'is_invite': false};
+
+      invitesList['required_state'] = kSlidingSyncInviteRequiredState;
+      invitesList['timeline_limit'] = listTimelineLimit;
+      invitesList['filters'] = const <String, Object?>{'is_invite': true};
+    }
+    body['lists'] = <String, Object?>{
+      'rooms': roomsList,
+      'invites': invitesList,
+    };
+  }
+
+  final subsToSend = includeStickyParams
+      ? activeSubscriptions
+      : newSubscriptions;
+  if (subsToSend.isNotEmpty) {
+    body['room_subscriptions'] = <String, Object?>{
+      for (final roomId in subsToSend)
+        roomId: <String, Object?>{
+          'required_state': kSlidingSyncSubscribedRequiredState,
+          'timeline_limit': subscribedTimelineLimit,
+        },
+    };
+  }
+
+  if (!includeStickyParams && unsubscribedRooms.isNotEmpty) {
+    body['unsubscribe_rooms'] = unsubscribedRooms.toList(growable: false);
+  }
+
+  final extensions = <String, Object?>{};
+  if (includeStickyParams) {
+    extensions['e2ee'] = const <String, Object?>{'enabled': true};
+    extensions['to_device'] = <String, Object?>{
+      'enabled': true,
+      if (toDeviceSince != null && toDeviceSince.isNotEmpty)
+        'since': toDeviceSince,
+    };
+    extensions['account_data'] = <String, Object?>{
+      'enabled': true,
+      'lists': const ['rooms'],
+      if (activeSubscriptions.isNotEmpty)
+        'rooms': activeSubscriptions.toList(growable: false),
+    };
+    extensions['receipts'] = <String, Object?>{
+      'enabled': true,
+      'lists': const ['rooms'],
+      if (activeSubscriptions.isNotEmpty)
+        'rooms': activeSubscriptions.toList(growable: false),
+    };
+    extensions['typing'] = <String, Object?>{
+      'enabled': true,
+      'rooms': activeTypingRoomId == null
+          ? const <String>[]
+          : <String>[activeTypingRoomId],
+    };
+  } else {
+    if (toDeviceSinceChanged &&
+        toDeviceSince != null &&
+        toDeviceSince.isNotEmpty) {
+      extensions['to_device'] = <String, Object?>{'since': toDeviceSince};
+    }
+    if (newSubscriptions.isNotEmpty) {
+      final subList = activeSubscriptions.toList(growable: false);
+      extensions['account_data'] = <String, Object?>{'rooms': subList};
+      extensions['receipts'] = <String, Object?>{'rooms': subList};
+    }
+    if (typingChanged) {
+      extensions['typing'] = <String, Object?>{
+        'rooms': activeTypingRoomId == null
+            ? const <String>[]
+            : <String>[activeTypingRoomId],
+      };
+    }
+  }
+
+  if (extensions.isNotEmpty) {
+    body['extensions'] = extensions;
+  }
+
+  return body;
+}
+
+/// Translates an MSC4186 Simplified Sliding Sync JSON response into a standard
+/// Matrix SDK [SyncUpdate] plus sliding-sync metadata (`pos`, list counts, and
+/// `to_device.next_batch`).
+TranslatedSlidingSync translateSlidingSyncResponse(
+  Map<String, Object?> json, {
+  String? currentUserId,
+}) {
+  final pos = (json['pos'] as String? ?? '').trim();
+
+  final listCounts = <String, int>{};
+  final rawLists = json['lists'];
+  if (rawLists is Map) {
+    rawLists.forEach((key, value) {
+      if (key is String && value is Map) {
+        final count = value['count'];
+        if (count is num) {
+          listCounts[key] = count.toInt();
+        }
+      }
+    });
+  }
+
+  final joinRooms = <String, JoinedRoomUpdate>{};
+  final inviteRooms = <String, InvitedRoomUpdate>{};
+  final leaveRooms = <String, LeftRoomUpdate>{};
+  var roomsTouched = 0;
+
+  final rawRooms = json['rooms'];
+  if (rawRooms is Map) {
+    rawRooms.forEach((rawRoomId, rawRoomData) {
+      if (rawRoomId is! String || rawRoomData is! Map) return;
+      final roomData = _asStringKeyedMap(rawRoomData);
+      roomsTouched++;
+
+      final rawInviteState = roomData['invite_state'];
+      if (rawInviteState is List && rawInviteState.isNotEmpty) {
+        final stripped = _parseStrippedState(rawInviteState);
+        inviteRooms[rawRoomId] = InvitedRoomUpdate(inviteState: stripped);
+        return;
+      }
+
+      final stateEvents = _parseMatrixEvents(roomData['required_state']);
+      final timelineEvents = _parseMatrixEvents(roomData['timeline']);
+      final limited = roomData['limited'] is bool
+          ? roomData['limited'] as bool
+          : null;
+      final prevBatch = roomData['prev_batch'] as String?;
+
+      final timeline =
+          (timelineEvents.isNotEmpty ||
+              limited != null ||
+              (prevBatch != null && prevBatch.isNotEmpty))
+          ? TimelineUpdate(
+              events: timelineEvents,
+              limited: limited,
+              prevBatch: prevBatch,
+            )
+          : null;
+
+      if (_isLeftRoom(
+        roomData: roomData,
+        stateEvents: stateEvents,
+        timelineEvents: timelineEvents,
+        currentUserId: currentUserId,
+      )) {
+        leaveRooms[rawRoomId] = LeftRoomUpdate(
+          state: stateEvents.isEmpty ? null : stateEvents,
+          timeline: timeline,
+        );
+        return;
+      }
+
+      final summary = _parseRoomSummary(roomData);
+      final notifCount = roomData['notification_count'] as num?;
+      final highlightCount = roomData['highlight_count'] as num?;
+      final unread = (notifCount != null || highlightCount != null)
+          ? UnreadNotificationCounts(
+              notificationCount: notifCount?.toInt(),
+              highlightCount: highlightCount?.toInt(),
+            )
+          : null;
+
+      joinRooms[rawRoomId] = JoinedRoomUpdate(
+        summary: summary,
+        state: stateEvents.isEmpty ? null : stateEvents,
+        timeline: timeline,
+        unreadNotifications: unread,
+      );
+    });
+  }
+
+  List<BasicEvent>? globalAccountData;
+  List<BasicEventWithSender>? toDeviceEvents;
+  String? toDeviceNextBatch;
+  DeviceListsUpdate? deviceLists;
+  Map<String, int>? oneTimeKeysCount;
+  List<String>? unusedFallbackKeyTypes;
+
+  final rawExtensions = json['extensions'];
+  if (rawExtensions is Map) {
+    final extensions = _asStringKeyedMap(rawExtensions);
+
+    // 1. E2EE extension (device lists + OTK / fallback key counts)
+    final rawE2ee = extensions['e2ee'];
+    if (rawE2ee is Map) {
+      final e2ee = _asStringKeyedMap(rawE2ee);
+      final rawDeviceLists = e2ee['device_lists'];
+      if (rawDeviceLists is Map) {
+        deviceLists = DeviceListsUpdate.fromJson(
+          _asStringKeyedMap(rawDeviceLists),
+        );
+      }
+      final rawOtk = e2ee['device_one_time_keys_count'];
+      if (rawOtk is Map) {
+        final parsed = <String, int>{};
+        rawOtk.forEach((k, v) {
+          if (k is String && v is num) parsed[k] = v.toInt();
+        });
+        oneTimeKeysCount = parsed;
+      }
+      final rawFallback =
+          e2ee['device_unused_fallback_key_types'] ??
+          e2ee['org.matrix.msc2732.device_unused_fallback_key_types'];
+      if (rawFallback is List) {
+        unusedFallbackKeyTypes = rawFallback.whereType<String>().toList();
+      }
+    }
+
+    // 2. to-device extension
+    final rawToDevice = extensions['to_device'];
+    if (rawToDevice is Map) {
+      final toDevice = _asStringKeyedMap(rawToDevice);
+      final next = toDevice['next_batch'];
+      if (next is String && next.isNotEmpty) {
+        toDeviceNextBatch = next;
+      }
+      final rawEvents = toDevice['events'];
+      if (rawEvents is List && rawEvents.isNotEmpty) {
+        final parsed = <BasicEventWithSender>[];
+        for (final item in rawEvents) {
+          if (item is Map) {
+            try {
+              parsed.add(
+                BasicEventWithSender.fromJson(_asStringKeyedMap(item)),
+              );
+            } catch (_) {}
+          }
+        }
+        if (parsed.isNotEmpty) {
+          toDeviceEvents = parsed;
+        }
+      }
+    }
+
+    // 3. account_data extension (global + per-room)
+    final rawAccountData = extensions['account_data'];
+    if (rawAccountData is Map) {
+      final accountData = _asStringKeyedMap(rawAccountData);
+      final rawGlobal = accountData['global'];
+      if (rawGlobal is List && rawGlobal.isNotEmpty) {
+        final parsed = _parseBasicEvents(rawGlobal);
+        if (parsed.isNotEmpty) globalAccountData = parsed;
+      }
+      final rawPerRoom = accountData['rooms'];
+      if (rawPerRoom is Map) {
+        rawPerRoom.forEach((roomId, events) {
+          if (roomId is! String || events is! List || events.isEmpty) return;
+          final parsed = _parseBasicEvents(events);
+          if (parsed.isEmpty) return;
+          final joined = joinRooms.putIfAbsent(
+            roomId,
+            () => JoinedRoomUpdate(),
+          );
+          joined.accountData = <BasicEvent>[...?joined.accountData, ...parsed];
+        });
+      }
+    }
+
+    // 4. receipts extension (ephemeral per-room)
+    final rawReceipts = extensions['receipts'];
+    if (rawReceipts is Map) {
+      _mergeEphemeralExtension(
+        _asStringKeyedMap(rawReceipts)['rooms'],
+        joinRooms,
+      );
+    }
+
+    // 5. typing extension (ephemeral per-room)
+    final rawTyping = extensions['typing'];
+    if (rawTyping is Map) {
+      _mergeEphemeralExtension(
+        _asStringKeyedMap(rawTyping)['rooms'],
+        joinRooms,
+      );
+    }
+  }
+
+  final hasRooms =
+      joinRooms.isNotEmpty || inviteRooms.isNotEmpty || leaveRooms.isNotEmpty;
+  final syncUpdate = SyncUpdate(
+    nextBatch: pos,
+    rooms: hasRooms
+        ? RoomsUpdate(
+            join: joinRooms.isEmpty ? null : joinRooms,
+            invite: inviteRooms.isEmpty ? null : inviteRooms,
+            leave: leaveRooms.isEmpty ? null : leaveRooms,
+          )
+        : null,
+    accountData: globalAccountData,
+    toDevice: toDeviceEvents,
+    deviceLists: deviceLists,
+    deviceOneTimeKeysCount: oneTimeKeysCount,
+    deviceUnusedFallbackKeyTypes: unusedFallbackKeyTypes,
+  );
+
+  return TranslatedSlidingSync(
+    pos: pos,
+    syncUpdate: syncUpdate,
+    toDeviceNextBatch: toDeviceNextBatch,
+    listCounts: listCounts,
+    roomsTouched: roomsTouched,
+  );
+}
+
+void _mergeEphemeralExtension(
+  Object? rawRooms,
+  Map<String, JoinedRoomUpdate> joinRooms,
+) {
+  if (rawRooms is! Map) return;
+  rawRooms.forEach((roomId, payload) {
+    if (roomId is! String) return;
+    final events = <BasicEvent>[];
+    if (payload is Map) {
+      try {
+        events.add(BasicEvent.fromJson(_asStringKeyedMap(payload)));
+      } catch (_) {}
+    } else if (payload is List) {
+      events.addAll(_parseBasicEvents(payload));
+    }
+    if (events.isEmpty) return;
+    final joined = joinRooms.putIfAbsent(roomId, () => JoinedRoomUpdate());
+    joined.ephemeral = <BasicEvent>[...?joined.ephemeral, ...events];
+  });
+}
+
+RoomSummary? _parseRoomSummary(Map<String, Object?> roomData) {
+  final summaryJson = <String, Object?>{};
+  final rawHeroes = roomData['heroes'];
+  if (rawHeroes is List && rawHeroes.isNotEmpty) {
+    final heroIds = <String>[];
+    for (final item in rawHeroes) {
+      if (item is String && item.isNotEmpty) {
+        heroIds.add(item);
+      } else if (item is Map) {
+        final uid = item['user_id'];
+        if (uid is String && uid.isNotEmpty) {
+          heroIds.add(uid);
+        }
+      }
+    }
+    if (heroIds.isNotEmpty) {
+      summaryJson['m.heroes'] = heroIds;
+    }
+  }
+  final joinedCount = roomData['joined_count'];
+  if (joinedCount is num) {
+    summaryJson['m.joined_member_count'] = joinedCount.toInt();
+  }
+  final invitedCount = roomData['invited_count'];
+  if (invitedCount is num) {
+    summaryJson['m.invited_member_count'] = invitedCount.toInt();
+  }
+  if (summaryJson.isEmpty) return null;
+  return RoomSummary.fromJson(summaryJson);
+}
+
+bool _isLeftRoom({
+  required Map<String, Object?> roomData,
+  required List<MatrixEvent> stateEvents,
+  required List<MatrixEvent> timelineEvents,
+  required String? currentUserId,
+}) {
+  final explicit = roomData['membership'];
+  if (explicit == 'leave' || explicit == 'ban') return true;
+  if (currentUserId == null || currentUserId.isEmpty) return false;
+
+  // Check the latest self-membership event across timeline (newest wins) then
+  // required_state so a rejoin after a leave is not misclassified.
+  for (final event in timelineEvents.reversed) {
+    if (event.type == EventTypes.RoomMember &&
+        event.stateKey == currentUserId) {
+      final m = event.content['membership'];
+      return m == 'leave' || m == 'ban';
+    }
+  }
+  for (final event in stateEvents.reversed) {
+    if (event.type == EventTypes.RoomMember &&
+        event.stateKey == currentUserId) {
+      final m = event.content['membership'];
+      return m == 'leave' || m == 'ban';
+    }
+  }
+  return false;
+}
+
+List<MatrixEvent> _parseMatrixEvents(Object? raw) {
+  if (raw is! List || raw.isEmpty) return const <MatrixEvent>[];
+  final out = <MatrixEvent>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    try {
+      out.add(MatrixEvent.fromJson(_asStringKeyedMap(item)));
+    } catch (_) {}
+  }
+  return out;
+}
+
+List<StrippedStateEvent> _parseStrippedState(List<Object?> raw) {
+  final out = <StrippedStateEvent>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    try {
+      out.add(StrippedStateEvent.fromJson(_asStringKeyedMap(item)));
+    } catch (_) {}
+  }
+  return out;
+}
+
+List<BasicEvent> _parseBasicEvents(List<Object?> raw) {
+  final out = <BasicEvent>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    try {
+      out.add(BasicEvent.fromJson(_asStringKeyedMap(item)));
+    } catch (_) {}
+  }
+  return out;
+}
+
+Map<String, Object?> _asStringKeyedMap(Map<Object?, Object?> input) {
+  if (input is Map<String, Object?>) return input;
+  final out = <String, Object?>{};
+  input.forEach((key, value) {
+    if (key is String) out[key] = value;
+  });
+  return out;
+}
