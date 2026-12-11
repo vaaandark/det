@@ -115,7 +115,10 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
     try {
       created = await DetClient.create(accountId: account.id);
       final client = created;
-      await client.init();
+      if (widget.settings.syncTransportMode == SyncTransportMode.auto) {
+        client.backgroundSync = false;
+      }
+      await client.init(waitForFirstSync: false);
       if (!mounted) {
         await client.dispose();
         return;

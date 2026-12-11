@@ -130,6 +130,10 @@ class SlidingSyncController extends ChangeNotifier {
     _loginSub = client.onLoginStateChanged.stream.listen((state) {
       if (!identical(_client, client)) return;
       if (state == LoginState.loggedIn) {
+        if (_mode == SyncTransportMode.auto) {
+          client.backgroundSync = false;
+          unawaited(client.abortSync());
+        }
         unawaited(_evaluateAndStart(client));
       } else if (state == LoginState.loggedOut) {
         unawaited(_clearPersistedTokens(client));
@@ -258,6 +262,11 @@ class SlidingSyncController extends ChangeNotifier {
       _activateStandardSync(client, reason: 'Disabled by user preference');
       return;
     }
+
+    // Pause standard /v3/sync while probing /_matrix/client/versions so large
+    // accounts on MSC4186 servers never trigger a wasteful full initial /sync.
+    client.backgroundSync = false;
+    unawaited(client.abortSync());
 
     final supported = await _probeServerCapability(client);
     if (myGen != _generation ||
