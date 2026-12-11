@@ -302,7 +302,16 @@ void main() {
     expect(joined.summary?.mJoinedMemberCount, 2);
     expect(joined.unreadNotifications?.notificationCount, 3);
     expect(joined.unreadNotifications?.highlightCount, 1);
-    expect(joined.state?.single.type, 'm.room.name');
+    expect(joined.state?.map((e) => e.type), contains('m.room.name'));
+    expect(
+      joined.state?.any(
+        (e) =>
+            e.type == 'm.room.member' &&
+            e.stateKey == '@bob:example.org' &&
+            e.content['displayname'] == 'Bob',
+      ),
+      isTrue,
+    );
     expect(joined.timeline?.events?.single.eventId, r'$m1');
     expect(joined.timeline?.limited, isTrue);
     expect(joined.timeline?.prevBatch, 'pb_joined_1');
@@ -739,4 +748,68 @@ void main() {
       });
     },
   );
+
+  test('translateSlidingSyncResponse downgrades limited=true on initial sync when no gap exists', () {
+    final initialPayload = <String, Object?>{
+      'pos': 'pos_recover',
+      'rooms': {
+        '!no_gap:example.org': {
+          'initial': true,
+          'limited': true,
+          'prev_batch': 'pb_1',
+          'timeline': [
+            {
+              'type': 'm.room.message',
+              'event_id': r'$known_last',
+              'sender': '@bob:example.org',
+              'origin_server_ts': 1700000001000,
+              'content': {'msgtype': 'm.text', 'body': 'latest'},
+            },
+          ],
+        },
+        '!real_gap:example.org': {
+          'initial': true,
+          'limited': true,
+          'prev_batch': 'pb_2',
+          'timeline': [
+            {
+              'type': 'm.room.message',
+              'event_id': r'$brand_new',
+              'sender': '@bob:example.org',
+              'origin_server_ts': 1700000099000,
+              'content': {'msgtype': 'm.text', 'body': 'much newer'},
+            },
+          ],
+        },
+      },
+    };
+
+    final translated = translateSlidingSyncResponse(
+      initialPayload,
+      currentUserId: '@alice:example.org',
+      knownRoomLastEventIds: const {
+        '!no_gap:example.org': r'$known_last',
+        '!real_gap:example.org': r'$old_before_gap',
+      },
+    );
+
+    expect(
+      translated
+          .syncUpdate
+          .rooms
+          ?.join?['!no_gap:example.org']
+          ?.timeline
+          ?.limited,
+      isFalse,
+    );
+    expect(
+      translated
+          .syncUpdate
+          .rooms
+          ?.join?['!real_gap:example.org']
+          ?.timeline
+          ?.limited,
+      isTrue,
+    );
+  });
 }

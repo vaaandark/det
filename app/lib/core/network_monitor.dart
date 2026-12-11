@@ -152,7 +152,7 @@ class DetNetworkController extends ChangeNotifier {
     _consecutiveErrors = 0;
     _hadSyncInterruption = false;
     _lastError = null;
-    _state = client.prevBatch != null
+    _state = (client.prevBatch != null || client.rooms.isNotEmpty)
         ? SyncConnectionState.connected
         : SyncConnectionState.connecting;
 
