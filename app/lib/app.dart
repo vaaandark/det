@@ -8,6 +8,7 @@ import 'core/accounts.dart';
 import 'core/database/database.dart';
 import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
+import 'core/network_monitor.dart';
 import 'core/settings.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
@@ -30,7 +31,7 @@ class DetRoot extends StatefulWidget {
   State<DetRoot> createState() => _DetRootState();
 }
 
-class _DetRootState extends State<DetRoot> {
+class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
   Client? _client;
   Account? _account;
   Object? _error;
@@ -40,13 +41,24 @@ class _DetRootState extends State<DetRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _boot();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    DetNetworkController.instance.onAppLifecycleChanged(state);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _loginSub?.cancel();
-    _client?.dispose();
+    final client = _client;
+    if (client != null) {
+      DetNetworkController.instance.detach(client);
+      client.dispose();
+    }
     super.dispose();
   }
 
@@ -79,6 +91,7 @@ class _DetRootState extends State<DetRoot> {
     // Reopening the same account would share the sqlite handle, so close it
     // first instead of opening a second client on top of it.
     if (previous != null && _account?.id == account.id) {
+      DetNetworkController.instance.detach(previous);
       await previous.dispose();
       previous = null;
     }
@@ -107,12 +120,16 @@ class _DetRootState extends State<DetRoot> {
       });
 
       created = null;
+      DetNetworkController.instance.attach(client);
       setState(() {
         _client = client;
         _account = account;
         _busy = false;
       });
-      await previous?.dispose();
+      if (previous != null) {
+        DetNetworkController.instance.detach(previous);
+        await previous.dispose();
+      }
     } catch (error) {
       await created?.dispose();
       if (!mounted) return;

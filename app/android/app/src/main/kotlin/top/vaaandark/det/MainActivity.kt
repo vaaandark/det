@@ -7,6 +7,9 @@ import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +37,7 @@ class MainActivity : FlutterActivity() {
         private const val UPDATER_CHANNEL = "top.vaaandark.det/app_updater"
         private const val APP_LOCK_CHANNEL = "top.vaaandark.det/app_lock"
         private const val SHARE_CHANNEL = "top.vaaandark.det/share_receiver"
+        private const val NETWORK_CHANNEL = "top.vaaandark.det/network"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val REQUEST_CALL_PERMISSIONS = 0x4447
@@ -46,6 +50,9 @@ class MainActivity : FlutterActivity() {
     private var pendingCallPermResult: MethodChannel.Result? = null
     private var shareChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
+    private var networkChannel: MethodChannel? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -211,6 +218,19 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        networkChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NETWORK_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "checkStatus" -> result.success(currentNetworkStatus())
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        registerNetworkMonitor()
     }
 
     private fun canAuthenticateBiometrics(): Boolean {
@@ -341,8 +361,85 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkMonitor()
         stopVoiceInternal(deleteFile = true)
         super.onDestroy()
+    }
+
+    private fun currentNetworkStatus(): Map<String, Any?> {
+        val cm = getSystemService(ConnectivityManager::class.java)
+            ?: return mapOf("online" to true, "transport" to "unknown", "networkId" to "")
+        val network = cm.activeNetwork
+            ?: return mapOf("online" to false, "transport" to "none", "networkId" to "")
+        val caps = cm.getNetworkCapabilities(network)
+            ?: return mapOf("online" to false, "transport" to "none", "networkId" to "")
+        val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val transport = resolveTransport(caps)
+        return mapOf(
+            "online" to online,
+            "transport" to transport,
+            "networkId" to network.networkHandle.toString(),
+        )
+    }
+
+    private fun resolveTransport(caps: NetworkCapabilities): String {
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
+    }
+
+    private fun emitNetworkStatus(status: Map<String, Any?>) {
+        val key = "${status["online"]}|${status["transport"]}|${status["networkId"]}"
+        if (key == lastNetworkKey) return
+        lastNetworkKey = key
+        runOnUiThread {
+            networkChannel?.invokeMethod("onNetworkChanged", status)
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        unregisterNetworkMonitor()
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                emitNetworkStatus(currentNetworkStatus())
+            }
+
+            override fun onLost(network: Network) {
+                emitNetworkStatus(currentNetworkStatus())
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                emitNetworkStatus(currentNetworkStatus())
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+            lastNetworkKey = null
+            emitNetworkStatus(currentNetworkStatus())
+        } catch (_: Throwable) {
+            // Ignore on restricted environments without network callback support.
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            cm?.unregisterNetworkCallback(callback)
+        } catch (_: Throwable) {
+            // Already unregistered.
+        }
     }
 
     private fun handleVoiceStart(result: MethodChannel.Result) {

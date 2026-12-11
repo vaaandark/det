@@ -12,12 +12,19 @@ import 'settings.dart';
 /// user changes proxy settings so Matrix sync, media, and login pick up the
 /// new proxy immediately without restarting the app.
 class _ReloadableHttpClient extends http.BaseClient {
-  _ReloadableHttpClient() : _inner = IOClient(HttpClient()) {
+  _ReloadableHttpClient() : _inner = _createInner() {
     _liveClients.add(this);
   }
 
   static final Set<_ReloadableHttpClient> _liveClients =
       <_ReloadableHttpClient>{};
+
+  static IOClient _createInner() {
+    final raw = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..idleTimeout = const Duration(seconds: 15);
+    return IOClient(raw);
+  }
 
   IOClient _inner;
   bool _closed = false;
@@ -31,7 +38,7 @@ class _ReloadableHttpClient extends http.BaseClient {
   void _rebuild() {
     if (_closed) return;
     final old = _inner;
-    _inner = IOClient(HttpClient());
+    _inner = _createInner();
     old.close();
   }
 
@@ -147,6 +154,14 @@ abstract final class DetProxy {
 
   /// Creates an `http.Client` that automatically picks up live proxy updates.
   static http.Client createHttpClient() => _ReloadableHttpClient();
+
+  /// Tears down pooled keep-alive / half-open TCP sockets across all live
+  /// clients (for example after an Android WiFi ↔ 5G switch or Doze wakeup)
+  /// so the next Matrix sync reconnects immediately instead of waiting on a
+  /// stale 30–40s socket timeout.
+  static void resetConnections() {
+    _ReloadableHttpClient.rebuildAll();
+  }
 
   /// Returns a concise human-readable summary of the active OS / environment
   /// system proxy, or `null` when none is configured.

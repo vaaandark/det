@@ -676,5 +676,13 @@
   "scanToVerifyHint": "用另一台设备扫描此二维码，或点击下方核对表情符号。",
   "confirmQrScanHint": "对方设备已扫描你的二维码，如对方屏幕已显示验证通过，请点击确认。",
   "profileQrSubtitle": "扫码发起私聊或查找此账号",
-  "roomQrSubtitle": "扫码打开或加入此房间"
+  "roomQrSubtitle": "扫码打开或加入此房间",
+  "connectionOffline": "网络连接已断开",
+  "connectionReconnecting": "正在重连服务器…",
+  "connectionSyncError": "连接中断，请检查网络",
+  "connectionSynced": "已连接",
+  "reconnectNow": "立即重连",
+  "loadingHistory": "正在加载历史消息…",
+  "loadHistory": "加载历史消息",
+  "sendFailedTapRetry": "发送失败 · 点击重发"
 }
