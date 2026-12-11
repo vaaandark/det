@@ -55,6 +55,52 @@ UnifiedPushPayload? parseUnifiedPushPayload(Uint8List content) {
   }
 }
 
+/// Formats a Matrix message type / body into a human-friendly notification
+/// preview string (without leaking raw filenames for images/voice/video).
+String formatPushPreview({
+  required String eventType,
+  String? messageType,
+  String? body,
+  bool redacted = false,
+  bool unableToDecrypt = false,
+  bool? isZh,
+}) {
+  final zh = isZh ?? (PlatformDispatcher.instance.locale.languageCode == 'zh');
+  if (redacted) {
+    return zh ? '消息已撤回' : 'Message deleted';
+  }
+  if (unableToDecrypt) {
+    return zh ? '加密消息' : 'Encrypted message';
+  }
+  if (eventType == EventTypes.Sticker) {
+    return zh ? '[贴纸]' : '[Sticker]';
+  }
+  if (eventType == 'org.matrix.msc3381.poll.start') {
+    return zh ? '[投票]' : '[Poll]';
+  }
+  if (eventType == EventTypes.CallInvite) {
+    return zh ? '来电邀请' : 'Incoming call';
+  }
+  if (eventType == EventTypes.Reaction) {
+    return zh ? '回应了消息' : 'Reacted to a message';
+  }
+  if (eventType == EventTypes.Message) {
+    final mediaLabel = switch (messageType) {
+      MessageTypes.Image => zh ? '[图片]' : '[Image]',
+      MessageTypes.Video => zh ? '[视频]' : '[Video]',
+      MessageTypes.Audio => zh ? '[语音]' : '[Audio]',
+      MessageTypes.File => zh ? '[文件]' : '[File]',
+      MessageTypes.Sticker => zh ? '[贴纸]' : '[Sticker]',
+      MessageTypes.Location => zh ? '[位置]' : '[Location]',
+      _ => null,
+    };
+    if (mediaLabel != null) return mediaLabel;
+  }
+  final trimmed = body?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+  if (trimmed.isNotEmpty) return trimmed;
+  return zh ? '新消息' : 'New message';
+}
+
 enum PushStatus {
   unsupported,
   noDistributor,
@@ -76,6 +122,7 @@ abstract final class PushService {
   );
   static String? endpoint;
   static String? distributor;
+  static List<String> availableDistributors = const [];
   static String? error;
 
   static Client? _client;
@@ -119,9 +166,11 @@ abstract final class PushService {
     if (!supported) return;
     try {
       final distributors = await UnifiedPush.getDistributors();
-      distributor =
-          await UnifiedPush.getDistributor() ??
-          (distributors.isEmpty ? null : distributors.first);
+      availableDistributors = List<String>.unmodifiable(distributors);
+      final saved = await UnifiedPush.getDistributor();
+      distributor = (saved != null && distributors.contains(saved))
+          ? saved
+          : (distributors.isEmpty ? null : distributors.first);
       if (distributors.isEmpty) {
         status.value = PushStatus.noDistributor;
         return;
@@ -140,6 +189,27 @@ abstract final class PushService {
     }
   }
 
+  /// Selects a specific UnifiedPush distributor (when multiple are installed)
+  /// and re-registers if push is currently enabled.
+  static Future<void> selectDistributor(String name) async {
+    if (!supported) return;
+    if (!availableDistributors.contains(name)) return;
+    final wasActive =
+        _wanted ||
+        status.value == PushStatus.enabled ||
+        status.value == PushStatus.registering;
+    if (wasActive && distributor != name) {
+      await disable();
+    }
+    distributor = name;
+    await UnifiedPush.saveDistributor(name);
+    if (wasActive) {
+      await enable(preferredDistributor: name);
+    } else {
+      status.value = PushStatus.disabled;
+    }
+  }
+
   static void attachClient(Client? client) {
     _client = client;
     if (client != null && endpoint != null) {
@@ -147,16 +217,27 @@ abstract final class PushService {
     }
   }
 
-  static Future<void> enable() async {
+  static Future<void> enable({String? preferredDistributor}) async {
     if (!supported) {
       throw UnsupportedError('UnifiedPush is only supported on Android');
     }
+    // Ensure Android 13+ POST_NOTIFICATIONS runtime permission is requested so
+    // background UnifiedPush notifications are not silently dropped by the OS.
+    if (!DetNotifications.isEnabled) {
+      await DetNotifications.setEnabled(true);
+    }
     final distributors = await UnifiedPush.getDistributors();
+    availableDistributors = List<String>.unmodifiable(distributors);
     if (distributors.isEmpty) {
       status.value = PushStatus.noDistributor;
       return;
     }
-    distributor = distributors.first;
+    if (preferredDistributor != null &&
+        distributors.contains(preferredDistributor)) {
+      distributor = preferredDistributor;
+    } else if (distributor == null || !distributors.contains(distributor)) {
+      distributor = distributors.first;
+    }
     await UnifiedPush.saveDistributor(distributor!);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledPref, true);
@@ -202,7 +283,7 @@ abstract final class PushService {
         data: PusherData(format: 'event_id_only', url: Uri.parse(url)),
         deviceDisplayName: client.deviceName ?? 'Android',
         kind: 'http',
-        lang: 'en',
+        lang: PlatformDispatcher.instance.locale.languageCode,
       ),
       append: false,
     );
@@ -217,14 +298,15 @@ abstract final class PushService {
     if (payload == null) return;
     final roomId = payload.roomId;
 
-    // Never buzz the user for the room they already have open on screen.
-    if (DetNotifications.activeRoomId.value == roomId) return;
+    // Suppress only when the user is actively viewing this room in the
+    // foreground; if the screen is locked or app is backgrounded, still notify.
+    if (!DetNotifications.shouldNotifyRoom(roomId)) return;
 
     final client = _client;
     if (client != null && client.isLogged()) {
       try {
         await client
-            .oneShotSync(timeout: const Duration(seconds: 2))
+            .oneShotSync(timeout: Duration.zero)
             .timeout(const Duration(seconds: 3));
       } catch (_) {
         // Fall back to cached room metadata or payload fields.
@@ -237,24 +319,37 @@ abstract final class PushService {
     }
 
     final title = room?.getLocalizedDisplayname() ?? payload.roomName ?? 'det';
+    final isGroup = room != null ? !room.isDirectChat : false;
+    final isMention = (room?.highlightCount ?? 0) > 0;
 
-    String? preview = payload.body;
     final last = room?.lastEvent;
-    if (last != null && !last.redacted && !last.isUnableToDecrypt) {
-      final candidate = last.body.trim();
-      if (candidate.isNotEmpty) {
-        preview = room!.isDirectChat
-            ? candidate
-            : '${last.senderFromMemoryOrFallback.calcDisplayname()}: $candidate';
-      }
-    } else if (preview != null && payload.senderName != null) {
-      preview = '${payload.senderName}: $preview';
+    String? senderName = payload.senderName;
+    String body;
+    DateTime? timestamp;
+
+    if (last != null) {
+      senderName = last.senderFromMemoryOrFallback.calcDisplayname();
+      timestamp = last.originServerTs;
+      body = formatPushPreview(
+        eventType: last.type,
+        messageType: last.type == EventTypes.Message ? last.messageType : null,
+        body: last.body,
+        redacted: last.redacted,
+        unableToDecrypt: last.isUnableToDecrypt,
+      );
+    } else {
+      body = payload.body ?? formatPushPreview(eventType: EventTypes.Message);
     }
 
     await DetNotifications.show(
       roomId: roomId,
       title: title,
-      body: preview ?? 'New message',
+      body: body,
+      senderName: senderName ?? title,
+      isGroup: isGroup,
+      isMention: isMention,
+      timestamp: timestamp,
+      force: true,
     );
   }
 }

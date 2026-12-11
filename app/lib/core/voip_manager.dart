@@ -12,6 +12,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:matrix/matrix.dart';
 import 'package:webrtc_interface/webrtc_interface.dart' as webrtc_if;
 
+import 'notifications.dart';
+
 /// Thrown when the user declines microphone or camera permissions for a call.
 class CallPermissionDeniedException implements Exception {
   const CallPermissionDeniedException();
@@ -71,6 +73,9 @@ class DetVoip extends ChangeNotifier {
   void setCallUiOpen(bool open) {
     if (_callUiOpen == open) return;
     _callUiOpen = open;
+    if (open) {
+      unawaited(DetNotifications.cancelIncomingCall());
+    }
     notifyListeners();
   }
 
@@ -158,6 +163,7 @@ class DetVoip extends ChangeNotifier {
     if (!permitted) {
       throw const CallPermissionDeniedException();
     }
+    unawaited(DetNotifications.cancelIncomingCall());
     await call.answer();
     notifyListeners();
   }
@@ -277,6 +283,15 @@ class DetVoip extends ChangeNotifier {
     if (!session.isOutgoing && !kIsWeb) {
       HapticFeedback.mediumImpact();
     }
+    if (!session.isOutgoing && !DetNotifications.appInForeground.value) {
+      final caller = session.room.getLocalizedDisplayname();
+      unawaited(
+        DetNotifications.showIncomingCall(
+          callerName: caller,
+          isVideo: session.type == CallType.kVideo,
+        ),
+      );
+    }
     notifyListeners();
     if (!_callUiOpen) {
       onOpenCall?.call(session);
@@ -295,6 +310,7 @@ class DetVoip extends ChangeNotifier {
     _activeCall = null;
     _connectedAt = null;
     _speakerOn = false;
+    unawaited(DetNotifications.cancelIncomingCall());
     if (notify) {
       notifyListeners();
     }

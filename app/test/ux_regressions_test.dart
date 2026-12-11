@@ -2978,4 +2978,133 @@ void main() {
     expect(kSlashCommands.any((c) => c.name == 'unban'), isTrue);
     expect(kSlashCommands.any((c) => c.name == 'spoiler'), isTrue);
   });
+
+  test('DetNotifications routes mentions, reserves summary/call IDs, and deduplicates stacked history', () {
+    expect(
+      DetNotifications.channelFor(isMention: false),
+      DetNotifications.messagesChannelId,
+    );
+    expect(
+      DetNotifications.channelFor(isMention: true),
+      DetNotifications.mentionsChannelId,
+    );
+
+    // Room notification IDs must never collide with group summary (0) or call (1).
+    for (final roomId in [
+      '!a:example.org',
+      '!b:example.org',
+      '!general:matrix.org',
+      '',
+    ]) {
+      expect(
+        DetNotifications.roomNotificationId(roomId),
+        greaterThanOrEqualTo(2),
+      );
+    }
+
+    final base = DateTime(2026, 12, 11, 10, 0, 0);
+    final history = <NotificationMessageEntry>[];
+
+    // Duplicate UnifiedPush + sync message within 2s is suppressed.
+    expect(
+      DetNotifications.appendMessageEntry(
+        history,
+        NotificationMessageEntry(sender: 'Alice', text: 'Hi', timestamp: base),
+      ),
+      isTrue,
+    );
+    expect(
+      DetNotifications.appendMessageEntry(
+        history,
+        NotificationMessageEntry(
+          sender: 'Alice',
+          text: 'Hi',
+          timestamp: base.add(const Duration(milliseconds: 800)),
+        ),
+      ),
+      isFalse,
+    );
+    expect(history.length, 1);
+
+    // Distinct messages stack up to maxHistoryPerRoom (6) keeping the newest.
+    for (var i = 1; i <= 8; i++) {
+      DetNotifications.appendMessageEntry(
+        history,
+        NotificationMessageEntry(
+          sender: 'Alice',
+          text: 'msg $i',
+          timestamp: base.add(Duration(seconds: i * 5)),
+        ),
+      );
+    }
+    expect(history.length, DetNotifications.maxHistoryPerRoom);
+    expect(history.first.text, 'msg 3');
+    expect(history.last.text, 'msg 8');
+  });
+
+  test(
+    'formatPushPreview replaces raw media filenames with friendly labels',
+    () {
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          messageType: MessageTypes.Image,
+          body: 'IMG_20261211_123456.jpg',
+          isZh: true,
+        ),
+        '[图片]',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          messageType: MessageTypes.Audio,
+          body: 'voice.m4a',
+          isZh: true,
+        ),
+        '[语音]',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          messageType: MessageTypes.Video,
+          body: 'clip.mp4',
+          isZh: false,
+        ),
+        '[Video]',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          messageType: MessageTypes.File,
+          body: 'report.pdf',
+          isZh: false,
+        ),
+        '[File]',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Sticker,
+          body: 'cat.webp',
+          isZh: true,
+        ),
+        '[贴纸]',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          body: '  Hello\nworld  ',
+          isZh: false,
+        ),
+        'Hello world',
+      );
+      expect(
+        formatPushPreview(
+          eventType: EventTypes.Message,
+          unableToDecrypt: true,
+          isZh: true,
+        ),
+        '加密消息',
+      );
+    },
+  );
 }

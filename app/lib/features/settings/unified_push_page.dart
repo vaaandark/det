@@ -85,7 +85,45 @@ class UnifiedPushPage extends StatelessWidget {
                           ? context.l10n.unifiedPushEnabled
                           : context.l10n.unifiedPushAndroidOnly,
                     ),
-                    if (PushService.distributor != null) ...[
+                    if (PushService.availableDistributors.length > 1) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        context.l10n.unifiedPushDistributor,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final dist in PushService.availableDistributors)
+                            ChoiceChip(
+                              label: Text(dist),
+                              selected: dist == PushService.distributor,
+                              onSelected: (selected) async {
+                                if (!selected ||
+                                    dist == PushService.distributor) {
+                                  return;
+                                }
+                                try {
+                                  await PushService.selectDistributor(dist);
+                                } catch (error) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        context.l10n.unifiedPushFailed(
+                                          '$error',
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ] else if (PushService.distributor != null) ...[
                       const SizedBox(height: 12),
                       _field(
                         context,

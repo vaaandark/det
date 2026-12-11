@@ -16,6 +16,7 @@ abstract final class PushService {
   );
   static String? endpoint;
   static String? distributor;
+  static List<String> availableDistributors = const [];
   static String? error;
 
   static bool get supported => false;
@@ -23,6 +24,7 @@ abstract final class PushService {
   static Future<void> init() async {}
   static void attachClient(Client? client) {}
   static Future<void> refreshDistributors() async {}
-  static Future<void> enable() async {}
+  static Future<void> selectDistributor(String name) async {}
+  static Future<void> enable({String? preferredDistributor}) async {}
   static Future<void> disable() async {}
 }

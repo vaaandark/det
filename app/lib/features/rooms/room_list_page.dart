@@ -94,6 +94,11 @@ class _RoomListPageState extends State<RoomListPage> {
   void initState() {
     super.initState();
     DetNotifications.onOpenRoom = _openRoomById;
+    DetNotifications.onMarkRoomRead = _markRoomReadById;
+    DetNotifications.onReplyRoom = _replyToRoomFromNotification;
+    DetNotifications.onOpenIncomingCall = _openActiveCallFromNotification;
+    DetNotifications.onDeclineIncomingCall =
+        DetVoip.instance.hangupOrRejectActive;
     PushService.attachClient(widget.client);
     DetVoip.instance.attachClient(widget.client);
     DetVoip.instance.onOpenCall = _openCallPage;
@@ -141,6 +146,10 @@ class _RoomListPageState extends State<RoomListPage> {
     }
     DetVoip.instance.attachClient(null);
     DetNotifications.onOpenRoom = null;
+    DetNotifications.onMarkRoomRead = null;
+    DetNotifications.onReplyRoom = null;
+    DetNotifications.onOpenIncomingCall = null;
+    DetNotifications.onDeclineIncomingCall = null;
     DetNotifications.activeRoomId.value = null;
     setBrowserTabTitle('det');
     _syncSub?.cancel();
@@ -217,6 +226,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (room.markedUnread) {
         await room.markUnread(false);
       }
+      unawaited(DetNotifications.cancelRoom(room.id));
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
@@ -224,6 +234,41 @@ class _RoomListPageState extends State<RoomListPage> {
         SnackBar(content: Text(context.l10n.actionFailed('$error'))),
       );
     }
+  }
+
+  Future<void> _markRoomReadById(String roomId) async {
+    final room = widget.client.getRoomById(RoomId(roomId));
+    if (room == null) return;
+    await _markRoomRead(room);
+  }
+
+  Future<void> _replyToRoomFromNotification(String roomId, String text) async {
+    final room = widget.client.getRoomById(RoomId(roomId));
+    if (room == null) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await room.sendTextEvent(trimmed);
+    final last = room.lastEvent;
+    if (last != null && last.status.isSent && !last.eventId.startsWith('~')) {
+      try {
+        await room.setReadMarker(
+          last.eventId,
+          mRead: last.eventId,
+          public: widget.settings.sendPublicReceipts,
+        );
+      } catch (_) {}
+    }
+    if (room.markedUnread) {
+      try {
+        await room.markUnread(false);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _openActiveCallFromNotification() async {
+    final active = DetVoip.instance.activeCall;
+    if (active == null || !mounted) return;
+    _openCallPage(active);
   }
 
   Future<void> _markRoomUnread(Room room) async {
@@ -579,10 +624,18 @@ class _RoomListPageState extends State<RoomListPage> {
       if (current > previous &&
           room.pushRuleState != PushRuleState.dontNotify &&
           DetNotifications.shouldNotifyRoom(room.id)) {
+        final l10n = context.l10n;
         DetNotifications.show(
           roomId: room.id,
           title: roomName(room),
-          body: previewFor(room, context.l10n),
+          body: notificationBodyFor(room, l10n),
+          senderName: notificationSenderFor(room),
+          isGroup: !room.isDirectChat,
+          isMention: room.highlightCount > 0,
+          timestamp: room.lastEvent?.originServerTs,
+          replyLabel: l10n.reply,
+          replyHint: l10n.messageHint,
+          markReadLabel: l10n.markAsRead,
         );
       }
       _lastCounts[room.id] = current;
