@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a new feature, UX improvement, or Matrix MSC
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the desired behavior or UX.
+    validations:
+      required: true
+  - type: input
+    id: msc
+    attributes:
+      label: Related Matrix Spec / MSC (optional)
+      placeholder: "e.g. MSC4143, MSC3814"

@@ -4,13 +4,13 @@
 
 # det
 
-跨平台 [Matrix](https://matrix.org) 客户端，单套 Flutter 代码覆盖 **Linux · Windows · Android · Web**。
+跨平台 [Matrix](https://matrix.org) 客户端，单套 Flutter 代码覆盖 **Linux · Windows · Android · Web (Wasm)**。
 
 [![build](https://github.com/vaaandark/det/actions/workflows/build.yml/badge.svg)](https://github.com/vaaandark/det/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/vaaandark/det)](https://github.com/vaaandark/det/releases/latest)
 [![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-[在线体验](https://vaaandark.top/det/) · [下载](#下载) · [特性](#特性) · [开发](#开发) · [功能对照](docs/cinny-parity.md) · [架构说明](docs/architecture.md)
+[在线体验](https://vaaandark.top/det/) · [下载](#下载) · [特性](#特性) · [开发与测试](#开发与测试) · [协议支持](docs/protocol-support.md) · [架构](docs/architecture.md) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -20,39 +20,43 @@
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| **Android** | [`det-android.apk`](https://github.com/vaaandark/det/releases/latest/download/det-android.apk) | 固定 release keystore 签名，支持覆盖安装与应用内更新 |
-| **Windows (x64)** | [`det-windows-x64.zip`](https://github.com/vaaandark/det/releases/latest/download/det-windows-x64.zip) | 解压运行 `det.exe`，支持应用内自动替换重启 |
+| **Android** | [`det-android.apk`](https://github.com/vaaandark/det/releases/latest/download/det-android.apk) | 固定 release keystore 签名，支持覆盖安装、应用内更新、长按会话快捷方式与通知栏直接回复 |
+| **Windows (x64)** | [`det-windows-x64.zip`](https://github.com/vaaandark/det/releases/latest/download/det-windows-x64.zip) | 解压运行 `det.exe`，支持 SHA-256 校验后原地热替换重启 |
 | **Linux (x64)** | [`det-linux-x64.tar.gz`](https://github.com/vaaandark/det/releases/latest/download/det-linux-x64.tar.gz) | 解压运行 `./det`（音视频播放依赖系统 `libmpv`） |
 | **Web (Wasm)** | [在线打开](https://vaaandark.top/det/) · [`det-web.zip`](https://github.com/vaaandark/det/releases/latest/download/det-web.zip) | GitHub Pages 自动部署（`dart2wasm` + `skwasm`，旧浏览器自动回退 JS）；也支持静态包自托管 |
 
 ## 特性
 
-- **端到端加密**：四端内置 `vodozemac`（原生 FFI / Web WASM），支持交叉签名、密钥备份、SAS 表情验证、二维码验证与 Megolm 密钥导入导出。
-- **消息与媒体**：Markdown / 代码块 / 剧透 / KaTeX、Telegram 风格链接预览、原图上传与画廊灯箱、桌面/Web 剪贴板粘贴与拖拽上传、语音录制与倍速播放、自定义表情与贴纸（MSC2545）、投票、位置、话题线程、批量转发与撤回。
-- **通话**：内置 Matrix WebRTC 1:1 语音/视频通话（含画中画与前台浮窗），兼容 Jitsi 群组会议。
-- **空间与发现**：Spaces 嵌套大厅、私聊独立分组、公开房间探索、全局与房间内搜索（兼容 E2EE 本地解密检索）、命令面板（`Ctrl/Cmd+K`）。
-- **多端与安全**：多账号独立库隔离、4 套主题 × 明暗模式、气泡/消息流双排版、应用锁（PIN + 生物识别）、自定义代理、Android UnifiedPush 推送与系统分享/相册保存。
+- **现代同步与认证**：原生 **MSC4186 Simplified Sliding Sync**（兼容 Synapse/Tuwunel 无状态 schema、断pos自愈与 404 自动回退 `/v3/sync`），支持 **Matrix Native OIDC / MAS（MSC2964/2966）**、多 IdP SSO 与密码/Token 注册。
+- **端到端加密**：四端内置 Rust `vodozemac`（原生 FFI / Web WASM），支持交叉签名、密钥备份、SAS 表情/数字验证、二维码生成与相机扫码验证、Megolm 密钥文件导入导出及 **MSC3814 Dehydrated Devices**。
+- **消息与媒体**：Markdown / 代码块 / 剧透 / KaTeX、SSRF 防护的 Telegram 风格链接预览、原图上传与画廊灯箱、桌面/Web 剪贴板粘贴与拖拽上传、波形语音录制（MSC3245）与倍速播放、自定义表情与贴纸（MSC2545）、投票（MSC3381）、静态与实时位置共享（MSC3672）、话题线程（MSC3440）、批量转发与撤回。
+- **音视频通话**：内置 Matrix WebRTC 1:1 语音/视频通话（MSC2746，含画中画与前台浮窗），支持 **MatrixRTC / LiveKit（MSC4143）**、Element Call 协作与 Jitsi 群组会议。
+- **空间与效率**：Spaces 嵌套大厅、懒加载房间列表、私聊独立分组、公开房间探索、服务端 + E2EE 本地解密混合搜索、命令面板（`Ctrl/Cmd+K`）。
+- **多端与安全**：多账号独立库与缓存隔离、4 套主题 × 明暗模式、气泡/消息流双排版、应用锁（PIN + 生物识别）、自定义代理、Android UnifiedPush 后台推送与 `MessagingStyle` 堆叠通知。
 
-完整能力清单与 Cinny 对标进度见 [docs/cinny-parity.md](docs/cinny-parity.md)。
+## 开发与测试
 
-## 开发
-
-依赖：Flutter `3.50+`（见 [`.flutter-version`](.flutter-version)）、Rust 工具链（编译 `flutter_vodozemac`），以及对应平台原生工具链（Linux 需 `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev`；Windows 需 VS 2022 C++；Android 需 Android SDK + JDK 17）。
+依赖：Flutter（版本见 [`.flutter-version`](.flutter-version)）、Rust 工具链（编译 `flutter_vodozemac`），以及对应平台原生工具链（Linux 需 `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev`；Windows 需 VS 2022 C++；Android 需 Android SDK + JDK 17）。
 
 ```bash
 make setup        # 安装依赖并生成 l10n
 make run          # 运行 Linux 桌面端（Web: make run-web）
-make check        # 格式检查 + flutter analyze + flutter test + 敏感串扫描
+make check        # 格式检查 + flutter analyze + 全量测试 + 敏感串扫描
+make bench        # Dart VM 协议性能基准 + Flutter 大规模 UI 性能基准
+make coverage     # 采集 LCOV 覆盖率并校验分层门禁（Overall>=52% / core>=56% / ui>=72%）
 ```
 
-常用构建与验证命令：`make build-linux`、`make build-windows`（WSL 下 `make win-build`）、`make build-web`、`make apk`、`make smoke`、`make hooks`。全部目标见 [Makefile](Makefile)。
+全部构建与测试目标见 [Makefile](Makefile)，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 文档
 
-- [docs/cinny-parity.md](docs/cinny-parity.md) — 与 `cinnyapp/cinny` 的逐项功能对照与路线图
-- [docs/architecture.md](docs/architecture.md) — 模块分层、跨端桥接与存储设计
+- [docs/architecture.md](docs/architecture.md) — 分层架构、Sliding Sync 数据流、多账号隔离与原生桥接
+- [docs/protocol-support.md](docs/protocol-support.md) — Matrix Spec 与 MSC 协议支持矩阵
+- [docs/TESTING.md](docs/TESTING.md) — 对标 Element X / Cinny 的 L1–L5 测试金字塔、覆盖率门禁与性能基准
+- [docs/cinny-parity.md](docs/cinny-parity.md) — 与 Element X / Cinny 的逐项功能对照与路线图
 - [docs/windows-dev.md](docs/windows-dev.md) — WSL / Windows 本地构建与调试
 - [docs/windows-text.md](docs/windows-text.md) — 打包字体策略与 Windows 文本渲染
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ## 许可
 

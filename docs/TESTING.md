@@ -24,7 +24,7 @@ CI runs `flutter test --coverage` on every push and pull request and executes `s
 2. Publish a per-layer Markdown coverage table and lowest-covered module list to the GitHub Actions job summary, and upload `coverage-lcov` as a workflow artifact.
 3. Enforce minimum coverage floors (**Overall >= 52%**, **`core/` >= 56%**, **`ui/` >= 72%**) so coverage never silently regresses.
 
-### Verified CI Coverage Baseline (LCOV, 230 tests)
+### Verified CI Coverage Baseline (LCOV, 233 tests)
 
 | Layer | Covered / Total Lines | Coverage |
 | --- | ---: | ---: |
