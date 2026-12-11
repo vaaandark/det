@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/network_monitor.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
@@ -154,7 +155,7 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
         chunk.roomId,
         via: via.isEmpty ? null : via,
       );
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       setState(() => _joining.remove(chunk.roomId));
       final room = widget.client.getRoomById(RoomId(joinedId));

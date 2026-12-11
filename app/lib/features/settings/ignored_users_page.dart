@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/room_avatar.dart';
@@ -55,7 +56,7 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
     setState(() => _busy = true);
     try {
       await widget.client.ignoreUser(UserId(target));
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.userIgnored);
       setState(() {});
@@ -71,7 +72,7 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
     setState(() => _busy = true);
     try {
       await widget.client.unignoreUser(userId);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       DetToast.show(context, context.l10n.userUnignored);
       setState(() {});
@@ -109,7 +110,8 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
           constraints: const BoxConstraints(maxWidth: 620),
           child: RefreshIndicator(
             onRefresh: () async {
-              await widget.client.oneShotSync().catchError((_) {});
+              await SlidingSyncController.syncOnce(widget.client)
+                  .catchError((_) {});
               if (mounted) setState(() {});
             },
             child: ListView(

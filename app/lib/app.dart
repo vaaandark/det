@@ -111,11 +111,12 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
       previous = null;
     }
 
-    Client? created;
+    DetMatrixClient? created;
     try {
       created = await DetClient.create(accountId: account.id);
       final client = created;
       if (widget.settings.syncTransportMode == SyncTransportMode.auto) {
+        client.suppressStandardSync = true;
         client.backgroundSync = false;
       }
       await client.init(waitForFirstSync: false);

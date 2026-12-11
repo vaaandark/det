@@ -243,6 +243,7 @@ class DetNetworkController extends ChangeNotifier {
       if (client != null) {
         client.backgroundSync = false;
       }
+      SlidingSyncController.instance.setOfflinePaused(true);
       DetProxy.resetConnections();
       return;
     }
@@ -421,19 +422,15 @@ class DetNetworkController extends ChangeNotifier {
     try {
       if (useSlidingSync) {
         // Sliding Sync owns its own long-poll socket; reset connections and
-        // wake its poll loop without re-enabling the built-in standard /sync.
+        // wake its poll loop with an immediate timeout=0 probe without
+        // re-enabling the built-in standard /sync. SyncStatus.finished will
+        // transition state back to connected and bump reconnectEpoch once the
+        // homeserver actually responds.
         DetProxy.resetConnections();
         if (!client.isLogged()) return;
+        SlidingSyncController.instance.setOfflinePaused(false);
         SlidingSyncController.instance.reconnectNow();
         succeeded = true;
-        _consecutiveErrors = 0;
-        _lastError = null;
-        final recovered =
-            _hadSyncInterruption || _state != SyncConnectionState.connected;
-        _hadSyncInterruption = false;
-        if (recovered) {
-          reconnectEpoch.value++;
-        }
         return;
       }
       // 1. Stop the old sync loop first, then force-close dead keep-alive sockets.

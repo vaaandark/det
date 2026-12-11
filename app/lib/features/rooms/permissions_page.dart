@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
@@ -101,7 +102,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
   }
 
   Future<void> _refresh() async {
-    await room.client.oneShotSync().catchError((_) {});
+    await SlidingSyncController.syncOnce(room.client).catchError((_) {});
     if (!mounted) return;
     setState(_reload);
   }

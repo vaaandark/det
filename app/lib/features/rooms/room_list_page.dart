@@ -274,7 +274,7 @@ class _RoomListPageState extends State<RoomListPage> {
       } else if (lowPriority == false) {
         await room.setLowPriority(false);
       }
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
@@ -351,7 +351,7 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _setRoomPushRule(Room room, PushRuleState state) async {
     try {
       await room.setPushRuleState(state);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
@@ -1473,7 +1473,8 @@ class _RoomListPageState extends State<RoomListPage> {
               .waitForRoomInSync(roomId, join: true)
               .timeout(const Duration(seconds: 6));
         } catch (_) {
-          await widget.client.oneShotSync().catchError((_) {});
+          await SlidingSyncController.syncOnce(widget.client)
+              .catchError((_) {});
         }
       }
       if (!mounted) return;
@@ -1519,7 +1520,7 @@ class _RoomListPageState extends State<RoomListPage> {
 
     try {
       final roomId = await widget.client.joinRoom(target);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       final room = widget.client.getRoomById(RoomId(roomId));
       if (room != null) {
@@ -1536,7 +1537,7 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _joinChild(({String roomId, List<String> via}) child) async {
     try {
       await widget.client.joinRoom(child.roomId, via: child.via);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       final room = widget.client.getRoomById(RoomId(child.roomId));
       if (room != null) _openRoom(room);
@@ -1819,7 +1820,7 @@ class _RoomListPageState extends State<RoomListPage> {
 
     try {
       final roomId = await widget.client.joinRoom(target);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       final room = widget.client.getRoomById(RoomId(roomId));
       if (room == null) return;
@@ -1895,12 +1896,12 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _setSpaceChild(Room space, Room child) async {
     try {
       await space.setSpaceChild(child.id);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       setState(() {});
       DetToast.show(context, context.l10n.spaceChildAdded);
     } catch (error) {
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       setState(() {});
       DetToast.show(context, context.l10n.spaceManageFailed('$error'));
@@ -1910,7 +1911,7 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _removeFromSpace(Room space, Room child) async {
     try {
       await space.removeSpaceChild(child.id);
-      await widget.client.oneShotSync();
+      await SlidingSyncController.syncOnce(widget.client);
       if (!mounted) return;
       setState(() {});
       DetToast.show(context, context.l10n.spaceChildRemoved);

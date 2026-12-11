@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/controllers.dart';
@@ -365,7 +366,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
       // Account data is only cached after a sync, so refresh before reading
       // the pack back for the picker.
       try {
-        await widget.room.client.oneShotSync(
+        await SlidingSyncController.syncOnce(
+          widget.room.client,
           timeout: const Duration(seconds: 10),
         );
       } catch (_) {
@@ -568,7 +570,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
         );
       }
       try {
-        await widget.room.client.oneShotSync(
+        await SlidingSyncController.syncOnce(
+          widget.room.client,
           timeout: const Duration(seconds: 10),
         );
       } catch (_) {}

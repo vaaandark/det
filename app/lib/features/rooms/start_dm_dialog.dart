@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
@@ -107,7 +108,8 @@ class _StartDmDialogState extends State<_StartDmDialog> {
               .waitForRoomInSync(roomId, join: true)
               .timeout(const Duration(seconds: 6));
         } catch (_) {
-          await widget.client.oneShotSync().catchError((_) {});
+          await SlidingSyncController.syncOnce(widget.client)
+              .catchError((_) {});
         }
       }
       if (!mounted) return;

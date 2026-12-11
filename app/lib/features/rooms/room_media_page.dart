@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/network_monitor.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
@@ -98,7 +99,8 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
 
   Future<void> _refreshGallery() async {
     try {
-      await widget.room.client.oneShotSync(
+      await SlidingSyncController.syncOnce(
+        widget.room.client,
         timeout: const Duration(seconds: 10),
       );
     } catch (_) {}

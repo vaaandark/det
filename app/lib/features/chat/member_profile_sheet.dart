@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../../core/notifications.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/room_avatar.dart';
@@ -99,7 +100,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
     setState(() => _busy = true);
     try {
       final dmId = await _client.startDirectChat(_member.id);
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       Navigator.pop(context);
       DetNotifications.onOpenRoom?.call(dmId.toString());
@@ -121,7 +122,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
       } else {
         await _client.ignoreUser(_member.id);
       }
-      await _client.oneShotSync();
+      await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       widget.onChanged?.call();
       DetToast.show(
