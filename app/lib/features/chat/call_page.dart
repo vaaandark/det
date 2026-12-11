@@ -307,6 +307,22 @@ class _CallPageState extends State<CallPage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _toggleScreenShare() async {
+    try {
+      final currentlySharing = _session.localScreenSharingStream != null;
+      await _session.setScreensharingEnabled(!currentlySharing);
+      if (mounted) {
+        _syncStreams();
+        setState(() {});
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.callFailed('$error'))),
+      );
+    }
+  }
+
   void _snapPipCorner(Offset globalPosition, Size screenSize) {
     final onLeft = globalPosition.dx < screenSize.width / 2;
     final onTop = globalPosition.dy < screenSize.height / 2;
@@ -520,10 +536,14 @@ class _CallPageState extends State<CallPage> {
                             cameraOn: _hasLocalVideo,
                             speakerOn: DetVoip.instance.speakerOn,
                             showSpeaker: _isMobile,
+                            screenSharing:
+                                _session.localScreenSharingStream != null,
+                            showScreenShare: !_isMobile,
                             ended: _session.callHasEnded,
                             onToggleMic: _toggleMic,
                             onToggleCamera: _toggleCamera,
                             onToggleSpeaker: _toggleSpeaker,
+                            onToggleScreenShare: _toggleScreenShare,
                             onHangup: _declineOrHangup,
                           ),
                   ),
@@ -653,10 +673,13 @@ class _ActiveControls extends StatelessWidget {
     required this.cameraOn,
     required this.speakerOn,
     required this.showSpeaker,
+    required this.screenSharing,
+    required this.showScreenShare,
     required this.ended,
     required this.onToggleMic,
     required this.onToggleCamera,
     required this.onToggleSpeaker,
+    required this.onToggleScreenShare,
     required this.onHangup,
   });
 
@@ -664,10 +687,13 @@ class _ActiveControls extends StatelessWidget {
   final bool cameraOn;
   final bool speakerOn;
   final bool showSpeaker;
+  final bool screenSharing;
+  final bool showScreenShare;
   final bool ended;
   final VoidCallback onToggleMic;
   final VoidCallback onToggleCamera;
   final VoidCallback onToggleSpeaker;
+  final VoidCallback onToggleScreenShare;
   final VoidCallback onHangup;
 
   @override
@@ -696,6 +722,20 @@ class _ActiveControls extends StatelessWidget {
           foreground: cameraOn ? Colors.black : Colors.white,
           onPressed: ended ? null : onToggleCamera,
         ),
+        if (showScreenShare)
+          _CallActionButton(
+            icon: screenSharing
+                ? Icons.stop_screen_share_rounded
+                : Icons.screen_share_rounded,
+            label: screenSharing
+                ? l10n.groupCallStopScreenShare
+                : l10n.groupCallScreenShare,
+            background: screenSharing
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.16),
+            foreground: screenSharing ? Colors.black : Colors.white,
+            onPressed: ended ? null : onToggleScreenShare,
+          ),
         if (showSpeaker)
           _CallActionButton(
             icon: speakerOn ? Icons.volume_up : Icons.hearing,
