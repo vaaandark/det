@@ -3503,4 +3503,13 @@ void main() {
     expect(timeline['lazy_load_members'], isTrue);
     expect(timeline['unread_thread_notifications'], isTrue);
   });
+
+  test('mergeSyncedRecentEmojis keeps local MRU first and appends remote counts by frequency', () {
+    final merged = mergeSyncedRecentEmojis(
+      local: const ['🔥', '👍'],
+      remote: const {'❤️': 12, '👍': 20, '🎉': 5, '😂': 30},
+      maxItems: 4,
+    );
+    expect(merged, ['🔥', '👍', '😂', '❤️']);
+  });
 }

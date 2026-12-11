@@ -53,6 +53,7 @@ abstract final class DetClient {
       // non-blocked devices instead of silently skipping un-cross-signed
       // (even directly SAS-verified) devices.
       shareKeysWith: ShareKeysWith.all,
+      enableDehydratedDevices: true,
       enableLatexMarkdown: true,
       importantStateEvents: {
         EventTypes.RoomPinnedEvents,

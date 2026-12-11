@@ -94,17 +94,17 @@ Future<void> restoreCryptoIdentitySmart(Client client, String rawInput) async {
   await refreshSecretStorageAccountData(client);
 
   final keyIds = candidateSsssKeyIds(client);
+  String? usedKeyId;
   if (keyIds.length <= 1) {
-    await client.restoreCryptoIdentity(
-      cleaned,
-      keyIdentifier: keyIds.isEmpty ? null : keyIds.first,
-    );
+    usedKeyId = keyIds.isEmpty ? null : keyIds.first;
+    await client.restoreCryptoIdentity(cleaned, keyIdentifier: usedKeyId);
   } else {
     Object? firstError;
     var restored = false;
     for (final keyId in keyIds) {
       try {
         await client.restoreCryptoIdentity(cleaned, keyIdentifier: keyId);
+        usedKeyId = keyId;
         restored = true;
         break;
       } on InvalidPassphraseException catch (err) {
@@ -122,6 +122,17 @@ Future<void> restoreCryptoIdentitySmart(Client client, String rawInput) async {
   if (keyManager != null) {
     unawaited(keyManager.loadAllKeys().catchError((_) {}));
   }
+
+  // Set up / restore MSC3814 Dehydrated Device (best-effort; silently skipped
+  // if the homeserver does not implement dehydrated devices).
+  unawaited(
+    Future<void>(() async {
+      final ssss = client.encryption?.ssss.open(usedKeyId);
+      if (ssss == null) return;
+      await ssss.unlock(keyOrPassphrase: cleaned);
+      await client.dehydratedDeviceSetup(ssss);
+    }).catchError((_) {}),
+  );
 }
 
 /// Converts [error] (especially `InvalidPassphraseException`, whose upstream
