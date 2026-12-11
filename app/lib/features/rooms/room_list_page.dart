@@ -198,21 +198,33 @@ class _RoomListPageState extends State<RoomListPage> {
     if (ConversationShortcuts.instance.onOpenRoom == _openRoomById) {
       ConversationShortcuts.instance.onOpenRoom = null;
     }
-    PushService.attachClient(null);
-    RecentEmojis.instance.attachClient(null);
+    PushService.detachClient(widget.client);
+    RecentEmojis.instance.detachClient(widget.client);
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
     }
     if (DetVoip.instance.onOpenGroupCall == _openGroupCallPage) {
       DetVoip.instance.onOpenGroupCall = null;
     }
-    DetVoip.instance.attachClient(null);
-    DetNotifications.onOpenRoom = null;
-    DetNotifications.onMarkRoomRead = null;
-    DetNotifications.onReplyRoom = null;
-    DetNotifications.onOpenIncomingCall = null;
-    DetNotifications.onDeclineIncomingCall = null;
-    DetNotifications.activeRoomId.value = null;
+    DetVoip.instance.detachClient(widget.client);
+    if (DetNotifications.onOpenRoom == _openRoomById) {
+      DetNotifications.onOpenRoom = null;
+      DetNotifications.activeRoomId.value = null;
+    }
+    if (DetNotifications.onMarkRoomRead == _markRoomReadById) {
+      DetNotifications.onMarkRoomRead = null;
+    }
+    if (DetNotifications.onReplyRoom == _replyToRoomFromNotification) {
+      DetNotifications.onReplyRoom = null;
+    }
+    if (DetNotifications.onOpenIncomingCall ==
+        _openActiveCallFromNotification) {
+      DetNotifications.onOpenIncomingCall = null;
+    }
+    if (DetNotifications.onDeclineIncomingCall ==
+        DetVoip.instance.hangupOrRejectActive) {
+      DetNotifications.onDeclineIncomingCall = null;
+    }
     unawaited(LiveLocationController.instance.stopAll(sendStopEvents: false));
     setBrowserTabTitle('det');
     _syncSub?.cancel();

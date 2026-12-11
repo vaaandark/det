@@ -92,6 +92,7 @@ class _SearchPageState extends State<SearchPage> {
   String _query = '';
   String? _nextBatch;
   Categories? _categories;
+  int _searchSeq = 0;
 
   bool get _hasEncryptedRooms => widget.client.rooms.any(
     (room) =>
@@ -145,6 +146,7 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _search({bool more = false}) async {
     if (_query.isEmpty) return;
     if (more && (_nextBatch == null || _loadingMore)) return;
+    final seq = more ? _searchSeq : ++_searchSeq;
     setState(() {
       if (more) {
         _loadingMore = true;
@@ -154,27 +156,31 @@ class _SearchPageState extends State<SearchPage> {
     });
     final targetRoom = widget.room;
     if (targetRoom != null && targetRoom.encrypted && !more) {
+      Timeline? timeline;
       try {
-        final timeline = await targetRoom.getTimeline();
+        timeline = await targetRoom.getTimeline();
         for (var round = 0; round < 3; round++) {
+          if (!mounted || seq != _searchSeq) return;
           if (!timeline.canRequestHistory || timeline.events.length >= 250) {
             break;
           }
           await timeline.requestHistory(historyCount: 80).catchError((_) {});
         }
         final localHits = searchTimelineLocally(timeline, _query);
-        if (!mounted) return;
+        if (!mounted || seq != _searchSeq) return;
         setState(() {
           _hits.addAll(localHits);
           _nextBatch = null;
           _loading = false;
         });
       } catch (error) {
-        if (!mounted) return;
+        if (!mounted || seq != _searchSeq) return;
         setState(() {
           _error = error;
           _loading = false;
         });
+      } finally {
+        timeline?.cancelSubscriptions();
       }
       return;
     }
@@ -198,11 +204,15 @@ class _SearchPageState extends State<SearchPage> {
               ),
             );
       for (final room in encryptedRooms.take(30)) {
+        if (!mounted || seq != _searchSeq) return;
+        Timeline? timeline;
         try {
-          final timeline = await room.getTimeline();
+          timeline = await room.getTimeline();
           localEncryptedHits.addAll(searchTimelineLocally(timeline, _query));
         } catch (_) {
           // Skip rooms whose local cache cannot be read yet.
+        } finally {
+          timeline?.cancelSubscriptions();
         }
       }
     }
@@ -214,7 +224,7 @@ class _SearchPageState extends State<SearchPage> {
         nextBatch: more ? _nextBatch : null,
       );
       final roomEvents = response.searchCategories.roomEvents;
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       final serverHits = <SearchHit>[];
       for (final result in roomEvents?.results ?? const <Result>[]) {
         final event = result.result;
@@ -246,7 +256,7 @@ class _SearchPageState extends State<SearchPage> {
         }
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       if (!more && localEncryptedHits.isNotEmpty) {
         setState(() {
           _hits
@@ -257,7 +267,7 @@ class _SearchPageState extends State<SearchPage> {
         setState(() => _error = error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && seq == _searchSeq) {
         setState(() {
           _loading = false;
           _loadingMore = false;

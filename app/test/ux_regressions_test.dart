@@ -4181,4 +4181,33 @@ void main() {
       'Watch out: [剧透隐藏]',
     );
   });
+
+  test(
+    'every getTimeline() call site cancels subscriptions to prevent leaks',
+    () {
+      final libDir = Directory('lib');
+      expect(libDir.existsSync(), isTrue);
+      final offenders = <String>[];
+      for (final entity in libDir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final source = entity.readAsStringSync();
+        if (source.contains('getTimeline(') &&
+            !source.contains('cancelSubscriptions(')) {
+          offenders.add(entity.path);
+        }
+      }
+      expect(offenders, isEmpty);
+    },
+  );
+
+  test(
+    'DetNotifications.clearAll resets active room and notification state',
+    () async {
+      DetNotifications.resetTestState();
+      DetNotifications.activeRoomId.value = '!acctA:example.org';
+      await DetNotifications.clearAll();
+      expect(DetNotifications.activeRoomId.value, isNull);
+      expect(DetNotifications.takePendingRoom(), isNull);
+    },
+  );
 }

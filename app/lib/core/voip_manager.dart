@@ -199,6 +199,13 @@ class DetVoip extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Detaches only if [client] is still the currently attached instance,
+  /// preventing a disposing previous-account widget from clobbering the new one.
+  void detachClient(Client client) {
+    if (!identical(_client, client)) return;
+    attachClient(null);
+  }
+
   /// Requests Android runtime mic (and optionally camera) permissions before
   /// calling `getUserMedia`. Returns `true` on desktop/web or if granted.
   static Future<bool> requestCallPermissions({required bool video}) async {

@@ -66,9 +66,20 @@ class _SecurityPageState extends State<SecurityPage> {
     _load();
   }
 
-  /// Bootstrapping cross-signing may ask for the account password.
+  /// Bootstrapping cross-signing or deleting devices may request UIA.
+  /// Automatically completes `m.login.dummy` (used during post-login grace
+  /// windows and passwordless/OIDC accounts) before falling back to password.
   Future<void> _handleUia(UiaRequest<dynamic> uia) async {
     final l10n = context.l10n;
+    if (uia.nextStages.contains(AuthenticationTypes.dummy)) {
+      await uia.completeStage(
+        AuthenticationData(
+          type: AuthenticationTypes.dummy,
+          session: uia.session,
+        ),
+      );
+      return;
+    }
     if (!uia.nextStages.contains(AuthenticationTypes.password)) {
       uia.cancel(Exception(l10n.unsupportedUia(uia.nextStages.join(', '))));
       return;

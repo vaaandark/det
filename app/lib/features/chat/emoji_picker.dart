@@ -78,6 +78,11 @@ class RecentEmojis extends ChangeNotifier {
     }
   }
 
+  void detachClient(Client client) {
+    if (!identical(_client, client)) return;
+    attachClient(null);
+  }
+
   /// Pulls `io.element.recent_emoji` from the attached Matrix client's account
   /// data and merges it into the local list.
   Future<void> syncFromClient() async {

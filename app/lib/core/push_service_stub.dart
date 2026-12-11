@@ -23,6 +23,7 @@ abstract final class PushService {
 
   static Future<void> init() async {}
   static void attachClient(Client? client) {}
+  static void detachClient(Client client) {}
   static Future<void> refreshDistributors() async {}
   static Future<void> selectDistributor(String name) async {}
   static Future<void> enable({String? preferredDistributor}) async {}
