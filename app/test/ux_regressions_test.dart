@@ -6,6 +6,7 @@ import 'package:det/core/app_updater.dart';
 import 'package:det/core/conversation_shortcuts.dart';
 import 'package:det/core/det_client.dart';
 import 'package:det/core/drafts.dart';
+import 'package:det/core/matrix_rtc_livekit.dart';
 import 'package:det/core/network_monitor.dart';
 import 'package:det/core/notifications.dart';
 import 'package:det/core/proxy_config.dart';
@@ -3511,5 +3512,28 @@ void main() {
       maxItems: 4,
     );
     expect(merged, ['🔥', '👍', '😂', '❤️']);
+  });
+
+  test('parseRtcFociFromWellKnown discovers MSC4143 LiveKit SFU foci and builds Element Call URL', () {
+    final foci = parseRtcFociFromWellKnown({
+      'm.homeserver': {'base_url': 'https://matrix.example.org'},
+      'org.matrix.msc4143.rtc_foci': [
+        {'type': 'unknown', 'url': 'https://ignored.example.org'},
+        {
+          'type': 'livekit',
+          'livekit_service_url': 'https://livekit-jwt.example.org',
+        },
+      ],
+    });
+    expect(foci.length, 1);
+    expect(foci.first.serviceUrl.toString(), 'https://livekit-jwt.example.org');
+
+    final url = buildElementCallLaunchUrl(
+      roomId: '!abc:example.org',
+      livekitServiceUrl: 'https://livekit-jwt.example.org',
+    );
+    expect(url.host, 'call.element.io');
+    expect(url.fragment, contains('perParticipantE2EE=true'));
+    expect(url.fragment, contains('livekit-jwt.example.org'));
   });
 }
