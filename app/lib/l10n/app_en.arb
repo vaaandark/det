@@ -1115,5 +1115,18 @@
   "groupCallLeave": "Leave",
   "groupCallScreenShare": "Share screen",
   "groupCallStopScreenShare": "Stop sharing",
-  "groupCallReturnBanner": "In group call · Tap to return"
+  "groupCallReturnBanner": "In group call · Tap to return",
+  "liveLocationDuration": "Share duration",
+  "liveLocationOnce": "Static pin",
+  "liveLocation15m": "Live 15m",
+  "liveLocation1h": "Live 1h",
+  "liveLocationSharingBanner": "Sharing live location ({minutes}m left)",
+  "@liveLocationSharingBanner": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "liveLocationStop": "Stop"
 }

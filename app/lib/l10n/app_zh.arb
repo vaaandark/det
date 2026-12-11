@@ -721,5 +721,11 @@
   "groupCallLeave": "离开",
   "groupCallScreenShare": "共享屏幕",
   "groupCallStopScreenShare": "停止共享",
-  "groupCallReturnBanner": "群组通话中 · 点击返回"
+  "groupCallReturnBanner": "群组通话中 · 点击返回",
+  "liveLocationDuration": "共享方式",
+  "liveLocationOnce": "单次位置",
+  "liveLocation15m": "实时 15 分钟",
+  "liveLocation1h": "实时 1 小时",
+  "liveLocationSharingBanner": "正在共享实时位置（剩余 {minutes} 分钟）",
+  "liveLocationStop": "停止"
 }
