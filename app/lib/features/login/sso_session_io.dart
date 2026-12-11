@@ -23,16 +23,19 @@ class SsoSession {
         request.response.headers.set(HttpHeaders.connectionHeader, 'close');
         if (uri.path != '/sso-callback') {
           request.response.statusCode = HttpStatus.notFound;
+          request.response.contentLength = 0;
           await request.response.close();
           return;
         }
-        request.response.headers.contentType = ContentType.html;
-        request.response.write(
+        final htmlBytes = utf8.encode(
           '<!doctype html><meta charset="utf-8">'
           '<title>det</title>'
           '<body style="font-family:sans-serif;padding:40px">'
           '<h2>登录完成</h2><p>可以关闭此页面并返回 det。</p></body>',
         );
+        request.response.headers.contentType = ContentType.html;
+        request.response.contentLength = htmlBytes.length;
+        request.response.add(htmlBytes);
         await request.response.flush();
         await request.response.close();
         if (!completer.isCompleted) {
@@ -53,12 +56,9 @@ class SsoSession {
     try {
       return await completer.future;
     } finally {
-      // Allow the flushed HTML response to finish draining on fast loopback
-      // before force-closing, and always force-close BEFORE cancelling `sub`
-      // so `HttpServer._onCancel` cannot block on `close(force: false)`.
       await Future<void>.delayed(const Duration(milliseconds: 20));
       await cancel();
-      await sub.cancel();
+      unawaited(sub.cancel());
     }
   }
 
