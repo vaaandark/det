@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
@@ -35,14 +36,21 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _fetch(reset: true);
   }
 
   @override
   void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     _queryController.dispose();
     _serverController.dispose();
     super.dispose();
+  }
+
+  void _onReconnected() {
+    if (!mounted || _loading || _error == null) return;
+    _fetch(reset: true);
   }
 
   Future<void> _fetch({required bool reset}) async {
@@ -233,45 +241,54 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
                           style: textTheme.bodySmall,
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        itemCount: _rooms.length + (_nextBatch == null ? 0 : 1),
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          if (index == _rooms.length) {
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Center(
-                                child: _loadingMore
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                    : RefreshIndicator(
+                        onRefresh: () => _fetch(reset: true),
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          itemCount:
+                              _rooms.length + (_nextBatch == null ? 0 : 1),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            if (index == _rooms.length) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Center(
+                                  child: _loadingMore
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : TextButton(
+                                          onPressed: () => _fetch(reset: false),
+                                          child: Text(context.l10n.loadMore),
                                         ),
-                                      )
-                                    : TextButton(
-                                        onPressed: () => _fetch(reset: false),
-                                        child: Text(context.l10n.loadMore),
-                                      ),
-                              ),
+                                ),
+                              );
+                            }
+                            final chunk = _rooms[index];
+                            final joined =
+                                widget.client
+                                    .getRoomById(RoomId(chunk.roomId))
+                                    ?.membership ==
+                                Membership.join;
+                            final joining = _joiningRoomId == chunk.roomId;
+                            return _PublicRoomCard(
+                              client: widget.client,
+                              chunk: chunk,
+                              joined: joined,
+                              joining: joining,
+                              onAction: () => _joinOrOpen(chunk),
                             );
-                          }
-                          final chunk = _rooms[index];
-                          final joined =
-                              widget.client
-                                  .getRoomById(RoomId(chunk.roomId))
-                                  ?.membership ==
-                              Membership.join;
-                          final joining = _joiningRoomId == chunk.roomId;
-                          return _PublicRoomCard(
-                            client: widget.client,
-                            chunk: chunk,
-                            joined: joined,
-                            joining: joining,
-                            onAction: () => _joinOrOpen(chunk),
-                          );
-                        },
+                          },
+                        ),
                       ),
               ),
             ],

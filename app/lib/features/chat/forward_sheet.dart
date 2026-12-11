@@ -270,6 +270,8 @@ class _ForwardRoomPickerState extends State<_ForwardRoomPicker> {
                     )
                   : ListView.builder(
                       shrinkWrap: true,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       itemCount: rooms.length,
                       itemBuilder: (context, index) {
