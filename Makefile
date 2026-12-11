@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := app
 
-.PHONY: help setup run run-web gen analyze format test test-core test-ui test-integration coverage check smoke smoke-crypto smoke-features seed-demo \
+.PHONY: help setup run run-web gen analyze format test test-core test-ui test-integration test-perf bench coverage check smoke smoke-crypto smoke-features seed-demo \
 	build-linux win-build win-run win-shot build-web apk verify-apk fonts check-secrets hooks clean
 
 help:
@@ -16,6 +16,8 @@ help:
 	@echo "  make test-core     L1 核心协议与状态机测试"
 	@echo "  make test-ui       L2 组件与页面交互测试"
 	@echo "  make test-integration L3 端到端 Mock Homeserver 集成测试"
+	@echo "  make test-perf     L5 引擎热点与大规模 UI 性能基准测试"
+	@echo "  make bench         运行 Dart VM 协议基准 + UI 规模基准并校验性能预算"
 	@echo "  make coverage      采集 LCOV 覆盖率并运行分层覆盖率门禁"
 	@echo "  make smoke          用 .env.local 做一次无界面登录冒烟测试"
 	@echo "  make smoke-crypto   验证 E2EE 身份（先 make build-linux 前的 debug 构建）"
@@ -69,6 +71,13 @@ test-ui:
 
 test-integration:
 	cd $(APP) && flutter test test/integration/
+
+test-perf:
+	cd $(APP) && flutter test test/perf/
+
+bench:
+	cd $(APP) && dart run tool/bench_protocol.dart --check --markdown
+	cd $(APP) && flutter test test/perf/benchmarks_test.dart
 
 coverage:
 	cd $(APP) && flutter test --coverage
