@@ -32,6 +32,7 @@ import '../chat/call_page.dart';
 import '../chat/chat_page.dart';
 import '../chat/emoji_picker.dart';
 import '../chat/forward_sheet.dart';
+import '../chat/group_call_page.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
 import 'explore_page.dart';
@@ -105,6 +106,7 @@ class _RoomListPageState extends State<RoomListPage> {
     RecentEmojis.instance.attachClient(widget.client);
     DetVoip.instance.attachClient(widget.client);
     DetVoip.instance.onOpenCall = _openCallPage;
+    DetVoip.instance.onOpenGroupCall = _openGroupCallPage;
     RoomDrafts.instance.ensureLoaded();
     RoomDrafts.instance.addListener(_onDraftsChanged);
     ShareReceiver.instance.ensureInitialized();
@@ -155,6 +157,9 @@ class _RoomListPageState extends State<RoomListPage> {
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
     }
+    if (DetVoip.instance.onOpenGroupCall == _openGroupCallPage) {
+      DetVoip.instance.onOpenGroupCall = null;
+    }
     DetVoip.instance.attachClient(null);
     DetNotifications.onOpenRoom = null;
     DetNotifications.onMarkRoomRead = null;
@@ -194,6 +199,13 @@ class _RoomListPageState extends State<RoomListPage> {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => CallPage(session: session)));
+  }
+
+  void _openGroupCallPage(GroupCallSession session) {
+    if (!mounted || DetVoip.instance.isGroupCallUiOpen) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => GroupCallPage(session: session)),
+    );
   }
 
   Future<void> _setRoomTag(

@@ -1093,5 +1093,27 @@
   "sendQueueRetryAll": "Retry all",
   "sendQueueDiscardAll": "Discard",
   "scanQrCode": "Scan QR code",
-  "invalidQrCode": "Not a valid Matrix verification QR code"
+  "invalidQrCode": "Not a valid Matrix verification QR code",
+  "groupCallTitle": "Group call",
+  "groupCallParticipants": "{count} in call",
+  "@groupCallParticipants": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupCallActiveBanner": "Group call in progress ({count})",
+  "@groupCallActiveBanner": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupCallJoin": "Join",
+  "groupCallLeave": "Leave",
+  "groupCallScreenShare": "Share screen",
+  "groupCallStopScreenShare": "Stop sharing",
+  "groupCallReturnBanner": "In group call · Tap to return"
 }

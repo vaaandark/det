@@ -59,6 +59,8 @@ abstract final class DetClient {
         EventTypes.RoomPinnedEvents,
         EventTypes.RoomJoinRules,
         EventTypes.HistoryVisibility,
+        EventTypes.GroupCallMember,
+        'im.ponies.room_emotes',
         'im.vector.modular.widgets',
         'm.widget',
       },
