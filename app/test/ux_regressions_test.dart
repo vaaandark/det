@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
@@ -35,6 +36,7 @@ import 'package:det/features/chat/voice_recorder.dart';
 import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/oidc_login.dart';
 import 'package:det/features/login/sso_providers.dart';
+import 'package:det/features/login/sso_session.dart';
 import 'package:det/features/rooms/explore_page.dart';
 import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
@@ -3566,4 +3568,186 @@ void main() {
     });
     expect(beacon['org.matrix.msc3488.ts'], 1700000030000);
   });
+
+  test(
+    'loopback SsoSession ignores /favicon.ico and resolves on /sso-callback',
+    () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final session = await startSsoSession();
+        final waitFuture = session.waitForOidcUri();
+        final httpClient = HttpClient()..findProxy = (_) => 'DIRECT';
+        try {
+          final favReq = await httpClient.getUrl(
+            session.redirectUri.replace(path: '/favicon.ico'),
+          );
+          final favRes = await favReq.close();
+          await favRes.drain<void>();
+          expect(favRes.statusCode, HttpStatus.notFound);
+
+          final cbUri = session.redirectUri.replace(
+            queryParameters: {'code': 'auth_code_1', 'state': 'pkce_state_1'},
+          );
+          final cbReq = await httpClient.getUrl(cbUri);
+          final cbRes = await cbReq.close();
+          await cbRes.drain<void>();
+          expect(cbRes.statusCode, HttpStatus.ok);
+
+          final received = await waitFuture.timeout(const Duration(seconds: 5));
+          final parsed = parseOidcCallbackParams(received);
+          expect(parsed.isSuccess, isTrue);
+          expect(parsed.code, 'auth_code_1');
+          expect(parsed.state, 'pkce_state_1');
+        } finally {
+          httpClient.close(force: true);
+          await session.cancel();
+        }
+      }, _PassthroughHttpOverrides());
+    },
+  );
+
+  test('live location beacons and MatrixRTC events format cleanly for notifications and push', () async {
+    final client = await _makeClient('det_ux_beacon_rtc_labels');
+    final room = Room(id: RoomId('!beacon:example.org'), client: client);
+    final l10n = AppLocalizationsZh();
+
+    final beacon = Event(
+      type: kBeaconEventType,
+      eventId: EventId(r'$b1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: buildBeaconLocationContent(
+        beaconInfoEventId: r'$info1',
+        latitude: 31.2304,
+        longitude: 121.4737,
+      ),
+    );
+    final beaconRoom = Room(
+      id: RoomId('!beacon_last:example.org'),
+      client: client,
+      lastEvent: beacon,
+    );
+    expect(notificationBodyFor(beaconRoom, l10n), l10n.location);
+    expect(systemEventLabel(beacon, l10n), l10n.location);
+    expect(formatPushPreview(eventType: kBeaconEventType, isZh: true), '[位置]');
+    expect(
+      formatPushPreview(eventType: kBeaconEventType, isZh: false),
+      '[Location]',
+    );
+
+    final rtcNotify = Event(
+      type: 'org.matrix.msc4075.call.notify',
+      eventId: EventId(r'$n1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: const {'application': 'm.call', 'call_id': 'g1'},
+    );
+    final rtcRoom = Room(
+      id: RoomId('!rtc_last:example.org'),
+      client: client,
+      lastEvent: rtcNotify,
+    );
+    expect(notificationBodyFor(rtcRoom, l10n), l10n.callInvite);
+    expect(systemEventLabel(rtcNotify, l10n), l10n.callInvite);
+    expect(
+      formatPushPreview(
+        eventType: 'org.matrix.msc4075.call.notify',
+        isZh: true,
+      ),
+      '来电邀请',
+    );
+    expect(
+      formatPushPreview(
+        eventType: 'org.matrix.msc4075.call.notify',
+        isZh: false,
+      ),
+      'Incoming call',
+    );
+
+    await client.dispose();
+  });
+
+  testWidgets('LocationCard renders MSC3672 live location beacon cleanly', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(
+      () => _makeClient('det_ux_beacon_card'),
+    ))!;
+    final room = Room(id: RoomId('!loccard:example.org'), client: client);
+    final beacon = Event(
+      type: kBeaconEventType,
+      eventId: EventId(r'$b_card'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: buildBeaconLocationContent(
+        beaconInfoEventId: r'$info_card',
+        latitude: 31.23041,
+        longitude: 121.47372,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('en'), Locale('zh')],
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: Center(child: LocationCard(event: beacon)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
+    expect(find.text('31.23041, 121.47372'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(client.dispose);
+  });
+
+  testWidgets(
+    'ChatPage mounts persistent voice hold gesture on idle composer',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = (await tester.runAsync(
+        () => _makeClient('det_ux_voice_gesture'),
+      ))!;
+      final room = Room(
+        id: RoomId('!voice:example.org'),
+        client: client,
+        membership: Membership.join,
+      );
+      final settings = AppSettings(
+        themeId: DetThemeId.lime,
+        themeMode: ThemeMode.light,
+        locale: const Locale('zh'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: AppSettingsScope(
+            settings: settings,
+            child: ChatPage(room: room),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('voice_hold_gesture')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(client.dispose);
+    },
+  );
 }
+
+class _PassthroughHttpOverrides extends HttpOverrides {}

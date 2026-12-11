@@ -80,8 +80,13 @@ String formatPushPreview({
   if (eventType == 'org.matrix.msc3381.poll.start') {
     return zh ? '[投票]' : '[Poll]';
   }
-  if (eventType == EventTypes.CallInvite) {
+  if (eventType == EventTypes.CallInvite ||
+      eventType == 'org.matrix.msc4075.call.notify' ||
+      eventType == 'm.call.notify') {
     return zh ? '来电邀请' : 'Incoming call';
+  }
+  if (eventType == 'org.matrix.msc3672.beacon') {
+    return zh ? '[位置]' : '[Location]';
   }
   if (eventType == EventTypes.Reaction) {
     return zh ? '回应了消息' : 'Reacted to a message';

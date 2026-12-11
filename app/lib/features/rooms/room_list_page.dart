@@ -34,6 +34,7 @@ import '../chat/chat_page.dart';
 import '../chat/emoji_picker.dart';
 import '../chat/forward_sheet.dart';
 import '../chat/group_call_page.dart';
+import '../chat/live_location_service.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
 import 'explore_page.dart';
@@ -168,6 +169,7 @@ class _RoomListPageState extends State<RoomListPage> {
     DetNotifications.onOpenIncomingCall = null;
     DetNotifications.onDeclineIncomingCall = null;
     DetNotifications.activeRoomId.value = null;
+    unawaited(LiveLocationController.instance.stopAll(sendStopEvents: false));
     setBrowserTabTitle('det');
     _syncSub?.cancel();
     _verificationSub?.cancel();
@@ -2348,6 +2350,7 @@ class _RoomListPageState extends State<RoomListPage> {
     );
     if (confirmed != true) return;
     try {
+      await LiveLocationController.instance.stopAll();
       await widget.client.logout();
     } catch (error) {
       if (!mounted) return;

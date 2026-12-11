@@ -299,7 +299,15 @@ class LocationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final coords = _coordinates;
-    final description = event.body.trim();
+    final isBeacon = event.type == 'org.matrix.msc3672.beacon';
+    final rawBody = event.content['body'];
+    final locationObj = event.content['org.matrix.msc3488.location'];
+    final locDesc = locationObj is Map && locationObj['description'] is String
+        ? (locationObj['description'] as String).trim()
+        : '';
+    final description = locDesc.isNotEmpty
+        ? locDesc
+        : (rawBody is String ? rawBody.trim() : '');
     final coordinateText = coords == null
         ? null
         : '${coords.latitude.toStringAsFixed(5)}, '
@@ -331,11 +339,34 @@ class LocationCard extends StatelessWidget {
                 ),
                 Center(
                   child: Icon(
-                    Icons.location_on,
+                    isBeacon ? Icons.my_location_rounded : Icons.location_on,
                     size: 38,
                     color: context.det.accent,
                   ),
                 ),
+                if (isBeacon)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.det.accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        context.l10n.location,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
