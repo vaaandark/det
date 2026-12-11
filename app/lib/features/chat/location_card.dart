@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -62,11 +63,19 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
           permission == LocationPermission.deniedForever) {
         throw Exception(l10n.locationPermissionDenied);
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
-      );
+      Position position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 12),
+          ),
+        );
+      } catch (_) {
+        final fallback = await Geolocator.getLastKnownPosition();
+        if (fallback == null) rethrow;
+        position = fallback;
+      }
       if (!mounted) return;
       _latitude.text = position.latitude.toStringAsFixed(6);
       _longitude.text = position.longitude.toStringAsFixed(6);
@@ -217,15 +226,41 @@ class LocationCard extends StatelessWidget {
   Future<void> _open(BuildContext context) async {
     final coords = _coordinates;
     if (coords == null) return;
+    final lat = coords.latitude.toString();
+    final lon = coords.longitude.toString();
+    final label = event.body.trim();
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final query = label.isNotEmpty ? '$lat,$lon($label)' : '$lat,$lon';
+      final geoUri = Uri(
+        scheme: 'geo',
+        path: '$lat,$lon',
+        queryParameters: {'q': query},
+      );
+      try {
+        if (await launchUrl(geoUri, mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      } catch (_) {}
+    }
+
     final uri = Uri.https('www.openstreetmap.org', '/', {
-      'mlat': coords.latitude.toString(),
-      'mlon': coords.longitude.toString(),
+      'mlat': lat,
+      'mlon': lon,
     });
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       // No URL handler available.
     }
+  }
+
+  Future<void> _copyCoordinates(BuildContext context, String text) async {
+    HapticFeedback.selectionClick();
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
   @override
@@ -284,9 +319,13 @@ class LocationCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 if (coordinateText != null)
-                  Text(
-                    coordinateText,
-                    style: Theme.of(context).textTheme.labelSmall,
+                  GestureDetector(
+                    onLongPress: () =>
+                        _copyCoordinates(context, coordinateText),
+                    child: Text(
+                      coordinateText,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
                   ),
                 Align(
                   alignment: Alignment.centerRight,

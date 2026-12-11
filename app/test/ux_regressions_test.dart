@@ -18,6 +18,7 @@ import 'package:det/features/chat/location_card.dart';
 import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/chat/message_sheets.dart';
+import 'package:det/features/chat/reaction_picker.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/sso_providers.dart';
@@ -2634,4 +2635,12 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('mergeQuickReactions prioritizes recent emojis without duplicates', () {
+    final merged = mergeQuickReactions(['🚀', '😂', '🚀', '💯']);
+    expect(merged.length, 10);
+    expect(merged.take(3).toList(), ['🚀', '😂', '💯']);
+    expect(merged.toSet().length, 10);
+    expect(merged.contains('👍'), isTrue);
+  });
 }

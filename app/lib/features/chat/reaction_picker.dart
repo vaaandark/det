@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/theme.dart';
 import 'emoji_data.dart';
+import 'emoji_picker.dart';
 import 'image_packs.dart';
 
 const List<String> _kQuickReactions = [
@@ -18,6 +22,19 @@ const List<String> _kQuickReactions = [
   '🙏',
   '✅',
 ];
+
+/// Builds the top 10 quick-reaction glyphs by placing the user's most recently
+/// used emojis ahead of the curated defaults without duplicates.
+List<String> mergeQuickReactions(List<String> recent) {
+  final out = <String>[];
+  final seen = <String>{};
+  for (final glyph in [...recent, ..._kQuickReactions]) {
+    if (glyph.isEmpty || !seen.add(glyph)) continue;
+    out.add(glyph);
+    if (out.length >= _kQuickReactions.length) break;
+  }
+  return out;
+}
 
 /// Opens a reaction picker sheet with quick-tap emojis, custom room/user
 /// emotes, and searchable access to the full 1900+ Twemoji catalog.
@@ -60,6 +77,8 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
   @override
   void initState() {
     super.initState();
+    RecentEmojis.instance.ensureLoaded();
+    RecentEmojis.instance.addListener(_onRecentChanged);
     EmojiCatalog.load().then((catalog) {
       if (mounted) setState(() => _catalog = catalog);
     });
@@ -67,8 +86,21 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
 
   @override
   void dispose() {
+    RecentEmojis.instance.removeListener(_onRecentChanged);
     _search.dispose();
     super.dispose();
+  }
+
+  void _onRecentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _choose(String key, {bool recordRecent = true}) {
+    HapticFeedback.selectionClick();
+    if (recordRecent) {
+      unawaited(RecentEmojis.instance.record(key));
+    }
+    widget.onSelect(key);
   }
 
   @override
@@ -128,6 +160,7 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
           ),
           Flexible(
             child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,9 +174,11 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                       crossAxisSpacing: 6,
                       childAspectRatio: 1.25,
                       children: [
-                        for (final emoji in _kQuickReactions)
+                        for (final emoji in mergeQuickReactions(
+                          RecentEmojis.instance.emojis,
+                        ))
                           _EmojiTile(
-                            onTap: () => widget.onSelect(emoji),
+                            onTap: () => _choose(emoji),
                             child: Text(
                               emoji,
                               style: DetTheme.emojiTextStyle(22),
@@ -165,8 +200,10 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                       children: [
                         for (final emote in filteredCustom)
                           _EmojiTile(
-                            onTap: () =>
-                                widget.onSelect(':${emote.shortcode}:'),
+                            onTap: () => _choose(
+                              ':${emote.shortcode}:',
+                              recordRecent: false,
+                            ),
                             child: CustomEmojiImage(emoji: emote, size: 28),
                           ),
                       ],
@@ -197,7 +234,7 @@ class _ReactionPickerSheetState extends State<_ReactionPickerSheet> {
                         for (final entry in filteredEmojis)
                           _EmojiTile(
                             size: 42,
-                            onTap: () => widget.onSelect(entry.emoji),
+                            onTap: () => _choose(entry.emoji),
                             child: Text(
                               entry.emoji,
                               style: DetTheme.emojiTextStyle(21),
