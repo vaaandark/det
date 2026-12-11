@@ -421,9 +421,15 @@ class _ChatPageState extends State<ChatPage> {
   bool _handlePageKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
     if (ModalRoute.of(context)?.isCurrent != true) return false;
-    if (event.logicalKey == LogicalKeyboardKey.escape && _selectionMode) {
-      _clearSelection();
-      return true;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_selectionMode) {
+        _clearSelection();
+        return true;
+      }
+      if (_replyTo != null || _editing != null) {
+        _cancelReply();
+        return true;
+      }
     }
     final keyboard = HardwareKeyboard.instance;
     final modifier = keyboard.isControlPressed || keyboard.isMetaPressed;
@@ -1684,6 +1690,7 @@ class _ChatPageState extends State<ChatPage> {
         ? stripReplyFallback(raw)
         : raw;
     await Clipboard.setData(ClipboardData(text: body));
+    HapticFeedback.selectionClick();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
@@ -1691,6 +1698,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _pickImages() async {
     if (_sending) return;
+    if (_showInlineEmoji) {
+      setState(() => _showInlineEmoji = false);
+    }
     List<PickedPhoto> picked;
     try {
       picked = await pickPhotos();
@@ -1735,6 +1745,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _pickAttachment() async {
     if (_sending) return;
+    if (_showInlineEmoji) {
+      setState(() => _showInlineEmoji = false);
+    }
     List<XFile> picked;
     try {
       picked = await openFiles();
@@ -1798,22 +1811,31 @@ class _ChatPageState extends State<ChatPage> {
     }
     final reply = _replyTo;
     if (reply != null) {
-      final replyBody = switch (reply.messageType) {
+      final timeline = _timeline;
+      final displayReply = timeline == null
+          ? reply
+          : reply.getDisplayEvent(timeline);
+      final replyBody = switch (displayReply.messageType) {
         MessageTypes.Image => context.l10n.image,
         MessageTypes.Sticker => context.l10n.sticker,
         MessageTypes.Video => context.l10n.video,
         MessageTypes.Audio => context.l10n.audio,
-        MessageTypes.File => '${context.l10n.file}: ${reply.body}',
+        MessageTypes.File => '${context.l10n.file}: ${displayReply.body}',
         MessageTypes.Location => context.l10n.location,
         _ =>
-          (reply.inReplyToEventId() != null
-                  ? stripReplyFallback(reply.body)
-                  : reply.body)
+          (displayReply.inReplyToEventId() != null
+                  ? stripReplyFallback(displayReply.body)
+                  : displayReply.body)
               .replaceAll(RegExp(r'\|\|[^|\n]+\|\|'), '•••'),
       };
       return _ComposerBanner(
         title: '${context.l10n.reply} ${eventSenderName(reply)}',
         body: replyBody,
+        leading:
+            displayReply.messageType == MessageTypes.Image &&
+                !displayReply.isUnableToDecrypt
+            ? ReplyImageThumb(event: displayReply, size: 32)
+            : null,
         onClose: _cancelReply,
       );
     }
@@ -5583,11 +5605,13 @@ class _ComposerBanner extends StatelessWidget {
     required this.title,
     required this.body,
     required this.onClose,
+    this.leading,
   });
 
   final String title;
   final String body;
   final VoidCallback onClose;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -5611,6 +5635,7 @@ class _ComposerBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
+          if (leading != null) ...[leading!, const SizedBox(width: 8)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

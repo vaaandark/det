@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:matrix/matrix.dart';
 
+import 'network_bridge.dart';
 import 'proxy_config.dart';
 
 /// High-level connectivity state surfaced to the UI.
@@ -115,6 +116,7 @@ class DetNetworkController extends ChangeNotifier {
   Timer? _retryTimer;
   Future<void>? _reconnectingFuture;
   bool _channelReady = false;
+  bool _webBridgeReady = false;
 
   bool _isOnline = true;
   bool _isValidated = true;
@@ -155,6 +157,7 @@ class DetNetworkController extends ChangeNotifier {
 
     _syncSub = client.onSyncStatus.stream.listen(_handleSyncStatus);
     _initNativeChannel();
+    _initWebBridge();
     notifyListeners();
   }
 
@@ -166,6 +169,25 @@ class DetNetworkController extends ChangeNotifier {
     _retryTimer?.cancel();
     _retryTimer = null;
     _client = null;
+  }
+
+  void _initWebBridge() {
+    if (_webBridgeReady || !kIsWeb) return;
+    _webBridgeReady = true;
+    final initialOnline = currentWebOnlineStatus();
+    if (initialOnline == false) {
+      _handleWebOnlineChanged(false);
+    }
+    listenWebOnlineStatus(_handleWebOnlineChanged);
+  }
+
+  void _handleWebOnlineChanged(bool online) {
+    _handleNativeNetworkPayload({
+      'online': online,
+      'validated': online,
+      'transport': online ? 'web' : 'none',
+      'networkId': online ? 'web' : '',
+    });
   }
 
   void _initNativeChannel() {

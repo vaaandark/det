@@ -18,6 +18,7 @@ import '../../core/push_service.dart';
 import '../../core/settings.dart';
 import '../../core/share_receiver.dart';
 import '../../core/voip_manager.dart';
+import '../../core/web_title.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/connection_banner.dart';
@@ -109,6 +110,7 @@ class _RoomListPageState extends State<RoomListPage> {
       _restoreLastRoom();
       _maybeCheckStartupUpdate();
       _handleIncomingShare();
+      _updateBrowserTabTitle();
     });
     _verificationSub = widget.client.onKeyVerificationRequest.stream.listen((
       request,
@@ -140,6 +142,7 @@ class _RoomListPageState extends State<RoomListPage> {
     DetVoip.instance.attachClient(null);
     DetNotifications.onOpenRoom = null;
     DetNotifications.activeRoomId.value = null;
+    setBrowserTabTitle('det');
     _syncSub?.cancel();
     _verificationSub?.cancel();
     _searchController.dispose();
@@ -531,6 +534,30 @@ class _RoomListPageState extends State<RoomListPage> {
     }
   }
 
+  void _updateBrowserTabTitle() {
+    var totalUnread = 0;
+    var hasHighlight = false;
+    for (final room in widget.client.rooms) {
+      if (room.isSpace || room.membership != Membership.join) continue;
+      if (room.pushRuleState == PushRuleState.dontNotify) continue;
+      final count = room.notificationCount;
+      if (count > 0) {
+        totalUnread += count;
+      } else if (room.markedUnread) {
+        totalUnread += 1;
+      }
+      if (room.highlightCount > 0) hasHighlight = true;
+    }
+    final active = _selectedRoom;
+    setBrowserTabTitle(
+      formatBrowserTabTitle(
+        totalUnread: totalUnread,
+        hasHighlight: hasHighlight,
+        activeRoomName: active != null ? roomName(active) : null,
+      ),
+    );
+  }
+
   void _handleSync() {
     final rooms = widget.client.rooms;
     if (!_seeded) {
@@ -542,6 +569,7 @@ class _RoomListPageState extends State<RoomListPage> {
       setState(() {});
       _tryOpenDeferredRoom();
       _restoreLastRoom();
+      _updateBrowserTabTitle();
       return;
     }
 
@@ -568,6 +596,7 @@ class _RoomListPageState extends State<RoomListPage> {
     setState(() {});
     _tryOpenDeferredRoom();
     _restoreLastRoom();
+    _updateBrowserTabTitle();
   }
 
   bool _handleGlobalKey(KeyEvent event) {
@@ -1687,12 +1716,21 @@ class _RoomListPageState extends State<RoomListPage> {
             ),
             for (final account in widget.accounts)
               ListTile(
-                leading: InitialAvatar(
-                  id: account.userId,
-                  label: account.userId.replaceFirst('@', ''),
-                  size: 38,
-                  radius: 12,
-                ),
+                leading: account.id == widget.activeAccountId
+                    ? UserAvatar(
+                        client: widget.client,
+                        userId: account.userId,
+                        displayName: account.userId.replaceFirst('@', ''),
+                        avatarUrl: _ownAvatarUrl(),
+                        size: 38,
+                        radius: 12,
+                      )
+                    : InitialAvatar(
+                        id: account.userId,
+                        label: account.userId.replaceFirst('@', ''),
+                        size: 38,
+                        radius: 12,
+                      ),
                 title: Text(
                   account.userId,
                   maxLines: 1,
@@ -1756,6 +1794,7 @@ class _RoomListPageState extends State<RoomListPage> {
   bool _spaceHasUnread(Room space) {
     for (final room in widget.client.rooms) {
       if (room.isSpace) continue;
+      if (room.pushRuleState == PushRuleState.dontNotify) continue;
       if (room.notificationCount <= 0 && !room.markedUnread) continue;
       if (_roomInSpace(room, space.id, <String>{})) return true;
     }
@@ -1922,8 +1961,12 @@ class _RoomListPageState extends State<RoomListPage> {
       }
       if (!_matchesFilter(room)) return false;
       if (query.isEmpty) return true;
+      final dmPeer = room.directChatMatrixID;
       return roomName(room).toLowerCase().contains(query) ||
-          room.id.toLowerCase().contains(query);
+          room.id.toLowerCase().contains(query) ||
+          (room.canonicalAlias.isValid &&
+              room.canonicalAlias.toString().toLowerCase().contains(query)) ||
+          (dmPeer != null && dmPeer.toLowerCase().contains(query));
     }).toList();
 
     rooms.sort((a, b) {
@@ -2268,6 +2311,7 @@ class _RoomListPageState extends State<RoomListPage> {
     }
     if (_isWide(context)) {
       setState(() => _selectedRoom = room);
+      _updateBrowserTabTitle();
       SharedPreferences.getInstance()
           .then((prefs) => prefs.setString(_lastRoomPref, room.id))
           .catchError((_) => false);

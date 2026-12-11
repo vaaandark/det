@@ -10,6 +10,7 @@ import 'package:det/core/push_service_io.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
 import 'package:det/core/voip_manager.dart';
+import 'package:det/core/web_title.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
 import 'package:det/features/chat/composer_autocomplete.dart';
@@ -2927,5 +2928,23 @@ void main() {
     expect(inferSaveMimeType('det-room-keys.txt'), 'text/plain');
     expect(inferSaveMimeType('report.pdf'), 'application/pdf');
     expect(inferSaveMimeType('blob.bin'), 'application/octet-stream');
+  });
+
+  test('formatBrowserTabTitle renders unread badge, mention marker, and active room name', () {
+    expect(formatBrowserTabTitle(totalUnread: 0), 'det');
+    expect(
+      formatBrowserTabTitle(totalUnread: 0, activeRoomName: 'General'),
+      'General · det',
+    );
+    expect(formatBrowserTabTitle(totalUnread: 3), '(3) det');
+    expect(
+      formatBrowserTabTitle(
+        totalUnread: 5,
+        hasHighlight: true,
+        activeRoomName: 'Dev',
+      ),
+      '(5!) Dev · det',
+    );
+    expect(formatBrowserTabTitle(totalUnread: 150), '(99+) det');
   });
 }

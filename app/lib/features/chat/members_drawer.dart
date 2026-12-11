@@ -177,11 +177,26 @@ class _MembersDrawerState extends State<MembersDrawer> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.only(bottom: 16),
-                children: [
-                  section(context.l10n.roleAdmin, admins),
-                  section(context.l10n.roleModerator, mods),
-                  section(context.l10n.roleMember, regular),
-                ],
+                children: participants.isEmpty
+                    ? [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 28,
+                          ),
+                          child: Center(
+                            child: Text(
+                              context.l10n.noSearchResults,
+                              style: textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                      ]
+                    : [
+                        section(context.l10n.roleAdmin, admins),
+                        section(context.l10n.roleModerator, mods),
+                        section(context.l10n.roleMember, regular),
+                      ],
               ),
             ),
           ),
