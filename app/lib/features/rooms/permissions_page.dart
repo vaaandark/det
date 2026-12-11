@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Editor for the room's `m.room.power_levels` event (Cinny's "Permissions"
 /// tab): action thresholds plus per-event-type overrides.
@@ -90,13 +91,10 @@ class _PermissionsPageState extends State<PermissionsPage> {
       );
       if (!mounted) return;
       setState(() => _content = next);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      DetToast.show(context, context.l10n.saved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

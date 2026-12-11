@@ -36,6 +36,28 @@ Map<String, Object?> buildBeaconLocationContent({
   'org.matrix.msc3488.ts': tsMs ?? DateTime.now().millisecondsSinceEpoch,
 };
 
+/// Collapses consecutive MSC3672 live location beacon updates that belong to
+/// the same `beacon_info` session (`m.relates_to.event_id`), keeping only the
+/// newest update in a newest-first timeline list so 30s GPS refreshes never
+/// spam the chat timeline.
+List<Event> collapseLiveBeacons(List<Event> newestFirstEvents) {
+  final seenBeaconSessions = <String>{};
+  final result = <Event>[];
+  for (final event in newestFirstEvents) {
+    if (event.type == kBeaconEventType) {
+      final relates = event.content['m.relates_to'];
+      final infoId = relates is Map ? relates['event_id'] as String? : null;
+      if (infoId != null && infoId.isNotEmpty) {
+        if (!seenBeaconSessions.add(infoId)) {
+          continue;
+        }
+      }
+    }
+    result.add(event);
+  }
+  return result;
+}
+
 class _ActiveBeaconSession {
   _ActiveBeaconSession({
     required this.room,

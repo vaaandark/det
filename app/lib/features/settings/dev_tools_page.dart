@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Cinny-style Developer Tools for inspecting Room State Events, Room Account
 /// Data, and Global Account Data, and sending custom state events.
@@ -138,7 +139,6 @@ class _DevToolsPageState extends State<DevToolsPage> {
 
   void _inspectJson(String title, Map<String, Object?> data) {
     final pretty = const JsonEncoder.withIndent('  ').convert(data);
-    final messenger = ScaffoldMessenger.of(context);
     final copiedText = context.l10n.copied;
     showDialog<void>(
       context: context,
@@ -163,8 +163,8 @@ class _DevToolsPageState extends State<DevToolsPage> {
               HapticFeedback.selectionClick();
               await Clipboard.setData(ClipboardData(text: pretty));
               if (!dialogContext.mounted) return;
+              DetToast.show(dialogContext, copiedText);
               Navigator.pop(dialogContext);
-              messenger.showSnackBar(SnackBar(content: Text(copiedText)));
             },
             icon: const Icon(Icons.copy, size: 16),
             label: Text(dialogContext.l10n.copy),
@@ -280,13 +280,10 @@ class _DevToolsPageState extends State<DevToolsPage> {
       );
       await _loadRemoteState();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.stateEventSent)));
+      DetToast.show(context, context.l10n.stateEventSent);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 

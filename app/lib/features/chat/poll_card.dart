@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart';
 import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Renders an MSC3381 poll and lets the user vote or end it.
 class PollCard extends StatefulWidget {
@@ -68,9 +69,7 @@ class _PollCardState extends State<PollCard> {
         ..add(answerId);
     } else if (!next.remove(answerId)) {
       if (next.length >= max) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.pollMaxSelections(max))),
-        );
+        DetToast.show(context, context.l10n.pollMaxSelections(max));
         return;
       }
       next.add(answerId);
@@ -82,9 +81,7 @@ class _PollCardState extends State<PollCard> {
       await _event.fetchPollResponses(widget.timeline);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -114,9 +111,7 @@ class _PollCardState extends State<PollCard> {
       await _event.fetchPollResponses(widget.timeline);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -5,6 +5,7 @@ import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Public room directory browser (`/_matrix/client/v3/publicRooms`), matching
 /// Cinny's Explore view.
@@ -118,9 +119,7 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
       if (joined != null) widget.onOpenRoom(joined);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.joinFailed('$error'));
     } finally {
       if (mounted) setState(() => _joiningRoomId = null);
     }

@@ -8,6 +8,7 @@ import '../../ui/adaptive_overlay.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import 'clipboard_attachments_bar.dart';
 
 /// Forwards [event] (text, emote, location, or media attachment) into [target].
@@ -98,12 +99,10 @@ Future<void> showForwardMessagesSheet({
     final label = events.length == 1
         ? context.l10n.forwardedToast(roomName(target))
         : context.l10n.forwardedManyToast(events.length, roomName(target));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+    DetToast.show(context, label);
   } catch (error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.forwardFailed('$error'))),
-    );
+    DetToast.show(context, context.l10n.forwardFailed('$error'));
   }
 }
 
@@ -156,15 +155,11 @@ Future<void> showShareTargetSheet({
       await target.sendTextEvent(text, parseCommands: false);
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.sharedToast(roomName(target)))),
-    );
+    DetToast.show(context, context.l10n.sharedToast(roomName(target)));
     onOpenRoom(target);
   } catch (error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.forwardFailed('$error'))),
-    );
+    DetToast.show(context, context.l10n.forwardFailed('$error'));
   }
 }
 

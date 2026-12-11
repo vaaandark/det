@@ -3901,4 +3901,51 @@ void main() {
       expect(find.text('Permission denied'), findsNothing);
     },
   );
+
+  test(
+    'collapseLiveBeacons keeps only the newest update per beacon_info session',
+    () async {
+      final client = await _makeClient('det_ux_collapse_beacons');
+      final room = Room(id: RoomId('!beacons:example.org'), client: client);
+      final now = DateTime.utc(2026, 12, 12, 0, 15, 0);
+
+      Event beacon(String id, String infoId, double lat, int deltaSec) => Event(
+        type: kBeaconEventType,
+        eventId: EventId(id),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: now.add(Duration(seconds: deltaSec)),
+        room: room,
+        content: buildBeaconLocationContent(
+          beaconInfoEventId: infoId,
+          latitude: lat,
+          longitude: 121.47,
+        ),
+      );
+
+      final textMsg = Event(
+        type: EventTypes.Message,
+        eventId: EventId(r'$t1'),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: now.add(const Duration(seconds: 40)),
+        room: room,
+        content: const {'msgtype': 'm.text', 'body': 'hi'},
+      );
+
+      // Newest-first timeline order: b3 (session1), text, b2 (session1), bOther (session2), b1 (session1)
+      final collapsed = collapseLiveBeacons([
+        beacon(r'$b3', r'$info1', 31.25, 60),
+        textMsg,
+        beacon(r'$b2', r'$info1', 31.24, 30),
+        beacon(r'$b_other', r'$info2', 31.20, 15),
+        beacon(r'$b1', r'$info1', 31.23, 0),
+      ]);
+
+      expect(collapsed.map((e) => e.eventId).toList(), [
+        r'$b3',
+        r'$t1',
+        r'$b_other',
+      ]);
+      await client.dispose();
+    },
+  );
 }

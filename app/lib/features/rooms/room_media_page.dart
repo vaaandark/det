@@ -5,6 +5,7 @@ import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../chat/attachments.dart';
 import '../chat/media_players.dart';
 
@@ -88,9 +89,7 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
       await timeline.requestHistory(historyCount: 60);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.historyLoadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.historyLoadFailed('$error'));
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);

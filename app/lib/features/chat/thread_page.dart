@@ -10,6 +10,7 @@ import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 class ThreadPage extends StatefulWidget {
   const ThreadPage({
@@ -174,9 +175,7 @@ class _ThreadPageState extends State<ThreadPage> {
     } catch (error) {
       if (!mounted) return;
       _input.text = text;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.sendFailed('$error'));
     } finally {
       if (mounted) {
         setState(() => _sending = false);

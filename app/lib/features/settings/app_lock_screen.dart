@@ -7,6 +7,7 @@ import '../../ui/adaptive_overlay.dart';
 import '../../ui/controllers.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Wraps the application tree and renders a full-screen PIN / Biometric lock
 /// screen whenever [AppLockService.instance] is locked.
@@ -277,9 +278,7 @@ class _AppLockSettingsSheetState extends State<_AppLockSettingsSheet> {
     if (pin == null) return false;
     if (!AppLockService.instance.verifyPin(pin)) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.appLockWrongPin)));
+        DetToast.show(context, context.l10n.appLockWrongPin);
       }
       return false;
     }
@@ -302,9 +301,7 @@ class _AppLockSettingsSheetState extends State<_AppLockSettingsSheet> {
     );
     if (confirm == null || !mounted) return;
     if (first != confirm) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.appLockPinMismatch)));
+      DetToast.show(context, context.l10n.appLockPinMismatch);
       return;
     }
     await AppLockService.instance.setPin(first);

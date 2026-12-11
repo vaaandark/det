@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Full-screen native in-app WebRTC voice & video call screen.
 class CallPage extends StatefulWidget {
@@ -231,14 +232,10 @@ class _CallPageState extends State<CallPage> {
       await DetVoip.instance.acceptActiveCall();
     } on CallPermissionDeniedException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callPermissionDenied)),
-      );
+      DetToast.show(context, context.l10n.callPermissionDenied);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.callFailed('$error'));
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -278,9 +275,7 @@ class _CallPageState extends State<CallPage> {
         final ok = await DetVoip.requestCallPermissions(video: true);
         if (!ok) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.callPermissionDenied)),
-          );
+          DetToast.show(context, context.l10n.callPermissionDenied);
           return;
         }
       }
@@ -289,9 +284,7 @@ class _CallPageState extends State<CallPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.callFailed('$error'));
     }
   }
 
@@ -317,9 +310,7 @@ class _CallPageState extends State<CallPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.callFailed('$error'));
     }
   }
 

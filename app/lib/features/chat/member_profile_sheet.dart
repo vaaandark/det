@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../settings/verification_page.dart';
 
 /// Shows a member profile & E2EE verification sheet with live device key
@@ -87,9 +88,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
       widget.onChanged?.call();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -106,9 +105,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
       DetNotifications.onOpenRoom?.call(dmId.toString());
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -127,19 +124,14 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
       await _client.oneShotSync();
       if (!mounted) return;
       widget.onChanged?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
-          ),
-        ),
+      DetToast.show(
+        context,
+        ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
       );
       Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -188,14 +180,13 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
                       InkWell(
                         onTap: () async {
                           HapticFeedback.selectionClick();
-                          final messenger = ScaffoldMessenger.of(context);
                           final copiedText = context.l10n.copied;
                           await Clipboard.setData(
                             ClipboardData(text: _member.id),
                           );
-                          messenger.showSnackBar(
-                            SnackBar(content: Text(copiedText)),
-                          );
+                          if (context.mounted) {
+                            DetToast.show(context, copiedText);
+                          }
                         },
                         child: Text(
                           _member.id,
