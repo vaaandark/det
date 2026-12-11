@@ -227,6 +227,8 @@ jobs:
           # dart2wasm until upstream flutter_rust_bridge fixes DcoCodec JSArray
           # casts under dart2wasm (which otherwise crash OlmManager.init on login).
           flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href /
+          BUILD_ID="${GITHUB_SHA:0:8}"
+          sed -i "s|__DET_BUILD_ID__|${BUILD_ID}|g" build/web/index.html
       - name: Package
         run: cd app/build/web && zip -qr "$GITHUB_WORKSPACE/det-web.zip" .
       - uses: actions/upload-artifact@v7
