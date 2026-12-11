@@ -148,30 +148,15 @@ String formatDayDivider(DateTime time, String locale, AppLocalizations l10n) {
   }
 }
 
-/// One-line preview for the room list.
-String previewFor(Room room, AppLocalizations l10n) {
+/// Clean sender-free notification body for [room]'s latest event, suitable for
+/// Android `MessagingStyleInformation` where the sender name is shown natively.
+String notificationBodyFor(Room room, AppLocalizations l10n) {
   final event = room.lastEvent;
   if (event == null) return l10n.noMessages;
-  if (event.redacted) {
-    return room.isDirectChat
-        ? l10n.messageDeleted
-        : '${eventSenderName(event)}: ${l10n.messageDeleted}';
-  }
-  if (event.type == EventTypes.Reaction) {
-    return room.isDirectChat
-        ? l10n.sentReaction
-        : '${eventSenderName(event)}: ${l10n.sentReaction}';
-  }
-  if (event.type == EventTypes.Sticker) {
-    return room.isDirectChat
-        ? l10n.sticker
-        : '${eventSenderName(event)}: ${l10n.sticker}';
-  }
-  if (event.type == 'org.matrix.msc3381.poll.start') {
-    return room.isDirectChat
-        ? l10n.poll
-        : '${eventSenderName(event)}: ${l10n.poll}';
-  }
+  if (event.redacted) return l10n.messageDeleted;
+  if (event.type == EventTypes.Reaction) return l10n.sentReaction;
+  if (event.type == EventTypes.Sticker) return l10n.sticker;
+  if (event.type == 'org.matrix.msc3381.poll.start') return l10n.poll;
   if (event.type != EventTypes.Message) {
     if (_isBoilerplateRoomEvent(event.type)) return l10n.noMessages;
     return systemEventLabel(event, l10n) ?? l10n.noMessages;
@@ -186,9 +171,7 @@ String previewFor(Room room, AppLocalizations l10n) {
     MessageTypes.File => l10n.file,
     _ => null,
   };
-  if (media != null) {
-    return room.isDirectChat ? media : '${eventSenderName(event)}: $media';
-  }
+  if (media != null) return media;
 
   var raw = event.inReplyToEventId() != null
       ? stripReplyFallback(event.body)
@@ -200,7 +183,29 @@ String previewFor(Room room, AppLocalizations l10n) {
   if (body.isEmpty) {
     return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
   }
+  return body;
+}
+
+/// Sender display name for [room]'s latest event (or the room name as fallback).
+String notificationSenderFor(Room room) {
+  final event = room.lastEvent;
+  if (event == null) return roomName(room);
+  return eventSenderName(event);
+}
+
+/// One-line preview for the room list.
+String previewFor(Room room, AppLocalizations l10n) {
+  final event = room.lastEvent;
+  if (event == null) return l10n.noMessages;
+  final body = notificationBodyFor(room, l10n);
   if (room.isDirectChat) return body;
+  if (event.type != EventTypes.Message &&
+      event.type != EventTypes.Reaction &&
+      event.type != EventTypes.Sticker &&
+      event.type != 'org.matrix.msc3381.poll.start' &&
+      !event.redacted) {
+    return body;
+  }
   return '${eventSenderName(event)}: $body';
 }
 
