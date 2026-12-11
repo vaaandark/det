@@ -40,6 +40,25 @@ class MockMatrixHomeserver {
   /// `400 M_UNKNOWN_POS` before succeeding.
   int injectUnknownPosCount = 0;
 
+  /// Optional Matrix errcode returned by `POST /_matrix/client/v3/login`
+  /// (e.g. `'M_FORBIDDEN'` or `'M_USER_DEACTIVATED'`).
+  String? failLoginErrcode;
+
+  /// Login flows advertised by `GET /_matrix/client/v3/login`.
+  List<Map<String, Object?>> loginFlows = const [
+    {'type': 'm.login.password'},
+  ];
+
+  /// When set, `POST /_matrix/client/v3/register` requires a registration token
+  /// via Matrix UIA (`m.login.registration_token`) matching this string.
+  String? requiredRegistrationToken;
+
+  /// When true, `POST /_matrix/client/v3/search` returns 500.
+  bool failSearch = false;
+
+  /// Page size used by `POST /_matrix/client/v3/search` pagination.
+  int searchPageSize = 30;
+
   int slidingSyncCount = 0;
   int standardSyncCount = 0;
   int _eventSeq = 100;
@@ -95,6 +114,10 @@ class MockMatrixHomeserver {
     },
   ];
   final List<Map<String, Object?>> pushKeywordRules = [];
+
+  /// Custom Space hierarchy chunks returned by `GET /_matrix/client/v1/rooms/{id}/hierarchy`.
+  final Map<String, List<Map<String, Object?>>> spaceHierarchies = {};
+  bool failSpaceHierarchy = false;
 
   /// Seeds a joined room with baseline state and optional initial messages.
   void seedRoom({
@@ -231,6 +254,13 @@ class MockMatrixHomeserver {
     final bodyText = request.body;
     requestLog.add((method: request.method, url: request.url, body: bodyText));
 
+    // 0. /.well-known/matrix/client
+    if (path == '/.well-known/matrix/client') {
+      return _json({
+        'm.homeserver': {'base_url': homeserverUri},
+      });
+    }
+
     // 1. /_matrix/client/versions
     if (path == '/_matrix/client/versions') {
       return _json({
@@ -348,6 +378,10 @@ class MockMatrixHomeserver {
     // 3. Legacy /_matrix/client/v3/sync
     if (path == '/_matrix/client/v3/sync') {
       standardSyncCount++;
+      if (request.url.queryParameters['since'] != null &&
+          request.url.queryParameters['timeout'] != '0') {
+        await Future<void>.delayed(const Duration(milliseconds: 35));
+      }
       final join = <String, Object?>{};
       for (final entry in rooms.entries) {
         final rid = entry.key;
@@ -384,15 +418,47 @@ class MockMatrixHomeserver {
       return _json({'filter_id': 'f_mock_1'});
     }
 
-    // 5. Auth / login / logout / whoami
-    if (path == '/_matrix/client/v3/login' && request.method == 'GET') {
+    // 5. Auth / login / register / logout / whoami
+    if ((path == '/_matrix/client/v3/login' ||
+            path == '/_matrix/client/r0/login') &&
+        request.method == 'GET') {
+      return _json({'flows': loginFlows});
+    }
+    if ((path == '/_matrix/client/v3/login' ||
+            path == '/_matrix/client/r0/login') &&
+        request.method == 'POST') {
+      if (failLoginErrcode != null) {
+        return _json({
+          'errcode': failLoginErrcode,
+          'error': 'Mock login error: $failLoginErrcode',
+        }, status: 403);
+      }
       return _json({
-        'flows': [
-          {'type': 'm.login.password'},
-        ],
+        'user_id': userId,
+        'access_token': accessToken,
+        'device_id': deviceId,
       });
     }
-    if (path == '/_matrix/client/v3/login' && request.method == 'POST') {
+    if ((path == '/_matrix/client/v3/register' ||
+            path == '/_matrix/client/r0/register') &&
+        request.method == 'POST') {
+      final req = (jsonDecode(bodyText) as Map).cast<String, Object?>();
+      if (requiredRegistrationToken != null) {
+        final auth = req['auth'];
+        if (auth is! Map ||
+            auth['type'] != 'm.login.registration_token' ||
+            auth['token'] != requiredRegistrationToken) {
+          return _json({
+            'session': 'reg_sess_1',
+            'flows': [
+              {
+                'stages': ['m.login.registration_token'],
+              },
+            ],
+            'params': {},
+          }, status: 401);
+        }
+      }
       return _json({
         'user_id': userId,
         'access_token': accessToken,
@@ -450,10 +516,25 @@ class MockMatrixHomeserver {
       return _json({'event_id': eventId});
     }
 
-    // 8. State event update
+    // 8. State event get / update
     final stateMatch = RegExp(
       r'^/_matrix/client/v3/rooms/([^/]+)/state/([^/]+)(?:/(.*))?$',
     ).firstMatch(path);
+    if (stateMatch != null && request.method == 'GET') {
+      final rid = Uri.decodeComponent(stateMatch.group(1)!);
+      final type = Uri.decodeComponent(stateMatch.group(2)!);
+      final stateKey = Uri.decodeComponent(stateMatch.group(3) ?? '');
+      final match = (roomState[rid] ?? const []).where(
+        (e) => e['type'] == type && (e['state_key'] ?? '') == stateKey,
+      );
+      if (match.isEmpty) {
+        return _json({
+          'errcode': 'M_NOT_FOUND',
+          'error': 'State event not found',
+        }, status: 404);
+      }
+      return _json((match.last['content'] as Map).cast<String, Object?>());
+    }
     if (stateMatch != null && request.method == 'PUT') {
       final rid = Uri.decodeComponent(stateMatch.group(1)!);
       final type = Uri.decodeComponent(stateMatch.group(2)!);
@@ -472,6 +553,7 @@ class MockMatrixHomeserver {
       final list = roomState.putIfAbsent(rid, () => []);
       list.removeWhere((e) => e['type'] == type && e['state_key'] == stateKey);
       list.add(ev);
+      roomTimelines.putIfAbsent(rid, () => []).add(ev);
       return _json({'event_id': eventId});
     }
 
@@ -502,6 +584,18 @@ class MockMatrixHomeserver {
         return rel is Map && rel['event_id'] == targetId;
       }).toList();
       return _json({'chunk': related});
+    }
+    final hierMatch = RegExp(r'^/_matrix/client/v1/rooms/([^/]+)/hierarchy$')
+        .firstMatch(path);
+    if (hierMatch != null) {
+      if (failSpaceHierarchy) {
+        return _json({
+          'errcode': 'M_UNKNOWN',
+          'error': 'Hierarchy error',
+        }, status: 500);
+      }
+      final sid = Uri.decodeComponent(hierMatch.group(1)!);
+      return _json({'rooms': spaceHierarchies[sid] ?? const []});
     }
     if (path.endsWith('/members') || path.endsWith('/joined_members')) {
       final rm = RegExp(r'^/_matrix/client/v3/rooms/([^/]+)/').firstMatch(path);
@@ -662,9 +756,54 @@ class MockMatrixHomeserver {
       });
     }
     if (path == '/_matrix/client/v3/search') {
+      if (failSearch) {
+        return _json({
+          'errcode': 'M_UNKNOWN',
+          'error': 'Search unavailable',
+        }, status: 500);
+      }
+      final req = (jsonDecode(bodyText) as Map).cast<String, Object?>();
+      final criteria =
+          ((req['search_categories'] as Map?)?['room_events'] as Map?) ??
+          const <String, Object?>{};
+      final term = ((criteria['search_term'] as String?) ?? '').toLowerCase();
+      final roomFilter = ((criteria['filter'] as Map?)?['rooms'] as List?)
+          ?.cast<String>()
+          .toSet();
+      final nextBatchParam = request.url.queryParameters['next_batch'];
+      final offset = int.tryParse(nextBatchParam ?? '') ?? 0;
+
+      final matches = <Map<String, Object?>>[];
+      for (final entry in roomTimelines.entries) {
+        if (roomFilter != null && !roomFilter.contains(entry.key)) continue;
+        final events = entry.value;
+        for (var i = events.length - 1; i >= 0; i--) {
+          final ev = events[i];
+          if (ev['type'] != 'm.room.message') continue;
+          final body = ((ev['content'] as Map?)?['body'] as String?) ?? '';
+          if (term.isNotEmpty && !body.toLowerCase().contains(term)) continue;
+          matches.add({
+            'rank': 1.0,
+            'result': ev,
+            'context': {
+              'events_before': i > 0 ? [events[i - 1]] : <Object?>[],
+              'events_after': i + 1 < events.length
+                  ? [events[i + 1]]
+                  : <Object?>[],
+            },
+          });
+        }
+      }
+      final page = matches.skip(offset).take(searchPageSize).toList();
+      final nextOffset = offset + page.length;
+      final hasMore = nextOffset < matches.length;
       return _json({
         'search_categories': {
-          'room_events': {'count': 0, 'results': []},
+          'room_events': {
+            'count': matches.length,
+            'results': page,
+            if (hasMore) 'next_batch': '$nextOffset',
+          },
         },
       });
     }

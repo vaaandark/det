@@ -109,6 +109,7 @@ abstract final class DetClient {
       enableLatexMarkdown: true,
       importantStateEvents: {
         EventTypes.RoomPowerLevels,
+        EventTypes.RoomTopic,
         EventTypes.RoomPinnedEvents,
         EventTypes.RoomJoinRules,
         EventTypes.HistoryVisibility,

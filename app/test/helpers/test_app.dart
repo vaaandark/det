@@ -39,6 +39,7 @@ Future<DetMatrixClient> createTestClient({
     httpClient: homeserver.createHttpClient(),
     importantStateEvents: {
       EventTypes.RoomPowerLevels,
+      EventTypes.RoomTopic,
       EventTypes.RoomPinnedEvents,
       EventTypes.RoomJoinRules,
       EventTypes.HistoryVisibility,
