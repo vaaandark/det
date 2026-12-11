@@ -128,7 +128,12 @@ Future<OidcClientData> ensureDetOidcClient({
   required Uri redirectUri,
   required bool isWeb,
 }) async {
-  final appType = isWeb ? OidcApplicationType.web : OidcApplicationType.native;
+  // MSC2966 requires `web` clients to use https redirect & client URIs. Local
+  // `http://localhost` web development falls back to `native` loopback rules.
+  final useWebAppType = isWeb && redirectUri.scheme == 'https';
+  final appType = useWebAppType
+      ? OidcApplicationType.web
+      : OidcApplicationType.native;
   final cached = await OidcClientCache.load(
     issuer: metadata.issuer.toString(),
     appType: appType,
@@ -136,8 +141,13 @@ Future<OidcClientData> ensureDetOidcClient({
   );
   if (cached != null) return cached;
 
-  final clientUri = isWeb
-      ? redirectUri.replace(path: '/det/', query: null, fragment: null)
+  final clientUri = useWebAppType
+      ? Uri(
+          scheme: redirectUri.scheme,
+          host: redirectUri.host,
+          port: redirectUri.hasPort ? redirectUri.port : null,
+          path: redirectUri.path,
+        )
       : Uri.parse('https://vaaandark.top/det/');
   final registered = await client.registerOidcClient(
     redirectUris: [redirectUri],

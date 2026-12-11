@@ -2354,8 +2354,9 @@ class _ChatPageState extends State<ChatPage> {
                       );
                     },
                   ),
-                  Builder(
-                    builder: (context) {
+                  ListenableBuilder(
+                    listenable: DetVoip.instance,
+                    builder: (context, _) {
                       final count = DetVoip.instance
                           .activeGroupCallParticipantCount(room);
                       final alreadyIn =
@@ -3068,6 +3069,10 @@ class _ChatPageState extends State<ChatPage> {
         event.type == EventTypes.CallNegotiate ||
         event.type == EventTypes.CallSDPStreamMetadataChanged ||
         event.type == EventTypes.CallAssertedIdentity ||
+        event.type == EventTypes.GroupCallMember ||
+        event.type == 'org.matrix.msc3401.call.member' ||
+        event.type == 'm.call.member' ||
+        event.type == kBeaconInfoEventType ||
         event.type == EventTypes.KeyVerificationReady ||
         event.type == EventTypes.KeyVerificationStart ||
         event.type == EventTypes.KeyVerificationAccept ||
@@ -3504,8 +3509,10 @@ class _EventRowState extends State<_EventRow> {
   @override
   Widget build(BuildContext context) {
     final isPoll = event.type == PollEventContent.startType;
+    final isBeacon = event.type == kBeaconEventType;
     final isEncryptedFallback = _isEncryptedFallback;
     if (!isPoll &&
+        !isBeacon &&
         !isEncryptedFallback &&
         event.type != EventTypes.Message &&
         event.type != EventTypes.Sticker) {
@@ -4071,7 +4078,8 @@ class _EventRowState extends State<_EventRow> {
     if (event.messageType == MessageTypes.Image) {
       return AttachmentImage(event: event, galleryEvents: widget.galleryImages);
     }
-    if (event.messageType == MessageTypes.Location) {
+    if (event.messageType == MessageTypes.Location ||
+        event.type == kBeaconEventType) {
       return LocationCard(event: event);
     }
     if (event.messageType == MessageTypes.Video) {
@@ -4147,7 +4155,9 @@ class _EventRowState extends State<_EventRow> {
         ),
       );
     }
-    if (event.messageType == MessageTypes.Location || _isMedia) {
+    if (event.messageType == MessageTypes.Location ||
+        event.type == kBeaconEventType ||
+        _isMedia) {
       return Padding(
         padding: const EdgeInsets.only(top: 2),
         child: _mediaContent(),
@@ -4218,7 +4228,9 @@ class _EventRowState extends State<_EventRow> {
         ),
       );
     }
-    if (event.messageType == MessageTypes.Location || _isMedia) {
+    if (event.messageType == MessageTypes.Location ||
+        event.type == kBeaconEventType ||
+        _isMedia) {
       return _mediaContent();
     }
 
@@ -5760,203 +5772,194 @@ class _ComposerState extends State<_Composer> {
                       onDiscard: widget.onDiscardPendingVoice,
                       onSend: widget.onSendPendingVoice,
                     )
-                  else if (widget.recordingVoice)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            height: 44,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color:
-                                  widget.voiceDragIntent ==
-                                      VoiceDragIntent.cancel
-                                  ? palette.danger.withValues(alpha: 0.16)
-                                  : palette.danger.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: palette.danger.withValues(
-                                  alpha:
-                                      widget.voiceDragIntent ==
-                                          VoiceDragIntent.cancel
-                                      ? 0.7
-                                      : 0.35,
-                                ),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.fiber_manual_record,
-                                  size: 13,
-                                  color: palette.danger,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${(widget.voiceElapsedSec ~/ 60).toString().padLeft(2, '0')}:${(widget.voiceElapsedSec % 60).toString().padLeft(2, '0')}',
-                                  style: Theme.of(context).textTheme.labelMedium
-                                      ?.copyWith(
-                                        fontFamily: 'monospace',
-                                        color: palette.danger,
-                                      ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    !widget.voiceLocked
-                                        ? (widget.voiceDragIntent ==
-                                                  VoiceDragIntent.cancel
-                                              ? context
-                                                    .l10n
-                                                    .voiceReleaseToCancel
-                                              : '${context.l10n.voiceSlideToCancel} · ${context.l10n.voiceSlideUpToLock}')
-                                        : context.l10n.recordingVoice,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color:
-                                              widget.voiceDragIntent ==
-                                                  VoiceDragIntent.cancel
-                                              ? palette.danger
-                                              : palette.textDim,
-                                        ),
-                                  ),
-                                ),
-                                if (widget.voiceLocked) ...[
-                                  IconButton(
-                                    tooltip: context.l10n.voiceStopToPreview,
-                                    onPressed: widget.onStopVoiceToPreview,
-                                    icon: Icon(
-                                      Icons.stop_circle_outlined,
-                                      size: 20,
-                                      color: palette.accent,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  IconButton(
-                                    tooltip: context.l10n.cancel,
-                                    onPressed: widget.onCancelVoice,
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      size: 19,
-                                      color: palette.textDim,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          onPressed: widget.onSendVoice,
-                          tooltip: context.l10n.send,
-                          icon: const Icon(Icons.arrow_upward, size: 20),
-                          style: IconButton.styleFrom(
-                            backgroundColor: palette.accent,
-                            foregroundColor: palette.accentInk,
-                            minimumSize: const Size(44, 44),
-                            maximumSize: const Size(44, 44),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
                   else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
-                          child: Container(
-                            constraints: BoxConstraints(
-                              minHeight: compact ? 44 : 42,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.inkSoft,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: palette.line),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Builder(
-                                  builder: (btnContext) => pillIconButton(
-                                    onPressed: widget.enabled
-                                        ? () => widget.onMore(btnContext)
-                                        : null,
-                                    tooltip: context.l10n.attach,
-                                    icon: Icons.add_circle_outline,
-                                    size: 20,
+                          child: widget.recordingVoice
+                              ? Container(
+                                  height: 44,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        widget.voiceDragIntent ==
+                                            VoiceDragIntent.cancel
+                                        ? palette.danger.withValues(alpha: 0.16)
+                                        : palette.danger.withValues(
+                                            alpha: 0.08,
+                                          ),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: palette.danger.withValues(
+                                        alpha:
+                                            widget.voiceDragIntent ==
+                                                VoiceDragIntent.cancel
+                                            ? 0.7
+                                            : 0.35,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.fiber_manual_record,
+                                        size: 13,
+                                        color: palette.danger,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${(widget.voiceElapsedSec ~/ 60).toString().padLeft(2, '0')}:${(widget.voiceElapsedSec % 60).toString().padLeft(2, '0')}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelMedium
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                              color: palette.danger,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          !widget.voiceLocked
+                                              ? (widget.voiceDragIntent ==
+                                                        VoiceDragIntent.cancel
+                                                    ? context
+                                                          .l10n
+                                                          .voiceReleaseToCancel
+                                                    : '${context.l10n.voiceSlideToCancel} · ${context.l10n.voiceSlideUpToLock}')
+                                              : context.l10n.recordingVoice,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color:
+                                                    widget.voiceDragIntent ==
+                                                        VoiceDragIntent.cancel
+                                                    ? palette.danger
+                                                    : palette.textDim,
+                                              ),
+                                        ),
+                                      ),
+                                      if (widget.voiceLocked) ...[
+                                        IconButton(
+                                          tooltip:
+                                              context.l10n.voiceStopToPreview,
+                                          onPressed:
+                                              widget.onStopVoiceToPreview,
+                                          icon: Icon(
+                                            Icons.stop_circle_outlined,
+                                            size: 20,
+                                            color: palette.accent,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        IconButton(
+                                          tooltip: context.l10n.cancel,
+                                          onPressed: widget.onCancelVoice,
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            size: 19,
+                                            color: palette.textDim,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                )
+                              : Container(
+                                  constraints: BoxConstraints(
+                                    minHeight: compact ? 44 : 42,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.inkSoft,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: palette.line),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Builder(
+                                        builder: (btnContext) => pillIconButton(
+                                          onPressed: widget.enabled
+                                              ? () => widget.onMore(btnContext)
+                                              : null,
+                                          tooltip: context.l10n.attach,
+                                          icon: Icons.add_circle_outline,
+                                          size: 20,
+                                        ),
+                                      ),
+                                      if (!compact)
+                                        pillIconButton(
+                                          onPressed: widget.enabled
+                                              ? widget.onAttach
+                                              : null,
+                                          tooltip: context.l10n.sendFile,
+                                          icon: Icons.attach_file,
+                                          size: 19,
+                                        ),
+                                      pillIconButton(
+                                        onPressed: widget.enabled
+                                            ? widget.onPhotos
+                                            : null,
+                                        tooltip: context.l10n.sendPhotos,
+                                        icon: Icons.photo_outlined,
+                                        size: 20,
+                                      ),
+                                      Expanded(child: inputWidget),
+                                      Builder(
+                                        builder: (context) => pillIconButton(
+                                          onPressed: !widget.enabled
+                                              ? null
+                                              : compact
+                                              ? widget.onEmoji
+                                              : () => _emojiPortal.isShowing
+                                                    ? _closeEmoji()
+                                                    : _emojiPortal.show(),
+                                          tooltip: compact && widget.emojiOpen
+                                              ? context.l10n.showKeyboard
+                                              : context.l10n.emojiPicker,
+                                          icon: compact && widget.emojiOpen
+                                              ? Icons.keyboard_outlined
+                                              : Icons.emoji_emotions_outlined,
+                                          color: compact && widget.emojiOpen
+                                              ? palette.accent
+                                              : null,
+                                          size: 20,
+                                        ),
+                                      ),
+                                      if (!compact)
+                                        pillIconButton(
+                                          onPressed: widget.enabled
+                                              ? widget.onToggleFormatToolbar
+                                              : null,
+                                          tooltip: context.l10n.formatToolbar,
+                                          icon: Icons.text_fields_rounded,
+                                          color: widget.formatToolbarOpen
+                                              ? palette.accent
+                                              : null,
+                                          size: 19,
+                                        ),
+                                      if (!compact && VoiceRecorder.isSupported)
+                                        pillIconButton(
+                                          onPressed: widget.enabled
+                                              ? widget.onStartVoice
+                                              : null,
+                                          tooltip: context.l10n.recordVoice,
+                                          icon: Icons.mic_none_outlined,
+                                          size: 19,
+                                        ),
+                                    ],
                                   ),
                                 ),
-                                if (!compact)
-                                  pillIconButton(
-                                    onPressed: widget.enabled
-                                        ? widget.onAttach
-                                        : null,
-                                    tooltip: context.l10n.sendFile,
-                                    icon: Icons.attach_file,
-                                    size: 19,
-                                  ),
-                                pillIconButton(
-                                  onPressed: widget.enabled
-                                      ? widget.onPhotos
-                                      : null,
-                                  tooltip: context.l10n.sendPhotos,
-                                  icon: Icons.photo_outlined,
-                                  size: 20,
-                                ),
-                                Expanded(child: inputWidget),
-                                Builder(
-                                  builder: (context) => pillIconButton(
-                                    onPressed: !widget.enabled
-                                        ? null
-                                        : compact
-                                        ? widget.onEmoji
-                                        : () => _emojiPortal.isShowing
-                                              ? _closeEmoji()
-                                              : _emojiPortal.show(),
-                                    tooltip: compact && widget.emojiOpen
-                                        ? context.l10n.showKeyboard
-                                        : context.l10n.emojiPicker,
-                                    icon: compact && widget.emojiOpen
-                                        ? Icons.keyboard_outlined
-                                        : Icons.emoji_emotions_outlined,
-                                    color: compact && widget.emojiOpen
-                                        ? palette.accent
-                                        : null,
-                                    size: 20,
-                                  ),
-                                ),
-                                if (!compact)
-                                  pillIconButton(
-                                    onPressed: widget.enabled
-                                        ? widget.onToggleFormatToolbar
-                                        : null,
-                                    tooltip: context.l10n.formatToolbar,
-                                    icon: Icons.text_fields_rounded,
-                                    color: widget.formatToolbarOpen
-                                        ? palette.accent
-                                        : null,
-                                    size: 19,
-                                  ),
-                                if (!compact && VoiceRecorder.isSupported)
-                                  pillIconButton(
-                                    onPressed: widget.enabled
-                                        ? widget.onStartVoice
-                                        : null,
-                                    tooltip: context.l10n.recordVoice,
-                                    icon: Icons.mic_none_outlined,
-                                    size: 19,
-                                  ),
-                              ],
-                            ),
-                          ),
                         ),
                         const SizedBox(width: 8),
                         ValueListenableBuilder<TextEditingValue>(
@@ -5966,15 +5969,32 @@ class _ComposerState extends State<_Composer> {
                                 value.text.trim().isNotEmpty ||
                                 widget.pendingAttachments.isNotEmpty;
                             final desktopSendOnly = !compact;
+                            final holdingVoice =
+                                widget.recordingVoice && !widget.voiceLocked;
+                            final lockedVoice =
+                                widget.recordingVoice && widget.voiceLocked;
+                            final isVoiceHoldTarget =
+                                !lockedVoice &&
+                                !canSend &&
+                                !desktopSendOnly &&
+                                widget.enabled &&
+                                VoiceRecorder.isSupported;
+
                             final button = IconButton.filled(
                               onPressed: !widget.enabled
                                   ? null
-                                  : (canSend
-                                        ? widget.onSend
-                                        : (desktopSendOnly
+                                  : (lockedVoice
+                                        ? widget.onSendVoice
+                                        : (holdingVoice
                                               ? null
-                                              : widget.onStartVoice)),
-                              tooltip: (canSend || desktopSendOnly)
+                                              : (canSend
+                                                    ? widget.onSend
+                                                    : (desktopSendOnly
+                                                          ? null
+                                                          : widget
+                                                                .onStartVoice)))),
+                              tooltip:
+                                  (lockedVoice || canSend || desktopSendOnly)
                                   ? context.l10n.send
                                   : context.l10n.recordVoice,
                               icon: !widget.enabled
@@ -5987,21 +6007,37 @@ class _ComposerState extends State<_Composer> {
                                       ),
                                     )
                                   : Icon(
-                                      (canSend || desktopSendOnly)
+                                      (lockedVoice ||
+                                              canSend ||
+                                              desktopSendOnly)
                                           ? Icons.arrow_upward
-                                          : Icons.mic_none_outlined,
+                                          : (holdingVoice
+                                                ? Icons.mic_rounded
+                                                : Icons.mic_none_outlined),
                                       size: 19,
                                     ),
                               style: IconButton.styleFrom(
-                                backgroundColor: canSend
-                                    ? palette.accent
-                                    : palette.surfaceHigh,
-                                foregroundColor: canSend
+                                backgroundColor: holdingVoice
+                                    ? (widget.voiceDragIntent ==
+                                              VoiceDragIntent.cancel
+                                          ? palette.danger
+                                          : palette.accent)
+                                    : (lockedVoice || canSend
+                                          ? palette.accent
+                                          : palette.surfaceHigh),
+                                foregroundColor:
+                                    (holdingVoice || lockedVoice || canSend)
                                     ? palette.accentInk
                                     : palette.text,
-                                disabledBackgroundColor: palette.surfaceHigh,
-                                disabledForegroundColor: palette.textDim
-                                    .withValues(alpha: 0.45),
+                                disabledBackgroundColor: holdingVoice
+                                    ? (widget.voiceDragIntent ==
+                                              VoiceDragIntent.cancel
+                                          ? palette.danger
+                                          : palette.accent)
+                                    : palette.surfaceHigh,
+                                disabledForegroundColor: holdingVoice
+                                    ? palette.accentInk
+                                    : palette.textDim.withValues(alpha: 0.45),
                                 minimumSize: Size(
                                   compact ? 44 : 42,
                                   compact ? 44 : 42,
@@ -6017,13 +6053,15 @@ class _ComposerState extends State<_Composer> {
                                 ),
                               ),
                             );
-                            if (canSend ||
-                                desktopSendOnly ||
-                                !widget.enabled ||
-                                !VoiceRecorder.isSupported) {
+                            if (!isVoiceHoldTarget) {
                               return button;
                             }
+                            // Keep the same GestureDetector mounted while
+                            // transitioning from idle mic -> unlocked hold
+                            // recording so slide-to-cancel & slide-to-lock
+                            // events continue firing without interruption.
                             return GestureDetector(
+                              key: const ValueKey('voice_hold_gesture'),
                               onLongPressStart: (_) =>
                                   widget.onHoldVoiceStart(),
                               onLongPressMoveUpdate: (details) => widget

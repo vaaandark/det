@@ -23,14 +23,18 @@ class SsoSession {
 
 Future<SsoSession> startSsoSession() async => SsoSession._();
 
+Uri _stripQueryAndFragment(Uri uri) => Uri(
+  scheme: uri.scheme,
+  userInfo: uri.userInfo,
+  host: uri.host,
+  port: uri.hasPort ? uri.port : null,
+  path: uri.path,
+);
+
 /// Returns the clean current page URL (without query/fragment) to pass as
 /// Matrix `redirectUrl` or OIDC `redirect_uri`.
-Uri currentWebSsoReturnUrl() {
-  final current = Uri.parse(web.window.location.href);
-  return current
-      .replace(query: '', fragment: '')
-      .replace(queryParameters: null);
-}
+Uri currentWebSsoReturnUrl() =>
+    _stripQueryAndFragment(Uri.parse(web.window.location.href));
 
 /// Saves [homeserver] in `localStorage` and navigates the browser window to
 /// [redirectUrl] to complete Matrix SSO on Web.
@@ -96,9 +100,7 @@ consumeWebOidcCallback() {
   if (!hasCode && !hasError) return null;
 
   web.window.localStorage.removeItem(_oidcPendingKey);
-  final clean = current
-      .replace(query: '', fragment: '')
-      .replace(queryParameters: null);
+  final clean = _stripQueryAndFragment(current);
   web.window.history.replaceState(null, '', clean.toString());
 
   try {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -252,6 +254,8 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
+    unawaited(_ssoSession?.cancel());
+    _ssoSession = null;
     _server.dispose();
     _user.dispose();
     _password.dispose();
@@ -397,6 +401,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
+    final l10n = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
@@ -411,12 +416,28 @@ class _LoginPageState extends State<LoginPage> {
       if (_register) {
         await _registerAccount(user, password);
       } else {
-        await widget.client.login(
-          LoginType.mLoginPassword,
-          identifier: AuthenticationUserIdentifier(user: user),
-          password: password,
-          initialDeviceDisplayName: 'Det · ${_platformLabel()}',
-        );
+        try {
+          await widget.client.login(
+            LoginType.mLoginPassword,
+            identifier: AuthenticationUserIdentifier(user: user),
+            password: password,
+            initialDeviceDisplayName: 'Det · ${_platformLabel()}',
+          );
+        } on MatrixException {
+          // Homeservers running MAS / native OIDC disable `m.login.password`.
+          // Automatically hand off to OIDC when password flow is absent.
+          final flows =
+              await widget.client.getLoginFlows() ?? const <LoginFlow>[];
+          final hasPassword = flows.any((f) => f.type == 'm.login.password');
+          if (!hasPassword) {
+            final oidcMeta = await discoverOidcMetadata(widget.client);
+            if (oidcMeta != null && mounted) {
+              await _runOidcLogin(oidcMeta, l10n);
+              return;
+            }
+          }
+          rethrow;
+        }
       }
       if (!mounted) return;
       TextInput.finishAutofillContext();

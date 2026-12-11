@@ -1037,8 +1037,9 @@ class MainActivity : FlutterActivity() {
                 failure = error
             }
             runOnUiThread {
-                if (failure != null && items.isEmpty()) {
-                    callback.error("READ_FAILED", failure?.message, null)
+                val err = failure
+                if (err != null && items.isEmpty()) {
+                    callback.error("READ_FAILED", err.message, null)
                 } else {
                     callback.success(items)
                 }

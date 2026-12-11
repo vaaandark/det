@@ -178,6 +178,36 @@ class LiveLocationController extends ChangeNotifier {
     }
   }
 
+  /// Stops every active live location sharing session (e.g. on logout or
+  /// account switch) so no background GPS timers outlive the active client.
+  Future<void> stopAll({bool sendStopEvents = true}) async {
+    if (_sessions.isEmpty) return;
+    final sessions = _sessions.values.toList(growable: false);
+    _sessions.clear();
+    for (final session in sessions) {
+      session.updateTimer?.cancel();
+      session.expiryTimer?.cancel();
+    }
+    notifyListeners();
+    if (!sendStopEvents) return;
+    for (final session in sessions) {
+      final ownId = session.room.client.userID;
+      if (ownId == null || ownId.isEmpty) continue;
+      try {
+        await session.room.client.setRoomStateWithKey(
+          session.room.id,
+          kBeaconInfoEventType,
+          ownId,
+          buildBeaconInfoContent(
+            timeoutMs: session.timeoutMs,
+            live: false,
+            description: session.description,
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
   @visibleForTesting
   void resetForTest() {
     for (final session in _sessions.values) {

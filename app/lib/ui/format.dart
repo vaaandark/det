@@ -157,6 +157,11 @@ String notificationBodyFor(Room room, AppLocalizations l10n) {
   if (event.type == EventTypes.Reaction) return l10n.sentReaction;
   if (event.type == EventTypes.Sticker) return l10n.sticker;
   if (event.type == 'org.matrix.msc3381.poll.start') return l10n.poll;
+  if (event.type == 'org.matrix.msc3672.beacon') return l10n.location;
+  if (event.type == 'org.matrix.msc4075.call.notify' ||
+      event.type == 'm.call.notify') {
+    return l10n.callInvite;
+  }
   if (event.type != EventTypes.Message) {
     if (_isBoilerplateRoomEvent(event.type)) return l10n.noMessages;
     return systemEventLabel(event, l10n) ?? l10n.noMessages;
@@ -203,6 +208,7 @@ String previewFor(Room room, AppLocalizations l10n) {
       event.type != EventTypes.Reaction &&
       event.type != EventTypes.Sticker &&
       event.type != 'org.matrix.msc3381.poll.start' &&
+      event.type != 'org.matrix.msc3672.beacon' &&
       !event.redacted) {
     return body;
   }
@@ -222,7 +228,11 @@ bool _isBoilerplateRoomEvent(String type) {
       type == EventTypes.Redaction ||
       type == 'im.ponies.room_emotes' ||
       type == 'im.vector.modular.widgets' ||
-      type == 'm.widget';
+      type == 'm.widget' ||
+      type == EventTypes.GroupCallMember ||
+      type == 'org.matrix.msc3401.call.member' ||
+      type == 'm.call.member' ||
+      type == 'org.matrix.msc3672.beacon_info';
 }
 
 /// Removes the `> <@user> ...` fallback that Matrix puts in front of replies.
@@ -248,7 +258,10 @@ String? systemEventLabel(Event event, AppLocalizations l10n) {
     EventTypes.RoomAvatar => l10n.roomAvatarChanged,
     EventTypes.Encryption => l10n.eventEncryptionEnabled,
     EventTypes.RoomTombstone => l10n.roomUpgraded,
-    EventTypes.CallInvite => l10n.callInvite,
+    'org.matrix.msc3672.beacon' => l10n.location,
+    EventTypes.CallInvite ||
+    'org.matrix.msc4075.call.notify' ||
+    'm.call.notify' => l10n.callInvite,
     EventTypes.CallHangup || EventTypes.CallReject => l10n.callEnded,
     EventTypes.CallAnswer ||
     EventTypes.CallCandidates ||
