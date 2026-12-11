@@ -2606,7 +2606,6 @@ class _RoomListPageState extends State<RoomListPage> {
 
       return StatefulBuilder(
         builder: (context, setSheetState) {
-          final notificationsOn = DetNotifications.isEnabled;
           return ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: isDialog ? 460 : double.infinity,
@@ -2780,22 +2779,27 @@ class _RoomListPageState extends State<RoomListPage> {
                       ]),
                       SizedBox(height: isDialog ? 8 : 12),
                       groupCard([
-                        menuRow(
-                          icon: notificationsOn
-                              ? Icons.notifications_active_outlined
-                              : Icons.notifications_off_outlined,
-                          title: notificationsOn
-                              ? sheetContext.l10n.turnOffNotifications
-                              : sheetContext.l10n.turnOnNotifications,
-                          onTap: () async {
-                            HapticFeedback.selectionClick();
-                            await _toggleNotifications();
-                            setSheetState(() {});
+                        ValueListenableBuilder<bool>(
+                          valueListenable: DetNotifications.enabledNotifier,
+                          builder: (context, liveNotificationsOn, _) {
+                            return menuRow(
+                              icon: liveNotificationsOn
+                                  ? Icons.notifications_active_outlined
+                                  : Icons.notifications_off_outlined,
+                              title: liveNotificationsOn
+                                  ? sheetContext.l10n.turnOffNotifications
+                                  : sheetContext.l10n.turnOnNotifications,
+                              onTap: () async {
+                                HapticFeedback.selectionClick();
+                                await _toggleNotifications();
+                                setSheetState(() {});
+                              },
+                              trailing: DetSwitch(
+                                value: liveNotificationsOn,
+                                interactive: false,
+                              ),
+                            );
                           },
-                          trailing: DetSwitch(
-                            value: notificationsOn,
-                            interactive: false,
-                          ),
                         ),
                         menuRow(
                           icon: Icons.alternate_email,
