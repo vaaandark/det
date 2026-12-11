@@ -12,21 +12,25 @@ import 'settings.dart';
 /// user changes proxy settings so Matrix sync, media, and login pick up the
 /// new proxy immediately without restarting the app.
 class _ReloadableHttpClient extends http.BaseClient {
-  _ReloadableHttpClient() : _inner = _createInner() {
+  _ReloadableHttpClient() {
+    final pair = _createInner();
+    _raw = pair.$1;
+    _inner = pair.$2;
     _liveClients.add(this);
   }
 
   static final Set<_ReloadableHttpClient> _liveClients =
       <_ReloadableHttpClient>{};
 
-  static IOClient _createInner() {
+  static (HttpClient, IOClient) _createInner() {
     final raw = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..idleTimeout = const Duration(seconds: 15);
-    return IOClient(raw);
+    return (raw, IOClient(raw));
   }
 
-  IOClient _inner;
+  late HttpClient _raw;
+  late IOClient _inner;
   bool _closed = false;
 
   static void rebuildAll() {
@@ -37,9 +41,13 @@ class _ReloadableHttpClient extends http.BaseClient {
 
   void _rebuild() {
     if (_closed) return;
-    final old = _inner;
-    _inner = _createInner();
-    old.close();
+    final oldRaw = _raw;
+    final pair = _createInner();
+    _raw = pair.$1;
+    _inner = pair.$2;
+    // Force-close active half-open/zombie TCP sockets immediately (IOClient.close
+    // uses force: false, which leaves hung mobile sockets stuck for ~60s).
+    oldRaw.close(force: true);
   }
 
   @override
@@ -51,7 +59,7 @@ class _ReloadableHttpClient extends http.BaseClient {
   void close() {
     _closed = true;
     _liveClients.remove(this);
-    _inner.close();
+    _raw.close(force: true);
     super.close();
   }
 }
