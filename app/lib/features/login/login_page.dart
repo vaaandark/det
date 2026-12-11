@@ -13,6 +13,7 @@ import '../../ui/adaptive_overlay.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
 import '../settings/proxy_dialog.dart';
+import 'oidc_login.dart';
 import 'sso_providers.dart';
 import 'sso_session.dart';
 
@@ -71,6 +72,11 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _completeWebSsoIfPresent() async {
+    final oidcCallback = consumeWebOidcCallback();
+    if (oidcCallback != null && mounted) {
+      await _completeWebOidc(oidcCallback);
+      return;
+    }
     final callback = consumeWebSsoCallback();
     if (callback == null || !mounted) return;
     _server.text = callback.homeserver;
@@ -97,6 +103,115 @@ class _LoginPageState extends State<LoginPage> {
       );
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _completeWebOidc(
+    ({Map<String, Object?> pendingState, Uri callbackUri}) callback,
+  ) async {
+    final decoded = decodePendingWebOidc(callback.pendingState);
+    if (decoded == null || !mounted) return;
+    _server.text = decoded.homeserver;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final l10n = context.l10n;
+    try {
+      final params = parseOidcCallbackParams(callback.callbackUri);
+      if (params.error != null && params.error!.isNotEmpty) {
+        throw Exception(params.errorDescription ?? params.error!);
+      }
+      if (!params.isSuccess) {
+        throw Exception(l10n.ssoNoToken);
+      }
+      await widget.client.checkHomeserver(_parseHomeserver(decoded.homeserver));
+      await widget.client.oidcLogin(
+        session: decoded.session,
+        code: params.code!,
+        state: params.state!,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error is OidcException
+            ? (error.errorDescription ?? error.error)
+            : (error is MatrixException
+                  ? error.errorMessage
+                  : _describe(l10n, error)),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _runOidcLogin(
+    GetAuthMetadataResponse metadata,
+    AppLocalizations l10n,
+  ) async {
+    final homeserver = widget.client.homeserver!.toString();
+    if (kIsWeb) {
+      final redirectUri = currentWebSsoReturnUrl();
+      final clientData = await ensureDetOidcClient(
+        client: widget.client,
+        metadata: metadata,
+        redirectUri: redirectUri,
+        isWeb: true,
+      );
+      final oidcSession = await widget.client.initOidcLoginSession(
+        oidcClientData: clientData,
+        redirectUri: redirectUri,
+      );
+      startWebOidcRedirect(
+        oidcSession.authenticationUri,
+        pendingState: encodePendingWebOidc(
+          homeserver: homeserver,
+          session: oidcSession,
+        ),
+      );
+      return;
+    }
+
+    SsoSession? session;
+    try {
+      session = await startSsoSession();
+      _ssoSession = session;
+      final clientData = await ensureDetOidcClient(
+        client: widget.client,
+        metadata: metadata,
+        redirectUri: session.redirectUri,
+        isWeb: false,
+      );
+      final oidcSession = await widget.client.initOidcLoginSession(
+        oidcClientData: clientData,
+        redirectUri: session.redirectUri,
+      );
+      final launched = await launchUrl(
+        oidcSession.authenticationUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) throw Exception(l10n.ssoOpenBrowserFailed);
+      if (!mounted) return;
+      setState(() {
+        _ssoWaiting = true;
+        _discovered = widget.client.homeserver?.host;
+      });
+      final callbackUri = await session.waitForOidcUri();
+      final params = parseOidcCallbackParams(callbackUri);
+      if (params.error != null && params.error!.isNotEmpty) {
+        throw Exception(params.errorDescription ?? params.error!);
+      }
+      if (!params.isSuccess) {
+        throw Exception(l10n.ssoNoToken);
+      }
+      await widget.client.oidcLogin(
+        session: oidcSession,
+        code: params.code!,
+        state: params.state!,
+      );
+    } finally {
+      await session?.cancel();
+      _ssoSession = null;
     }
   }
 
@@ -162,6 +277,15 @@ class _LoginPageState extends State<LoginPage> {
     SsoSession? session;
     try {
       await widget.client.checkHomeserver(_parseHomeserver(server));
+
+      // Prefer native Matrix OIDC / MAS (MSC2964 + MSC2966) when advertised by
+      // the homeserver; fall back cleanly to legacy m.login.sso otherwise.
+      final oidcMeta = await discoverOidcMetadata(widget.client);
+      if (oidcMeta != null) {
+        await _runOidcLogin(oidcMeta, l10n);
+        return;
+      }
+
       final flows = await widget.client.getLoginFlows() ?? const <LoginFlow>[];
       final hasSso = flows.any((flow) => flow.type == 'm.login.sso');
       if (!hasSso) throw Exception(l10n.ssoUnavailable);
@@ -222,9 +346,11 @@ class _LoginPageState extends State<LoginPage> {
     } catch (error) {
       if (!_ssoCancelled && mounted) {
         setState(
-          () => _error = error is MatrixException
-              ? error.errorMessage
-              : _describe(l10n, error),
+          () => _error = error is OidcException
+              ? (error.errorDescription ?? error.error)
+              : (error is MatrixException
+                    ? error.errorMessage
+                    : _describe(l10n, error)),
         );
       }
     } finally {

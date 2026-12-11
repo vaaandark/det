@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
-/// Waits for the homeserver to redirect the browser back to a loopback URL
-/// after SSO. This avoids registering a custom URL scheme on every platform.
+/// Waits for the homeserver or OIDC provider to redirect the browser back to a
+/// loopback URL after SSO / OIDC login. This avoids registering a custom URL
+/// scheme on every platform.
 class SsoSession {
   SsoSession._(this._server);
 
@@ -10,11 +12,9 @@ class SsoSession {
   Uri get redirectUri =>
       Uri.parse('http://127.0.0.1:${_server.port}/sso-callback');
 
-  Future<String?> waitForToken() async {
+  Future<Uri> _waitForCallbackUri() async {
     final request = await _server.first;
-    final token =
-        request.uri.queryParameters['loginToken'] ??
-        request.uri.queryParameters['login_token'];
+    final uri = request.uri;
     request.response.headers.contentType = ContentType.html;
     request.response.write(
       '<!doctype html><meta charset="utf-8">'
@@ -24,8 +24,16 @@ class SsoSession {
     );
     await request.response.close();
     await cancel();
-    return token;
+    return uri;
   }
+
+  Future<String?> waitForToken() async {
+    final uri = await _waitForCallbackUri();
+    return uri.queryParameters['loginToken'] ??
+        uri.queryParameters['login_token'];
+  }
+
+  Future<Uri> waitForOidcUri() => _waitForCallbackUri();
 
   Future<void> cancel() async {
     try {
@@ -46,3 +54,14 @@ Uri currentWebSsoReturnUrl() => Uri.parse('http://127.0.0.1/');
 void startWebSsoRedirect(Uri redirectUrl, String homeserver) {}
 
 ({String homeserver, String token})? consumeWebSsoCallback() => null;
+
+void startWebOidcRedirect(
+  Uri authUri, {
+  required Map<String, Object?> pendingState,
+}) {
+  // No-op on native platforms; native uses loopback SsoSession.
+  jsonEncode(pendingState);
+}
+
+({Map<String, Object?> pendingState, Uri callbackUri})?
+consumeWebOidcCallback() => null;
