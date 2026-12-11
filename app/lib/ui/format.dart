@@ -184,11 +184,35 @@ String notificationBodyFor(Room room, AppLocalizations l10n) {
   if (event.relationshipType == RelationshipTypes.edit) {
     raw = raw.replaceFirst(RegExp(r'^\* '), '');
   }
-  final body = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final formattedBody = event.content['formatted_body'] as String?;
+  final masked = maskSpoilersForPreview(
+    raw,
+    formattedBody: formattedBody,
+    label: l10n.formatSpoiler,
+  );
+  final body = masked.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (body.isEmpty) {
     return systemEventLabel(event, l10n) ?? l10n.unsupportedMessage;
   }
   return body;
+}
+
+/// Replaces inline `||spoiler||` spans (and Matrix `<span data-mx-spoiler>`
+/// messages) with a safe placeholder so spoilers never leak in room list
+/// previews or system notifications.
+String maskSpoilersForPreview(
+  String text, {
+  String? formattedBody,
+  String label = 'Spoiler',
+}) {
+  final placeholder = '[$label]';
+  var out = text.replaceAll(RegExp(r'\|\|.+?\|\|', dotAll: true), placeholder);
+  if (out == text &&
+      formattedBody != null &&
+      formattedBody.contains('data-mx-spoiler')) {
+    return placeholder;
+  }
+  return out;
 }
 
 /// Sender display name for [room]'s latest event (or the room name as fallback).

@@ -4154,4 +4154,31 @@ void main() {
       expect(await freshMedia.exists(), isTrue);
     },
   );
+
+  test('maskSpoilersForPreview and formatPushPreview hide spoiler text in previews and notifications', () {
+    expect(
+      maskSpoilersForPreview(
+        'Spoiler test: ||secret ending||!',
+        label: 'Spoiler',
+      ),
+      'Spoiler test: [Spoiler]!',
+    );
+    expect(
+      maskSpoilersForPreview(
+        'plain fallback',
+        formattedBody: '<span data-mx-spoiler>hidden</span>',
+        label: '剧透隐藏',
+      ),
+      '[剧透隐藏]',
+    );
+    expect(
+      formatPushPreview(
+        eventType: EventTypes.Message,
+        messageType: MessageTypes.Text,
+        body: 'Watch out: ||Darth Vader||',
+        isZh: true,
+      ),
+      'Watch out: [剧透隐藏]',
+    );
+  });
 }
