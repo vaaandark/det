@@ -60,6 +60,8 @@ abstract final class DetClient {
         EventTypes.RoomJoinRules,
         EventTypes.HistoryVisibility,
         EventTypes.GroupCallMember,
+        'org.matrix.msc3401.call.member',
+        'm.call.member',
         'org.matrix.msc3672.beacon_info',
         'im.ponies.room_emotes',
         'im.vector.modular.widgets',

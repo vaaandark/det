@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,21 +9,23 @@ class SsoSession {
   SsoSession._(this._server);
 
   final HttpServer _server;
+  bool _closed = false;
 
   Uri get redirectUri =>
       Uri.parse('http://127.0.0.1:${_server.port}/sso-callback');
 
   Future<Uri> _waitForCallbackUri() async {
-    Uri? matched;
-    try {
-      await for (final request in _server) {
+    final completer = Completer<Uri>();
+    final sub = _server.listen(
+      (request) async {
         final uri = request.uri;
+        request.response.persistentConnection = false;
+        request.response.headers.set(HttpHeaders.connectionHeader, 'close');
         if (uri.path != '/sso-callback') {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
-          continue;
+          return;
         }
-        request.response.persistentConnection = false;
         request.response.headers.contentType = ContentType.html;
         request.response.write(
           '<!doctype html><meta charset="utf-8">'
@@ -30,21 +33,33 @@ class SsoSession {
           '<body style="font-family:sans-serif;padding:40px">'
           '<h2>登录完成</h2><p>可以关闭此页面并返回 det。</p></body>',
         );
+        await request.response.flush();
         await request.response.close();
-        matched = uri;
-        break;
-      }
+        if (!completer.isCompleted) {
+          completer.complete(uri);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            StateError('SSO session closed before callback was received'),
+          );
+        }
+      },
+    );
+    try {
+      return await completer.future;
     } finally {
-      if (matched != null) {
-        try {
-          await _server.close();
-        } catch (_) {}
-      } else {
-        await cancel();
-      }
+      // Allow the flushed HTML response to finish draining on fast loopback
+      // before force-closing, and always force-close BEFORE cancelling `sub`
+      // so `HttpServer._onCancel` cannot block on `close(force: false)`.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await cancel();
+      await sub.cancel();
     }
-    if (matched != null) return matched;
-    throw StateError('SSO session closed before callback was received');
   }
 
   Future<String?> waitForToken() async {
@@ -56,6 +71,8 @@ class SsoSession {
   Future<Uri> waitForOidcUri() => _waitForCallbackUri();
 
   Future<void> cancel() async {
+    if (_closed) return;
+    _closed = true;
     try {
       await _server.close(force: true);
     } catch (_) {

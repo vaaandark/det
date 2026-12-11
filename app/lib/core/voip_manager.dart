@@ -106,22 +106,83 @@ class DetVoip extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Returns the number of active participants in any ongoing MatrixRTC group
-  /// call in [room] (0 if no active group call).
-  int activeGroupCallParticipantCount(Room room) {
-    final voip = _voip;
-    if (voip == null) return 0;
-    try {
-      final ids = room.activeGroupCallIds(voip);
-      if (ids.isEmpty) return 0;
-      var total = 0;
-      for (final id in ids) {
-        total += room.groupCallParticipantCount(id, voip);
+  /// Counts active non-expired MatrixRTC participants from `m.call.member` and
+  /// `org.matrix.msc3401.call.member` state maps (supporting both legacy
+  /// MSC3401 `memberships` arrays and MSC4143 per-device state events).
+  static int countMatrixRtcStateMap(
+    Map<String, Map<String, StrippedStateEvent>> states, {
+    DateTime? now,
+  }) {
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final activeKeys = <String>{};
+
+    bool isLiveMembership(Map<Object?, Object?> m, int originMs) {
+      final app = m['application'];
+      if (app is String && app.isNotEmpty && app != 'm.call') return false;
+      final expiresTs = m['expires_ts'];
+      if (expiresTs is num) {
+        return expiresTs.toInt() > nowMs;
       }
-      return total;
-    } catch (_) {
-      return 0;
+      final expires = m['expires'];
+      if (expires is num) {
+        final v = expires.toInt();
+        // MSC3401 uses relative ms duration (e.g. 3600000) while some clients
+        // send absolute epoch ms (> 1e12). Handle both safely.
+        final deadline = v > 1000000000000 ? v : originMs + v;
+        return deadline > nowMs;
+      }
+      // Cleared state events (user left) have `{}`; require active call fields.
+      return m.containsKey('device_id') || m.containsKey('call_id');
     }
+
+    for (final stateType in const [
+      'org.matrix.msc3401.call.member',
+      'm.call.member',
+    ]) {
+      final events = states[stateType];
+      if (events == null || events.isEmpty) continue;
+      for (final entry in events.entries) {
+        final event = entry.value;
+        final content = event.content;
+        if (content.isEmpty) continue;
+        final originMs = event is Event
+            ? event.originServerTs.millisecondsSinceEpoch
+            : nowMs;
+        final memberships = content['memberships'];
+        if (memberships is List) {
+          for (final item in memberships) {
+            if (item is Map && isLiveMembership(item, originMs)) {
+              final dev = item['device_id']?.toString() ?? entry.key;
+              activeKeys.add('${event.senderId}|$dev');
+            }
+          }
+        } else if (isLiveMembership(content, originMs)) {
+          final dev = content['device_id']?.toString() ?? entry.key;
+          activeKeys.add('${event.senderId}|$dev');
+        }
+      }
+    }
+    return activeKeys.length;
+  }
+
+  static int countMatrixRtcStateParticipants(Room room, {DateTime? now}) =>
+      countMatrixRtcStateMap(room.states, now: now);
+
+  /// Returns the number of active participants in any ongoing MatrixRTC /
+  /// Mesh group call in [room] (0 if no active group call).
+  int activeGroupCallParticipantCount(Room room) {
+    var meshCount = 0;
+    final voip = _voip;
+    if (voip != null) {
+      try {
+        final ids = room.activeGroupCallIds(voip);
+        for (final id in ids) {
+          meshCount += room.groupCallParticipantCount(id, voip);
+        }
+      } catch (_) {}
+    }
+    final rtcCount = countMatrixRtcStateParticipants(room);
+    return meshCount > rtcCount ? meshCount : rtcCount;
   }
 
   /// Attaches Matrix VoIP signaling to [client]. Safe to call repeatedly or
