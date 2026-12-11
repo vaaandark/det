@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -228,19 +229,40 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
             ThemeMode.dark => Brightness.dark,
             ThemeMode.system => media.platformBrightness,
           };
+          final palette = DetTheme.palette(
+            settings.themeId,
+            effectiveBrightness,
+          );
+          final isDark = effectiveBrightness == Brightness.dark;
+          final overlayStyle = SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: isDark
+                ? Brightness.light
+                : Brightness.dark,
+            statusBarBrightness: effectiveBrightness,
+            systemNavigationBarColor: palette.ink,
+            systemNavigationBarIconBrightness: isDark
+                ? Brightness.light
+                : Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent,
+          );
+          SystemChrome.setSystemUIOverlayStyle(overlayStyle);
           unawaited(
             DetDesktopPlatform.syncWindowBrightness(effectiveBrightness),
           );
-          return AppSettingsScope(
-            settings: settings,
-            child: MediaQuery(
-              data: media.copyWith(
-                textScaler: media.textScaler.clamp(
-                  minScaleFactor: 0.9,
-                  maxScaleFactor: 1.4,
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlayStyle,
+            child: AppSettingsScope(
+              settings: settings,
+              child: MediaQuery(
+                data: media.copyWith(
+                  textScaler: media.textScaler.clamp(
+                    minScaleFactor: 0.9,
+                    maxScaleFactor: 1.4,
+                  ),
                 ),
+                child: AppLockGate(child: child ?? const SizedBox.shrink()),
               ),
-              child: AppLockGate(child: child ?? const SizedBox.shrink()),
             ),
           );
         },

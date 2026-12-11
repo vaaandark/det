@@ -52,6 +52,15 @@ abstract final class DetNotifications {
         },
       );
       _initialized = result ?? false;
+      if (_initialized) {
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final payload = launch?.notificationResponse?.payload;
+        if (launch?.didNotificationLaunchApp == true &&
+            payload != null &&
+            payload.isNotEmpty) {
+          _pendingRoomId = payload;
+        }
+      }
     } catch (_) {
       _initialized = false;
     }
@@ -157,6 +166,16 @@ abstract final class DetNotifications {
       );
     } catch (_) {
       // A failed notification must never break syncing.
+    }
+  }
+
+  /// Clears any displayed system notification for [roomId].
+  static Future<void> cancelRoom(String roomId) async {
+    if (!_initialized || roomId.isEmpty) return;
+    try {
+      await _plugin.cancel(id: roomId.hashCode & 0x7fffffff);
+    } catch (_) {
+      // Best effort cleanup.
     }
   }
 

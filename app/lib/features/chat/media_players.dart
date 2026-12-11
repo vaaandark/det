@@ -11,6 +11,35 @@ import '../../ui/theme.dart';
 import 'media_prepare.dart';
 import 'media_prepare_common.dart';
 
+/// Ensures only one in-chat audio or video player plays at a time so tapping
+/// a new voice message pauses any currently playing voice/video cleanly.
+class ActiveMediaCoordinator {
+  static Player? _active;
+
+  static void activate(Player player) {
+    final previous = _active;
+    if (previous != null && !identical(previous, player)) {
+      unawaited(previous.pause().catchError((_) {}));
+    }
+    _active = player;
+  }
+
+  static void release(Player? player) {
+    if (player != null && identical(_active, player)) {
+      _active = null;
+    }
+  }
+
+  /// Pauses whichever in-chat player is currently playing (e.g. when starting
+  /// a voice recording or a VoIP call).
+  static void pauseActive() {
+    final current = _active;
+    if (current != null) {
+      unawaited(current.pause().catchError((_) {}));
+    }
+  }
+}
+
 class AttachmentVideo extends StatefulWidget {
   const AttachmentVideo({
     super.key,
@@ -31,14 +60,8 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
   Player? _player;
   VideoController? _controller;
   PreparedMedia? _prepared;
-  bool _loading = true;
+  bool _loading = false;
   Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
 
   @override
   void didUpdateWidget(covariant AttachmentVideo oldWidget) {
@@ -46,16 +69,18 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
     if (oldWidget.event.eventId != widget.event.eventId ||
         (oldWidget.event.status != widget.event.status && _error != null)) {
       _disposePlayer();
-      _load();
     }
   }
 
   void _disposePlayer() {
+    ActiveMediaCoordinator.release(_player);
     _player?.dispose();
     _player = null;
     _controller = null;
     _prepared?.cleanup();
     _prepared = null;
+    _loading = false;
+    _error = null;
   }
 
   @override
@@ -64,7 +89,14 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _loadAndPlay() async {
+    if (_loading) return;
+    final existing = _player;
+    if (existing != null) {
+      ActiveMediaCoordinator.activate(existing);
+      await existing.play();
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -73,8 +105,10 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
       final prepared = await prepareMedia(widget.event);
       final player = Player();
       final controller = VideoController(player);
-      await player.open(prepared.media, play: false);
+      ActiveMediaCoordinator.activate(player);
+      await player.open(prepared.media, play: true);
       if (!mounted) {
+        ActiveMediaCoordinator.release(player);
         await player.dispose();
         await prepared.cleanup();
         return;
@@ -92,6 +126,27 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
         _loading = false;
       });
     }
+  }
+
+  String? _formattedMeta() {
+    final info = widget.event.infoMap;
+    final parts = <String>[];
+    final ms = (info['duration'] as num?)?.toInt();
+    if (ms != null && ms > 0) {
+      final d = Duration(milliseconds: ms);
+      parts.add(
+        '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}',
+      );
+    }
+    final size = (info['size'] as num?)?.toInt();
+    if (size != null && size > 0) {
+      if (size >= 1024 * 1024) {
+        parts.add('${(size / (1024 * 1024)).toStringAsFixed(1)} MB');
+      } else {
+        parts.add('${math.max(1, (size / 1024).round())} KB');
+      }
+    }
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   double get _aspectRatio {
@@ -126,19 +181,20 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
               border: Border.all(color: context.det.line),
             ),
             child: TextButton.icon(
-              onPressed: _load,
+              onPressed: _loadAndPlay,
               icon: const Icon(Icons.refresh, size: 16),
               label: Text(context.l10n.retry),
             ),
           );
         }
 
+        final meta = _formattedMeta();
         return ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: SizedBox(
             width: width,
             height: height,
-            child: _loading || _controller == null
+            child: _loading
                 ? ColoredBox(
                     color: context.det.surfaceHigh,
                     child: const Center(
@@ -146,6 +202,71 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                : _controller == null
+                ? InkWell(
+                    onTap: _loadAndPlay,
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.86),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 54,
+                              height: 54,
+                              decoration: BoxDecoration(
+                                color: context.det.accent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.play_arrow_rounded,
+                                size: 30,
+                                color: context.det.accentInk,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 10,
+                            right: 10,
+                            bottom: 8,
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.videocam_outlined,
+                                  size: 14,
+                                  color: Colors.white70,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    widget.event.body.isEmpty
+                                        ? 'video'
+                                        : widget.event.body,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                                if (meta != null) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    meta,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   )
@@ -166,7 +287,7 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
                           if (!playing)
                             Center(
                               child: IconButton.filled(
-                                onPressed: () => _player!.play(),
+                                onPressed: _loadAndPlay,
                                 icon: const Icon(Icons.play_arrow, size: 28),
                                 style: IconButton.styleFrom(
                                   backgroundColor: context.det.accent,
@@ -198,7 +319,7 @@ class AttachmentAudio extends StatefulWidget {
 class _AttachmentAudioState extends State<AttachmentAudio> {
   Player? _player;
   PreparedMedia? _prepared;
-  bool _loading = true;
+  bool _loading = false;
   Object? _error;
   bool _playing = false;
   Duration _position = Duration.zero;
@@ -208,11 +329,14 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
   @override
   void initState() {
     super.initState();
+    _seedMetadataDuration();
+  }
+
+  void _seedMetadataDuration() {
     final metaMs = (widget.event.infoMap['duration'] as num?)?.toInt();
     if (metaMs != null && metaMs > 0) {
       _duration = Duration(milliseconds: metaMs);
     }
-    _load();
   }
 
   @override
@@ -221,7 +345,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
     if (oldWidget.event.eventId != widget.event.eventId ||
         (oldWidget.event.status != widget.event.status && _error != null)) {
       _disposePlayer();
-      _load();
+      _seedMetadataDuration();
     }
   }
 
@@ -230,10 +354,15 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
       subscription.cancel();
     }
     _subscriptions.clear();
+    ActiveMediaCoordinator.release(_player);
     _player?.dispose();
     _player = null;
     _prepared?.cleanup();
     _prepared = null;
+    _playing = false;
+    _loading = false;
+    _error = null;
+    _position = Duration.zero;
   }
 
   @override
@@ -242,7 +371,25 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _togglePlay() async {
+    if (_loading) return;
+    final existing = _player;
+    if (existing != null) {
+      if (_playing) {
+        await existing.pause();
+      } else {
+        ActiveMediaCoordinator.activate(existing);
+        if (_duration > Duration.zero && _position >= _duration) {
+          await existing.seek(Duration.zero);
+        }
+        await existing.play();
+      }
+      return;
+    }
+    await _loadAndPlay();
+  }
+
+  Future<void> _loadAndPlay() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -257,7 +404,9 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
       );
       _subscriptions.add(
         player.stream.duration.listen((duration) {
-          if (mounted) setState(() => _duration = duration);
+          if (mounted && duration > Duration.zero) {
+            setState(() => _duration = duration);
+          }
         }),
       );
       _subscriptions.add(
@@ -265,8 +414,20 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
           if (mounted) setState(() => _playing = playing);
         }),
       );
-      await player.open(prepared.media, play: false);
+      _subscriptions.add(
+        player.stream.completed.listen((completed) {
+          if (completed && mounted) {
+            setState(() {
+              _playing = false;
+              _position = Duration.zero;
+            });
+          }
+        }),
+      );
+      ActiveMediaCoordinator.activate(player);
+      await player.open(prepared.media, play: true);
       if (!mounted) {
+        ActiveMediaCoordinator.release(player);
         await player.dispose();
         await prepared.cleanup();
         return;
@@ -339,7 +500,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
                       ),
                     ),
                     TextButton(
-                      onPressed: _load,
+                      onPressed: _loadAndPlay,
                       child: Text(context.l10n.retry),
                     ),
                   ],
@@ -350,11 +511,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
                     Row(
                       children: [
                         IconButton.filled(
-                          onPressed: _loading || _player == null
-                              ? null
-                              : () => _playing
-                                    ? _player!.pause()
-                                    : _player!.play(),
+                          onPressed: _loading ? null : _togglePlay,
                           icon: _loading
                               ? const SizedBox(
                                   width: 16,

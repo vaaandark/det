@@ -4,6 +4,7 @@ import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
 import 'package:det/core/drafts.dart';
+import 'package:det/core/network_monitor.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
@@ -31,6 +32,7 @@ import 'package:det/features/settings/verification_page.dart';
 import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/adaptive_overlay.dart';
+import 'package:det/ui/connection_banner.dart';
 import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/qr_code.dart';
@@ -1852,5 +1854,256 @@ void main() {
     await tester.pump();
     expect(find.byType(QrCodeView), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'shouldReconnectOnResume handles offline, pause duration, and errors',
+    () {
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(minutes: 5),
+          currentState: SyncConnectionState.offline,
+          isOnline: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(milliseconds: 500),
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(seconds: 3),
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: null,
+          currentState: SyncConnectionState.error,
+          isOnline: true,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'shouldReconnectOnNetworkChange detects recovery and WiFi/5G handoff',
+    () {
+      expect(
+        shouldReconnectOnNetworkChange(
+          wasOnline: true,
+          isOnline: false,
+          previousNetworkId: '100',
+          nextNetworkId: null,
+          previousTransport: 'wifi',
+          nextTransport: 'none',
+        ),
+        isFalse,
+      );
+      expect(
+        shouldReconnectOnNetworkChange(
+          wasOnline: false,
+          isOnline: true,
+          previousNetworkId: null,
+          nextNetworkId: '101',
+          previousTransport: 'none',
+          nextTransport: 'cellular',
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnNetworkChange(
+          wasOnline: true,
+          isOnline: true,
+          previousNetworkId: '100',
+          nextNetworkId: '101',
+          previousTransport: 'wifi',
+          nextTransport: 'cellular',
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnNetworkChange(
+          wasOnline: true,
+          isOnline: true,
+          previousNetworkId: '100',
+          nextNetworkId: '100',
+          previousTransport: 'wifi',
+          nextTransport: 'wifi',
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('shouldAutoLoadHistory paginates sparse rooms up to page cap', () {
+    expect(
+      shouldAutoLoadHistory(
+        visibleCount: 0,
+        canRequestHistory: true,
+        loading: false,
+        pagesFetched: 0,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldAutoLoadHistory(
+        visibleCount: 25,
+        canRequestHistory: true,
+        loading: false,
+        pagesFetched: 0,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldAutoLoadHistory(
+        visibleCount: 2,
+        canRequestHistory: false,
+        loading: false,
+        pagesFetched: 0,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldAutoLoadHistory(
+        visibleCount: 2,
+        canRequestHistory: true,
+        loading: false,
+        pagesFetched: 4,
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('ConnectionStatusBanner hides when synced and shows offline', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_net')))!;
+    final controller = DetNetworkController.instance;
+    controller.setTestState(
+      isOnline: true,
+      state: SyncConnectionState.connected,
+    );
+    addTearDown(
+      () => controller.setTestState(
+        isOnline: true,
+        state: SyncConnectionState.connected,
+      ),
+    );
+
+    final l10n = AppLocalizationsZh();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh')],
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(body: ConnectionStatusBanner(client: client)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(l10n.connectionOffline), findsNothing);
+
+    controller.setTestState(
+      isOnline: false,
+      state: SyncConnectionState.offline,
+    );
+    await tester.pump();
+    expect(find.text(l10n.connectionOffline), findsOneWidget);
+    expect(find.text(l10n.reconnectNow), findsOneWidget);
+  });
+
+  testWidgets('AttachmentAudio and AttachmentVideo render lazily before tap', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_lazy')))!;
+    final room = Room(id: RoomId('!lazy:example.org'), client: client);
+    final voiceEvent = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$voice1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: {
+        'msgtype': MessageTypes.Audio,
+        'body': 'voice.ogg',
+        'url': 'mxc://example.org/voice',
+        'org.matrix.msc3245.voice': <String, Object?>{},
+        'org.matrix.msc1767.audio': {'duration': 12000},
+        'info': {'duration': 12000, 'mimetype': 'audio/ogg'},
+      },
+    );
+    final videoEvent = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$video1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: {
+        'msgtype': MessageTypes.Video,
+        'body': 'clip.mp4',
+        'url': 'mxc://example.org/clip',
+        'info': {'w': 1280, 'h': 720, 'duration': 45000, 'size': 2097152},
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(
+          body: Column(
+            children: [
+              AttachmentAudio(event: voiceEvent),
+              AttachmentVideo(event: videoEvent),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Neither widget should eagerly spin a loader before user tap.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    expect(find.textContaining('0:12'), findsOneWidget);
+    expect(find.text('clip.mp4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('previewFor shows deleted label for redacted last event', () async {
+    final client = await _makeClient('det_ux_preview');
+    final room = Room(id: RoomId('!redacted:example.org'), client: client);
+    final redacted = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$redacted1'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: const <String, Object?>{},
+      unsigned: {
+        'redacted_because': {
+          'type': EventTypes.Redaction,
+          'sender': '@alice:example.org',
+        },
+      },
+    );
+    final roomWithLast = Room(
+      id: RoomId('!redacted:example.org'),
+      client: client,
+      lastEvent: redacted,
+    );
+    final l10n = AppLocalizationsZh();
+    expect(previewFor(roomWithLast, l10n), contains(l10n.messageDeleted));
   });
 }
