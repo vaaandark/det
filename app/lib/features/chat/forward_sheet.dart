@@ -116,19 +116,31 @@ Future<void> showShareTargetSheet({
   required void Function(Room room) onOpenRoom,
 }) async {
   if (share.isEmpty) return;
-  final subtitle = share.attachments.isNotEmpty
-      ? context.l10n.shareItemsSummary(share.attachments.length)
-      : share.text;
-  final target = await showAdaptiveSheet<Room>(
-    context: context,
-    desktopMaxWidth: 420,
-    showDragHandle: true,
-    builder: (sheet) => _ForwardRoomPicker(
-      client: client,
-      title: sheet.l10n.shareToRoom,
-      subtitle: subtitle,
-    ),
-  );
+  Room? target;
+  final directRoomId = share.targetRoomId;
+  if (directRoomId != null && directRoomId.isNotEmpty) {
+    final direct = client.getRoomById(RoomId(directRoomId));
+    if (direct != null &&
+        !direct.isSpace &&
+        direct.membership == Membership.join) {
+      target = direct;
+    }
+  }
+  if (target == null) {
+    final subtitle = share.attachments.isNotEmpty
+        ? context.l10n.shareItemsSummary(share.attachments.length)
+        : share.text;
+    target = await showAdaptiveSheet<Room>(
+      context: context,
+      desktopMaxWidth: 420,
+      showDragHandle: true,
+      builder: (sheet) => _ForwardRoomPicker(
+        client: client,
+        title: sheet.l10n.shareToRoom,
+        subtitle: subtitle,
+      ),
+    );
+  }
   if (target == null || !context.mounted) return;
   try {
     for (final file in share.attachments) {

@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
+import 'conversation_shortcuts.dart';
 import 'notifications.dart';
 
 /// Parsed fields extracted from a Matrix UnifiedPush / Sygnal HTTP payload.
@@ -341,6 +342,12 @@ abstract final class PushService {
       body = payload.body ?? formatPushPreview(eventType: EventTypes.Message);
     }
 
+    Uint8List? avatarBytes;
+    if (room != null) {
+      avatarBytes = await ConversationShortcuts.instance
+          .ensureConversationShortcut(room);
+    }
+
     await DetNotifications.show(
       roomId: roomId,
       title: title,
@@ -349,6 +356,8 @@ abstract final class PushService {
       isGroup: isGroup,
       isMention: isMention,
       timestamp: timestamp,
+      shortcutId: roomId,
+      avatarBytes: avatarBytes,
       force: true,
     );
   }

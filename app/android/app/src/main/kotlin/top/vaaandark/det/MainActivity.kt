@@ -5,6 +5,14 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.media.MediaRecorder
@@ -24,7 +32,11 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
+import androidx.core.app.Person
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -40,6 +52,10 @@ class MainActivity : FlutterActivity() {
         private const val APP_LOCK_CHANNEL = "top.vaaandark.det/app_lock"
         private const val SHARE_CHANNEL = "top.vaaandark.det/share_receiver"
         private const val NETWORK_CHANNEL = "top.vaaandark.det/network"
+        private const val SHORTCUTS_CHANNEL = "top.vaaandark.det/shortcuts"
+        private const val ACTION_OPEN_ROOM = "top.vaaandark.det.ACTION_OPEN_ROOM"
+        private const val EXTRA_ROOM_ID = "room_id"
+        private const val SHARE_TARGET_CATEGORY = "top.vaaandark.det.category.SHARE_TARGET"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val REQUEST_CALL_PERMISSIONS = 0x4447
@@ -52,18 +68,22 @@ class MainActivity : FlutterActivity() {
     private var pendingCallPermResult: MethodChannel.Result? = null
     private var shareChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
+    private var shortcutsChannel: MethodChannel? = null
+    private var pendingShortcutRoomId: String? = null
     private var networkChannel: MethodChannel? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastNetworkKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleShortcutIntent(intent)
         handleShareIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleShortcutIntent(intent)
         handleShareIntent(intent)
     }
 
@@ -243,6 +263,43 @@ class MainActivity : FlutterActivity() {
             }
         }
         registerNetworkMonitor()
+
+        shortcutsChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHORTCUTS_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "takePendingRoom" -> {
+                        val roomId = pendingShortcutRoomId
+                        pendingShortcutRoomId = null
+                        result.success(roomId)
+                    }
+                    "publishConversations" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val items = call.arguments as? List<Map<String, Any?>> ?: emptyList()
+                        publishConversationShortcuts(items)
+                        result.success(true)
+                    }
+                    "pushConversation" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val item = call.arguments as? Map<String, Any?>
+                        if (item != null) {
+                            pushConversationShortcut(item)
+                        }
+                        result.success(true)
+                    }
+                    "clearConversations" -> {
+                        try {
+                            ShortcutManagerCompat.removeAllDynamicShortcuts(this)
+                        } catch (_: Throwable) {
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     private fun canAuthenticateBiometrics(): Boolean {
@@ -313,6 +370,8 @@ class MainActivity : FlutterActivity() {
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
 
         val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        val targetRoomId = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
+            ?: intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
         val uris = mutableListOf<Uri>()
         if (action == Intent.ACTION_SEND) {
             val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -360,6 +419,7 @@ class MainActivity : FlutterActivity() {
             val payload = mapOf<String, Any?>(
                 "text" to sharedText,
                 "files" to files,
+                "targetRoomId" to targetRoomId,
             )
             runOnUiThread {
                 val channel = shareChannel
@@ -370,6 +430,130 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }.start()
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action != ACTION_OPEN_ROOM) return
+        val roomId = intent.getStringExtra(EXTRA_ROOM_ID)?.trim()
+        if (roomId.isNullOrEmpty()) return
+        val channel = shortcutsChannel
+        if (channel != null) {
+            channel.invokeMethod("onOpenRoom", roomId)
+        } else {
+            pendingShortcutRoomId = roomId
+        }
+    }
+
+    private fun buildConversationShortcut(
+        item: Map<String, Any?>,
+        rank: Int,
+    ): ShortcutInfoCompat? {
+        val roomId = (item["roomId"] as? String)?.trim() ?: return null
+        if (roomId.isEmpty()) return null
+        val name = (item["name"] as? String)?.trim().takeUnless { it.isNullOrEmpty() } ?: roomId
+        val avatarBytes = item["avatarBytes"] as? ByteArray
+        val icon = buildShortcutIcon(name, roomId, avatarBytes)
+        val person = Person.Builder()
+            .setKey(roomId)
+            .setName(name)
+            .setIcon(icon)
+            .setImportant(true)
+            .build()
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = ACTION_OPEN_ROOM
+            putExtra(EXTRA_ROOM_ID, roomId)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        return ShortcutInfoCompat.Builder(this, roomId)
+            .setShortLabel(name)
+            .setLongLabel(name)
+            .setIcon(icon)
+            .setPerson(person)
+            .setLongLived(true)
+            .setRank(rank)
+            .setCategories(setOf(SHARE_TARGET_CATEGORY))
+            .setIntent(launchIntent)
+            .build()
+    }
+
+    private fun publishConversationShortcuts(items: List<Map<String, Any?>>) {
+        try {
+            val maxCount = ShortcutManagerCompat.getMaxShortcutCountPerActivity(this)
+                .coerceIn(1, 4)
+            val shortcuts = items.take(maxCount).mapIndexedNotNull { index, item ->
+                buildConversationShortcut(item, index)
+            }
+            if (shortcuts.isEmpty()) {
+                ShortcutManagerCompat.removeAllDynamicShortcuts(this)
+                return
+            }
+            ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+        } catch (_: Throwable) {
+            // Best effort launcher shortcuts.
+        }
+    }
+
+    private fun pushConversationShortcut(item: Map<String, Any?>) {
+        try {
+            val shortcut = buildConversationShortcut(item, 0) ?: return
+            ShortcutManagerCompat.pushDynamicShortcut(this, shortcut)
+        } catch (_: Throwable) {
+            // Best effort conversation shortcut registration.
+        }
+    }
+
+    private fun buildShortcutIcon(
+        name: String,
+        seed: String,
+        avatarBytes: ByteArray?,
+    ): IconCompat {
+        val size = 192
+        val decoded = if (avatarBytes != null && avatarBytes.isNotEmpty()) {
+            try {
+                BitmapFactory.decodeByteArray(avatarBytes, 0, avatarBytes.size)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        if (decoded != null) {
+            val srcSize = minOf(decoded.width, decoded.height)
+            val left = (decoded.width - srcSize) / 2
+            val top = (decoded.height - srcSize) / 2
+            val srcRect = Rect(left, top, left + srcSize, top + srcSize)
+            val dstRect = RectF(0f, 0f, size.toFloat(), size.toFloat())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(decoded, srcRect, dstRect, paint)
+            decoded.recycle()
+            return IconCompat.createWithAdaptiveBitmap(output)
+        }
+
+        val palette = intArrayOf(
+            Color.parseColor("#4C6B00"),
+            Color.parseColor("#2E6B5E"),
+            Color.parseColor("#3B5D8F"),
+            Color.parseColor("#7A5182"),
+            Color.parseColor("#9C5A2B"),
+            Color.parseColor("#546E3C"),
+        )
+        val bgColor = palette[(seed.hashCode() and 0x7fffffff) % palette.size]
+        canvas.drawColor(bgColor)
+        val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "D"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = size * 0.42f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val fm = textPaint.fontMetrics
+        val centerY = size / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(initial, size / 2f, centerY, textPaint)
+        return IconCompat.createWithAdaptiveBitmap(output)
     }
 
     override fun onDestroy() {

@@ -16,10 +16,18 @@ class SharedAttachment {
 }
 
 class IncomingShare {
-  const IncomingShare({this.text, this.attachments = const []});
+  const IncomingShare({
+    this.text,
+    this.attachments = const [],
+    this.targetRoomId,
+  });
 
   final String? text;
   final List<SharedAttachment> attachments;
+
+  /// Non-null when the user selected a specific conversation via Android
+  /// Direct Share (`ShortcutManagerCompat.EXTRA_SHORTCUT_ID`).
+  final String? targetRoomId;
 
   bool get isEmpty =>
       (text == null || text!.trim().isEmpty) && attachments.isEmpty;
@@ -85,9 +93,13 @@ class ShareReceiver extends ChangeNotifier {
         );
       }
     }
+    final rawTarget = (raw['targetRoomId'] as String?)?.trim();
     final share = IncomingShare(
       text: (text != null && text.isNotEmpty) ? text : null,
       attachments: attachments,
+      targetRoomId: (rawTarget != null && rawTarget.isNotEmpty)
+          ? rawTarget
+          : null,
     );
     if (share.isEmpty) return;
     _pending = share;
