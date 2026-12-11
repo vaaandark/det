@@ -11,10 +11,32 @@ import '../../ui/theme.dart';
 import 'media_prepare.dart';
 import 'media_prepare_common.dart';
 
+/// Cycles voice/audio playback speed: 1x → 1.5x → 2x → 1x.
+double nextPlaybackSpeed(double current) {
+  if (current < 1.25) return 1.5;
+  if (current < 1.75) return 2.0;
+  return 1.0;
+}
+
+/// Formats a playback rate as a concise pill label (`1x`, `1.5x`, `2x`).
+String formatPlaybackSpeed(double rate) {
+  if ((rate - 1.5).abs() < 0.05) return '1.5x';
+  if ((rate - 2.0).abs() < 0.05) return '2x';
+  return '1x';
+}
+
 /// Ensures only one in-chat audio or video player plays at a time so tapping
-/// a new voice message pauses any currently playing voice/video cleanly.
+/// a new voice message pauses any currently playing voice/video cleanly, and
+/// shares the chosen voice playback speed across consecutive voice notes.
 class ActiveMediaCoordinator {
   static Player? _active;
+
+  /// Shared voice/audio playback speed (`1.0`, `1.5`, or `2.0`).
+  static final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
+
+  static void cyclePlaybackSpeed() {
+    playbackSpeed.value = nextPlaybackSpeed(playbackSpeed.value);
+  }
 
   static void activate(Player player) {
     final previous = _active;
@@ -85,8 +107,21 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
 
   @override
   void dispose() {
+    ActiveMediaCoordinator.playbackSpeed.removeListener(_onSpeedChanged);
     _disposePlayer();
     super.dispose();
+  }
+
+  void _onSpeedChanged() {
+    final player = _player;
+    if (player != null) {
+      unawaited(
+        player
+            .setRate(ActiveMediaCoordinator.playbackSpeed.value)
+            .catchError((_) {}),
+      );
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadAndPlay() async {
@@ -107,6 +142,10 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
       final controller = VideoController(player);
       ActiveMediaCoordinator.activate(player);
       await player.open(prepared.media, play: true);
+      final rate = ActiveMediaCoordinator.playbackSpeed.value;
+      if ((rate - 1.0).abs() > 0.01) {
+        unawaited(player.setRate(rate).catchError((_) {}));
+      }
       if (!mounted) {
         ActiveMediaCoordinator.release(player);
         await player.dispose();
@@ -330,6 +369,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
   void initState() {
     super.initState();
     _seedMetadataDuration();
+    ActiveMediaCoordinator.playbackSpeed.addListener(_onSpeedChanged);
   }
 
   void _seedMetadataDuration() {
@@ -367,8 +407,21 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
 
   @override
   void dispose() {
+    ActiveMediaCoordinator.playbackSpeed.removeListener(_onSpeedChanged);
     _disposePlayer();
     super.dispose();
+  }
+
+  void _onSpeedChanged() {
+    final player = _player;
+    if (player != null) {
+      unawaited(
+        player
+            .setRate(ActiveMediaCoordinator.playbackSpeed.value)
+            .catchError((_) {}),
+      );
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _togglePlay() async {
@@ -426,6 +479,10 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
       );
       ActiveMediaCoordinator.activate(player);
       await player.open(prepared.media, play: true);
+      final rate = ActiveMediaCoordinator.playbackSpeed.value;
+      if ((rate - 1.0).abs() > 0.01) {
+        unawaited(player.setRate(rate).catchError((_) {}));
+      }
       if (!mounted) {
         ActiveMediaCoordinator.release(player);
         await player.dispose();
@@ -602,9 +659,70 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
                                     ),
                                   ],
                                 ),
-                              Text(
-                                '${_format(_position)} / ${_format(_duration)}',
-                                style: textTheme.labelSmall,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${_format(_position)} / ${_format(_duration)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.labelSmall,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: ActiveMediaCoordinator
+                                        .cyclePlaybackSpeed,
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            ActiveMediaCoordinator
+                                                    .playbackSpeed
+                                                    .value >
+                                                1.05
+                                            ? context.det.accent.withValues(
+                                                alpha: 0.18,
+                                              )
+                                            : context.det.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color:
+                                              ActiveMediaCoordinator
+                                                      .playbackSpeed
+                                                      .value >
+                                                  1.05
+                                              ? context.det.accent.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : context.det.line,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        formatPlaybackSpeed(
+                                          ActiveMediaCoordinator
+                                              .playbackSpeed
+                                              .value,
+                                        ),
+                                        style: textTheme.labelSmall?.copyWith(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color:
+                                              ActiveMediaCoordinator
+                                                      .playbackSpeed
+                                                      .value >
+                                                  1.05
+                                              ? context.det.accent
+                                              : context.det.textDim,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

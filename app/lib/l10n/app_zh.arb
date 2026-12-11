@@ -684,5 +684,6 @@
   "reconnectNow": "立即重连",
   "loadingHistory": "正在加载历史消息…",
   "loadHistory": "加载历史消息",
-  "sendFailedTapRetry": "发送失败 · 点击重发"
+  "sendFailedTapRetry": "发送失败 · 点击重发",
+  "unreadMessagesDivider": "以下为新消息"
 }

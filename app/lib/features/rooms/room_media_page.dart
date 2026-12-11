@@ -36,6 +36,7 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
       final timeline = await widget.room.getTimeline(
         onUpdate: _refresh,
         onNewEvent: _refresh,
+        onChange: (_) => _refresh(),
       );
       if (!mounted) return;
       setState(() {
@@ -197,6 +198,9 @@ class _VisualsTab extends StatelessWidget {
         onLoadMore: onLoadMore,
       );
     }
+    final imageEvents = events
+        .where((e) => e.messageType == MessageTypes.Image)
+        .toList();
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -219,6 +223,7 @@ class _VisualsTab extends StatelessWidget {
                   event: event,
                   maxWidth: 220,
                   maxHeight: 220,
+                  galleryEvents: imageEvents,
                 ),
               );
             }, childCount: events.length),
@@ -270,7 +275,7 @@ class _VideoGridTile extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       onPressed: () => Navigator.pop(dialogContext),
-                      child: Text(dialogContext.l10n.cancel),
+                      child: Text(dialogContext.l10n.close),
                     ),
                   ),
                 ],
@@ -292,11 +297,42 @@ class _VideoGridTile extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelSmall,
               ),
+              if (_videoMeta(event) case final meta?) ...[
+                const SizedBox(height: 4),
+                Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(fontSize: 10.5, color: palette.textDim),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+
+  static String? _videoMeta(Event event) {
+    final info = event.infoMap;
+    final durMs = (info['duration'] as num?)?.toInt();
+    final size = (info['size'] as num?)?.toInt();
+    final parts = <String>[];
+    if (durMs != null && durMs > 0) {
+      final totalSec = durMs ~/ 1000;
+      parts.add(
+        '${totalSec ~/ 60}:${(totalSec % 60).toString().padLeft(2, '0')}',
+      );
+    }
+    if (size != null && size > 0) {
+      if (size >= 1024 * 1024) {
+        parts.add('${(size / (1024 * 1024)).toStringAsFixed(1)} MB');
+      } else {
+        parts.add('${(size / 1024).round()} KB');
+      }
+    }
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 }
 

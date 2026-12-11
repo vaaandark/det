@@ -2461,4 +2461,104 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'nextPlaybackSpeed and formatPlaybackSpeed cycle 1x -> 1.5x -> 2x -> 1x',
+    () {
+      expect(formatPlaybackSpeed(1.0), '1x');
+      final s1 = nextPlaybackSpeed(1.0);
+      expect(s1, 1.5);
+      expect(formatPlaybackSpeed(s1), '1.5x');
+      final s2 = nextPlaybackSpeed(s1);
+      expect(s2, 2.0);
+      expect(formatPlaybackSpeed(s2), '2x');
+      final s3 = nextPlaybackSpeed(s2);
+      expect(s3, 1.0);
+      expect(formatPlaybackSpeed(s3), '1x');
+    },
+  );
+
+  testWidgets('AttachmentAudio toggles shared playback speed chip', (
+    tester,
+  ) async {
+    ActiveMediaCoordinator.playbackSpeed.value = 1.0;
+    addTearDown(() => ActiveMediaCoordinator.playbackSpeed.value = 1.0);
+    final client = (await tester.runAsync(() => _makeClient('det_ux_speed')))!;
+    final room = Room(id: RoomId('!spd:example.org'), client: client);
+    final voiceEvent = Event(
+      type: EventTypes.Message,
+      eventId: EventId(r'$voice_spd'),
+      senderId: UserId('@alice:example.org'),
+      originServerTs: DateTime.now(),
+      room: room,
+      content: {
+        'msgtype': MessageTypes.Audio,
+        'body': 'voice.ogg',
+        'url': 'mxc://example.org/voice',
+        'org.matrix.msc3245.voice': <String, Object?>{},
+        'info': {'duration': 20000, 'mimetype': 'audio/ogg'},
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh')],
+        localizationsDelegates: detLocalizationsDelegates,
+        home: Scaffold(body: AttachmentAudio(event: voiceEvent)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('1x'), findsOneWidget);
+
+    await tester.tap(find.text('1x'));
+    await tester.pump();
+    expect(find.text('1.5x'), findsOneWidget);
+
+    await tester.tap(find.text('1.5x'));
+    await tester.pump();
+    expect(find.text('2x'), findsOneWidget);
+  });
+
+  test(
+    'firstUnreadEventId locates oldest unread event from others only',
+    () async {
+      final client = await _makeClient('det_ux_unread');
+      final room = Room(id: RoomId('!unread:example.org'), client: client);
+      Event mk(String id, String sender) => Event(
+        type: EventTypes.Message,
+        eventId: EventId(id),
+        senderId: UserId(sender),
+        originServerTs: DateTime.now(),
+        room: room,
+        content: {'msgtype': MessageTypes.Text, 'body': id},
+      );
+
+      // Newest-first order: ev3 (newest), ev2, ev1 (oldest).
+      final events = [
+        mk(r'$ev3', '@bob:example.org'),
+        mk(r'$ev2', '@bob:example.org'),
+        mk(r'$ev1', '@alice:example.org'),
+      ];
+      expect(
+        firstUnreadEventId(events, r'$ev1', myUserId: '@alice:example.org'),
+        r'$ev2',
+      );
+      // Already read up to newest event -> no divider.
+      expect(
+        firstUnreadEventId(events, r'$ev3', myUserId: '@alice:example.org'),
+        isNull,
+      );
+      // Unread events are all from self -> no divider.
+      final ownOnly = [
+        mk(r'$m2', '@alice:example.org'),
+        mk(r'$m1', '@bob:example.org'),
+      ];
+      expect(
+        firstUnreadEventId(ownOnly, r'$m1', myUserId: '@alice:example.org'),
+        isNull,
+      );
+    },
+  );
 }
