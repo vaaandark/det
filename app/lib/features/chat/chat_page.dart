@@ -174,6 +174,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     DetNotifications.activeRoomId.value = widget.room.id;
+    unawaited(DetNotifications.cancelRoom(widget.room.id));
     _scroll.addListener(_onScroll);
     _syncSub = _client.onSync.stream.listen((_) {
       if (mounted) setState(() {});
@@ -683,6 +684,7 @@ class _ChatPageState extends State<ChatPage> {
     final farUp = pos.pixels > 360;
     if (farUp != _showScrollDown && mounted) {
       setState(() => _showScrollDown = farUp);
+      if (!farUp) _markRead();
     }
     if (pos.maxScrollExtent - pos.pixels < 260 &&
         !_loadingHistory &&
@@ -698,6 +700,10 @@ class _ChatPageState extends State<ChatPage> {
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
     );
+    if (_showScrollDown && mounted) {
+      setState(() => _showScrollDown = false);
+    }
+    _markRead(force: true);
   }
 
   List<Event> _computeVisibleEvents(
@@ -799,8 +805,11 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _markRead() async {
+  Future<void> _markRead({bool force = false}) async {
     if (_markingRead) return;
+    // Keep unread count / scroll-down badge intact while the user is scrolled
+    // up reading older history; mark read as soon as they return to bottom.
+    if (!force && _showScrollDown) return;
     final timeline = _timeline;
     Event? latest;
     if (timeline != null) {
@@ -1223,6 +1232,9 @@ class _ChatPageState extends State<ChatPage> {
         }
         textSent = true;
       }
+      if (editing == null && mounted) {
+        _scrollToBottom();
+      }
     } catch (error) {
       if (!mounted) return;
       if (!textSent) _input.text = text;
@@ -1269,6 +1281,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       return;
     }
+    ActiveMediaCoordinator.pauseActive();
     try {
       final session = await DetVoip.instance.startCall(
         widget.room,
@@ -1321,6 +1334,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _startVoiceRecording() async {
     if (_sending || _recordingVoice) return;
+    ActiveMediaCoordinator.pauseActive();
     try {
       await _voiceRecorder.start();
       if (!mounted) return;
@@ -1375,6 +1389,7 @@ class _ChatPageState extends State<ChatPage> {
       final voice = await _voiceRecorder.stop();
       if (voice != null) {
         await sendVoiceMessage(widget.room, voice);
+        if (mounted) _scrollToBottom();
       }
     } catch (error) {
       if (!mounted) return;
@@ -1648,6 +1663,7 @@ class _ChatPageState extends State<ChatPage> {
           inReplyTo: i == 0 ? replyTo : null,
         );
       }
+      if (mounted) _scrollToBottom();
     } catch (error) {
       if (mounted) {
         setState(() => _replyTo ??= replyTo);
@@ -1694,6 +1710,7 @@ class _ChatPageState extends State<ChatPage> {
         );
         replied = true;
       }
+      if (replied && mounted) _scrollToBottom();
     } catch (error) {
       if (mounted) {
         setState(() => _replyTo ??= replyTo);
@@ -1793,9 +1810,12 @@ class _ChatPageState extends State<ChatPage> {
     final canBatchDelete = selectedEvents.any(_canDeleteEvent);
 
     return PopScope(
-      canPop: !_selectionMode,
+      canPop: !_selectionMode && !_recordingVoice,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selectionMode) {
+        if (didPop) return;
+        if (_recordingVoice) {
+          unawaited(_cancelVoiceRecording());
+        } else if (_selectionMode) {
           _clearSelection();
         }
       },

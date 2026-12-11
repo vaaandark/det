@@ -152,6 +152,11 @@ String formatDayDivider(DateTime time, String locale, AppLocalizations l10n) {
 String previewFor(Room room, AppLocalizations l10n) {
   final event = room.lastEvent;
   if (event == null) return l10n.noMessages;
+  if (event.redacted) {
+    return room.isDirectChat
+        ? l10n.messageDeleted
+        : '${eventSenderName(event)}: ${l10n.messageDeleted}';
+  }
   if (event.type == EventTypes.Reaction) {
     return room.isDirectChat
         ? l10n.sentReaction
