@@ -30,6 +30,7 @@ import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
 import '../chat/call_page.dart';
 import '../chat/chat_page.dart';
+import '../chat/emoji_picker.dart';
 import '../chat/forward_sheet.dart';
 import '../search/search_page.dart';
 import 'command_palette.dart';
@@ -101,6 +102,7 @@ class _RoomListPageState extends State<RoomListPage> {
     DetNotifications.onDeclineIncomingCall =
         DetVoip.instance.hangupOrRejectActive;
     PushService.attachClient(widget.client);
+    RecentEmojis.instance.attachClient(widget.client);
     DetVoip.instance.attachClient(widget.client);
     DetVoip.instance.onOpenCall = _openCallPage;
     RoomDrafts.instance.ensureLoaded();
@@ -149,6 +151,7 @@ class _RoomListPageState extends State<RoomListPage> {
       ConversationShortcuts.instance.onOpenRoom = null;
     }
     PushService.attachClient(null);
+    RecentEmojis.instance.attachClient(null);
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
     }
@@ -623,6 +626,7 @@ class _RoomListPageState extends State<RoomListPage> {
       _tryOpenDeferredRoom();
       _restoreLastRoom();
       _updateBrowserTabTitle();
+      unawaited(RecentEmojis.instance.syncFromClient());
       unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
       return;
     }

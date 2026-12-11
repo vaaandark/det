@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -15,8 +16,40 @@ import 'emoji_data.dart';
 import 'image_packs.dart';
 import 'photo_picker.dart';
 
-/// Persists the user's most recently tapped emojis so frequent reactions and
-/// smileys sit one tap away at the top of the emoji picker.
+/// Merges local MRU recent emojis with remote `io.element.recent_emoji`
+/// frequency counts (Element / Cinny compatible), preserving local recency at
+/// the front and appending high-frequency synced emojis without duplicates.
+List<String> mergeSyncedRecentEmojis({
+  required List<String> local,
+  required Map<String, int> remote,
+  int maxItems = RecentEmojis.maxItems,
+}) {
+  final remoteSorted = remote.entries.toList()
+    ..sort((a, b) {
+      final countCmp = b.value.compareTo(a.value);
+      return countCmp != 0 ? countCmp : a.key.compareTo(b.key);
+    });
+  final seen = <String>{};
+  final merged = <String>[];
+  for (final item in local) {
+    final trimmed = item.trim();
+    if (trimmed.isNotEmpty && seen.add(trimmed)) {
+      merged.add(trimmed);
+      if (merged.length >= maxItems) return merged;
+    }
+  }
+  for (final entry in remoteSorted) {
+    final trimmed = entry.key.trim();
+    if (trimmed.isNotEmpty && seen.add(trimmed)) {
+      merged.add(trimmed);
+      if (merged.length >= maxItems) return merged;
+    }
+  }
+  return merged;
+}
+
+/// Persists the user's most recently tapped emojis locally and synchronizes
+/// them across devices via Matrix `io.element.recent_emoji` account data.
 class RecentEmojis extends ChangeNotifier {
   RecentEmojis._();
 
@@ -26,8 +59,44 @@ class RecentEmojis extends ChangeNotifier {
 
   List<String> _emojis = const [];
   bool _loaded = false;
+  Client? _client;
+  Timer? _syncDebounce;
+  final List<String> _pendingRemote = [];
 
   List<String> get emojis => _emojis;
+
+  void attachClient(Client? client) {
+    if (identical(_client, client)) return;
+    _client = client;
+    _syncDebounce?.cancel();
+    _syncDebounce = null;
+    _pendingRemote.clear();
+    if (client != null) {
+      unawaited(syncFromClient());
+    }
+  }
+
+  /// Pulls `io.element.recent_emoji` from the attached Matrix client's account
+  /// data and merges it into the local list.
+  Future<void> syncFromClient() async {
+    await ensureLoaded();
+    final client = _client;
+    if (client == null || !client.isLogged()) return;
+    final remote = client.recentEmojis;
+    if (remote.isEmpty) return;
+    final merged = mergeSyncedRecentEmojis(
+      local: _emojis,
+      remote: remote,
+      maxItems: maxItems,
+    );
+    if (listEquals(merged, _emojis)) return;
+    _emojis = List<String>.unmodifiable(merged);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_prefKey, merged);
+    } catch (_) {}
+  }
 
   Future<void> ensureLoaded() async {
     if (_loaded) return;
@@ -55,10 +124,38 @@ class RecentEmojis extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_prefKey, next);
     } catch (_) {}
+
+    final client = _client;
+    if (client != null && client.isLogged()) {
+      _pendingRemote.add(trimmed);
+      _syncDebounce?.cancel();
+      _syncDebounce = Timer(const Duration(milliseconds: 1200), () {
+        unawaited(_flushRemote(client));
+      });
+    }
+  }
+
+  Future<void> _flushRemote(Client client) async {
+    if (_pendingRemote.isEmpty || !client.isLogged()) return;
+    final batch = List<String>.from(_pendingRemote);
+    _pendingRemote.clear();
+    try {
+      final counts = Map<String, int>.from(client.recentEmojis);
+      for (final emoji in batch) {
+        counts[emoji] = (counts[emoji] ?? 0) + 1;
+      }
+      await client.setRecentEmojiData(counts);
+    } catch (_) {
+      // Account data sync is best effort.
+    }
   }
 
   @visibleForTesting
   void resetForTest() {
+    _syncDebounce?.cancel();
+    _syncDebounce = null;
+    _pendingRemote.clear();
+    _client = null;
     _emojis = const [];
     _loaded = false;
   }
