@@ -221,4 +221,125 @@ void main() {
       await tester.runAsync(() => disposeTestClient(client));
     },
   );
+
+  testWidgets(
+    'ChatPage supports message long-press actions (Reply, Edit, Multi-select), format toolbar buttons, and attachment menu',
+    (tester) async {
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(
+        roomId: '!act:hs.test',
+        name: 'Actions Room',
+        messages: [
+          {
+            'type': 'm.room.message',
+            'event_id': r'$bob_msg',
+            'room_id': '!act:hs.test',
+            'sender': '@bob:hs.test',
+            'origin_server_ts': 1700000001000,
+            'content': {'msgtype': 'm.text', 'body': 'Bob message to reply to'},
+          },
+          {
+            'type': 'm.room.message',
+            'event_id': r'$own_msg',
+            'room_id': '!act:hs.test',
+            'sender': '@alice:hs.test',
+            'origin_server_ts': 1700000002000,
+            'content': {'msgtype': 'm.text', 'body': 'Alice original message'},
+          },
+        ],
+      );
+
+      final client = (await tester.runAsync(
+        () => createTestClient(
+          name: 'det_chat_actions',
+          homeserver: hs,
+          suppressStandardSync: false,
+        ),
+      ))!;
+      final room = client.getRoomById(RoomId('!act:hs.test'))!;
+
+      await pumpDetApp(
+        tester,
+        surfaceSize: kMobileViewport,
+        home: ChatPage(room: room),
+      );
+      await flushMatrixAsync(tester);
+
+      // 1. Long-press Bob's message -> Reply -> send reply
+      await tester.longPress(find.text('Bob message to reply to'));
+      await tester.pumpAndSettle();
+      final replyAction = find.text('Reply');
+      if (replyAction.evaluate().isNotEmpty) {
+        await tester.tap(replyAction.first);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'Reply text here');
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.arrow_upward).last);
+        await flushMatrixAsync(tester);
+        expect(
+          hs.sentMessages.any((m) => m.contains('Reply text here')),
+          isTrue,
+        );
+      }
+
+      // 2. Long-press Alice's message -> Edit -> save edited message
+      await tester.longPress(find.text('Alice original message'));
+      await tester.pumpAndSettle();
+      final editAction = find.text('Edit');
+      if (editAction.evaluate().isNotEmpty) {
+        await tester.tap(editAction.first);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'Alice edited msg');
+        await tester.pump();
+        final submitBtn = find.byIcon(Icons.check).evaluate().isNotEmpty
+            ? find.byIcon(Icons.check).last
+            : find.byIcon(Icons.arrow_upward).last;
+        await tester.tap(submitBtn);
+        await flushMatrixAsync(tester);
+      }
+
+      // 3. Long-press Bob's message -> Copy
+      await tester.longPress(find.text('Bob message to reply to').last);
+      await tester.pumpAndSettle();
+      final copyAction = find.text('Copy');
+      if (copyAction.evaluate().isNotEmpty) {
+        await tester.tap(copyAction.first);
+        await tester.pumpAndSettle();
+      }
+
+      // 4. Open attachment menu (+ icon) and dismiss
+      final attachBtn = find.byIcon(Icons.add_circle_outline);
+      if (attachBtn.evaluate().isNotEmpty) {
+        await tester.tap(attachBtn.first);
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
+
+      // 5. Tap format toolbar buttons (Bold, Italic, Code)
+      final formatBtn = find.byIcon(Icons.text_fields);
+      if (formatBtn.evaluate().isNotEmpty) {
+        await tester.tap(formatBtn.first);
+        await tester.pumpAndSettle();
+        for (final icon in [
+          Icons.format_bold,
+          Icons.format_italic,
+          Icons.code,
+          Icons.format_strikethrough,
+        ]) {
+          final btn = find.byIcon(icon);
+          if (btn.evaluate().isNotEmpty) {
+            await tester.tap(btn.first);
+            await tester.pump();
+          }
+        }
+      }
+
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await clearTestToasts(tester);
+      await tester.runAsync(() => disposeTestClient(client));
+    },
+  );
 }

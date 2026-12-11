@@ -65,14 +65,14 @@ test-core:
 	cd $(APP) && flutter test test/core/ test/sliding_sync_test.dart test/accounts_test.dart test/sso_session_test.dart test/slash_commands_test.dart test/desktop_updater_test.dart
 
 test-ui:
-	cd $(APP) && flutter test test/chat/ test/rooms/ test/settings/ test/markdown_text_test.dart test/theme_test.dart test/login_page_test.dart test/l10n_test.dart
+	cd $(APP) && flutter test test/chat/ test/rooms/ test/settings/ test/search/ test/login/ test/markdown_text_test.dart test/theme_test.dart test/login_page_test.dart test/l10n_test.dart
 
 test-integration:
 	cd $(APP) && flutter test test/integration/
 
 coverage:
 	cd $(APP) && flutter test --coverage
-	python3 scripts/check-coverage.py --lcov $(APP)/coverage/lcov.info --min-overall 35 --min-core 45 --min-ui 50
+	python3 scripts/check-coverage.py --lcov $(APP)/coverage/lcov.info --min-overall 52 --min-core 56 --min-ui 72
 
 smoke:
 	@set -a && source .env.local && set +a && cd $(APP) && dart run tool/smoke_login.dart
