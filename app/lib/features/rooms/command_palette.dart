@@ -73,7 +73,16 @@ class _CommandPaletteState extends State<_CommandPalette> {
     final rooms = <_PaletteEntry>[];
     for (final room in widget.rooms) {
       final name = roomName(room);
-      if (!matches(name) && !matches(room.id)) continue;
+      final alias = room.canonicalAlias.isValid
+          ? room.canonicalAlias.toString()
+          : '';
+      final dmPeer = room.directChatMatrixID ?? '';
+      if (!matches(name) &&
+          !matches(room.id) &&
+          !matches(alias) &&
+          !matches(dmPeer)) {
+        continue;
+      }
       rooms.add(_PaletteEntry.room(room, name));
       if (rooms.length >= 12) break;
     }

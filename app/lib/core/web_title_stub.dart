@@ -1,0 +1,1 @@
+void setBrowserTabTitleImpl(String title) {}
