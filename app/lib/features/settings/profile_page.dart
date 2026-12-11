@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -137,47 +138,52 @@ class _ProfilePageState extends State<ProfilePage> {
           title: Text(dialogContext.l10n.changePassword),
           content: SizedBox(
             width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: current,
-                  obscureText: true,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: dialogContext.l10n.currentPassword,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: current,
+                    obscureText: true,
+                    autofocus: true,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: dialogContext.l10n.currentPassword,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: next,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: dialogContext.l10n.newPassword,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: next,
+                    obscureText: true,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: dialogContext.l10n.newPassword,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: confirm,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: dialogContext.l10n.confirmPassword,
-                    errorText: errorText,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: confirm,
+                    obscureText: true,
+                    textInputAction: TextInputAction.done,
+                    decoration: InputDecoration(
+                      labelText: dialogContext.l10n.confirmPassword,
+                      errorText: errorText,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  value: logoutOthers,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(
-                    dialogContext.l10n.logoutOtherDevices,
-                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    value: logoutOthers,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      dialogContext.l10n.logoutOtherDevices,
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => logoutOthers = v ?? false),
                   ),
-                  onChanged: (v) =>
-                      setDialogState(() => logoutOthers = v ?? false),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -393,197 +399,251 @@ class _ProfilePageState extends State<ProfilePage> {
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(22),
-                      decoration: BoxDecoration(
-                        color: palette.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.line),
-                      ),
-                      child: Column(
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              UserAvatar(
-                                client: _client,
-                                userId: userId,
-                                displayName: _name,
-                                avatarUrl: _profile?.avatarUrl,
-                                size: 88,
-                                radius: 24,
-                              ),
-                              Positioned(
-                                right: -4,
-                                bottom: -4,
-                                child: Tooltip(
-                                  message: context.l10n.changeAvatar,
-                                  child: Material(
-                                    color: palette.accent,
-                                    shape: CircleBorder(
-                                      side: BorderSide(
-                                        color: palette.surface,
-                                        width: 2.5,
+                child: RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: palette.line),
+                        ),
+                        child: Column(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                UserAvatar(
+                                  client: _client,
+                                  userId: userId,
+                                  displayName: _name,
+                                  avatarUrl: _profile?.avatarUrl,
+                                  size: 88,
+                                  radius: 24,
+                                ),
+                                Positioned(
+                                  right: -4,
+                                  bottom: -4,
+                                  child: Tooltip(
+                                    message: context.l10n.changeAvatar,
+                                    child: Material(
+                                      color: palette.accent,
+                                      shape: CircleBorder(
+                                        side: BorderSide(
+                                          color: palette.surface,
+                                          width: 2.5,
+                                        ),
                                       ),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      onTap: _busy ? null : _changeAvatar,
-                                      child: SizedBox(
-                                        width: 30,
-                                        height: 30,
-                                        child: Icon(
-                                          Icons.photo_camera_outlined,
-                                          size: 15,
-                                          color: palette.accentInk,
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        onTap: _busy ? null : _changeAvatar,
+                                        child: SizedBox(
+                                          width: 30,
+                                          height: 30,
+                                          child: Icon(
+                                            Icons.photo_camera_outlined,
+                                            size: 15,
+                                            color: palette.accentInk,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(_name, style: textTheme.titleLarge),
-                          const SizedBox(height: 4),
-                          SelectableText(userId, style: textTheme.labelSmall),
-                          if (_client.deviceID != null) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              _client.deviceID!,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Material(
-                      color: palette.surface,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: palette.line),
-                      ),
-                      child: Column(
-                        children: [
-                          ListTile(
-                            leading: Icon(
-                              Icons.badge_outlined,
-                              color: palette.accent,
-                            ),
-                            title: Text(context.l10n.displayName),
-                            subtitle: Text(_name),
-                            trailing: Icon(
-                              Icons.edit_outlined,
-                              size: 18,
-                              color: palette.textDim,
-                            ),
-                            onTap: _busy ? null : _editName,
-                          ),
-                          Divider(height: 1, color: palette.line),
-                          ListTile(
-                            leading: Icon(
-                              Icons.password_outlined,
-                              color: palette.accent,
-                            ),
-                            title: Text(context.l10n.changePassword),
-                            trailing: Icon(
-                              Icons.chevron_right,
-                              size: 18,
-                              color: palette.textDim,
-                            ),
-                            onTap: _busy ? null : _changePassword,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 8),
-                      child: Text(
-                        context.l10n.contactAddresses,
-                        style: textTheme.titleSmall,
-                      ),
-                    ),
-                    Material(
-                      color: palette.surface,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: palette.line),
-                      ),
-                      child: _threePids.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                context.l10n.noContactAddresses,
-                                style: textTheme.bodySmall,
-                              ),
-                            )
-                          : Column(
-                              children: [
-                                for (var i = 0; i < _threePids.length; i++) ...[
-                                  if (i > 0)
-                                    Divider(height: 1, color: palette.line),
-                                  ListTile(
-                                    leading: Icon(
-                                      _threePids[i].medium ==
-                                              ThirdPartyIdentifierMedium.email
-                                          ? Icons.email_outlined
-                                          : Icons.phone_outlined,
-                                      size: 19,
-                                      color: palette.accent,
-                                    ),
-                                    title: Text(_threePids[i].address),
-                                    subtitle: Text(_threePids[i].medium.name),
-                                    trailing: IconButton(
-                                      tooltip:
-                                          context.l10n.removeContactAddress,
-                                      icon: Icon(
-                                        Icons.link_off,
-                                        size: 18,
-                                        color: palette.danger,
-                                      ),
-                                      onPressed: _busy
-                                          ? null
-                                          : () =>
-                                                _removeThreePid(_threePids[i]),
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
-                    ),
-                    const SizedBox(height: 16),
-                    Material(
-                      color: palette.surface,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: palette.danger.withValues(alpha: 0.35),
+                            const SizedBox(height: 16),
+                            Text(_name, style: textTheme.titleLarge),
+                            const SizedBox(height: 4),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: userId.isEmpty
+                                  ? null
+                                  : () async {
+                                      HapticFeedback.selectionClick();
+                                      await Clipboard.setData(
+                                        ClipboardData(text: userId),
+                                      );
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(context.l10n.copied),
+                                        ),
+                                      );
+                                    },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        userId,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall,
+                                      ),
+                                    ),
+                                    if (userId.isNotEmpty) ...[
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.copy_rounded,
+                                        size: 12,
+                                        color: palette.textDim,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_client.deviceID != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _client.deviceID!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.delete_forever_outlined,
-                          color: palette.danger,
+                      const SizedBox(height: 14),
+                      Material(
+                        color: palette.surface,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: palette.line),
                         ),
-                        title: Text(
-                          context.l10n.deactivateAccount,
-                          style: TextStyle(color: palette.danger),
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: Icon(
+                                Icons.badge_outlined,
+                                color: palette.accent,
+                              ),
+                              title: Text(context.l10n.displayName),
+                              subtitle: Text(_name),
+                              trailing: Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: palette.textDim,
+                              ),
+                              onTap: _busy ? null : _editName,
+                            ),
+                            Divider(height: 1, color: palette.line),
+                            ListTile(
+                              leading: Icon(
+                                Icons.password_outlined,
+                                color: palette.accent,
+                              ),
+                              title: Text(context.l10n.changePassword),
+                              trailing: Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: palette.textDim,
+                              ),
+                              onTap: _busy ? null : _changePassword,
+                            ),
+                          ],
                         ),
-                        onTap: _busy ? null : _deactivateAccount,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          context.l10n.contactAddresses,
+                          style: textTheme.titleSmall,
+                        ),
+                      ),
+                      Material(
+                        color: palette.surface,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: palette.line),
+                        ),
+                        child: _threePids.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  context.l10n.noContactAddresses,
+                                  style: textTheme.bodySmall,
+                                ),
+                              )
+                            : Column(
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < _threePids.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0)
+                                      Divider(height: 1, color: palette.line),
+                                    ListTile(
+                                      leading: Icon(
+                                        _threePids[i].medium ==
+                                                ThirdPartyIdentifierMedium.email
+                                            ? Icons.email_outlined
+                                            : Icons.phone_outlined,
+                                        size: 19,
+                                        color: palette.accent,
+                                      ),
+                                      title: Text(_threePids[i].address),
+                                      subtitle: Text(_threePids[i].medium.name),
+                                      trailing: IconButton(
+                                        tooltip:
+                                            context.l10n.removeContactAddress,
+                                        icon: Icon(
+                                          Icons.link_off,
+                                          size: 18,
+                                          color: palette.danger,
+                                        ),
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _removeThreePid(
+                                                _threePids[i],
+                                              ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                      ),
+                      const SizedBox(height: 16),
+                      Material(
+                        color: palette.surface,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: palette.danger.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.delete_forever_outlined,
+                            color: palette.danger,
+                          ),
+                          title: Text(
+                            context.l10n.deactivateAccount,
+                            style: TextStyle(color: palette.danger),
+                          ),
+                          onTap: _busy ? null : _deactivateAccount,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

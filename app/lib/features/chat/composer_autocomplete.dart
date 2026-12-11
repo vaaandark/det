@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -56,9 +57,17 @@ AutocompleteTrigger? detectAutocompleteTrigger(String text, int cursor) {
     );
   }
 
-  // Find the start of the current whitespace-delimited token.
+  // Find the start of the current trigger token. In addition to whitespace,
+  // allow `@mention`, `#room`, or `:emoji` directly after CJK characters or
+  // punctuation (e.g. `你好@alice`), while still ignoring email addresses like
+  // `alice@example.org` where an ASCII identifier precedes `@`.
   var tokenStart = cursor - 1;
   while (tokenStart > 0 && !RegExp(r'\s').hasMatch(before[tokenStart - 1])) {
+    final ch = before[tokenStart];
+    if ((ch == '@' || ch == '#' || ch == ':') &&
+        !RegExp(r'[A-Za-z0-9._+-]').hasMatch(before[tokenStart - 1])) {
+      break;
+    }
     tokenStart--;
   }
   final token = before.substring(tokenStart, cursor);
@@ -273,7 +282,10 @@ class ComposerAutocompleteBar extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => onSelect(item),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(item);
+                },
                 onHover: (hovering) {
                   if (hovering) onHover(index);
                 },
