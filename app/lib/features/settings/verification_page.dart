@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
@@ -26,6 +26,7 @@ class _VerificationPageState extends State<VerificationPage> {
   bool _busy = false;
   bool _obscureSsss = false;
   bool _requestedSecrets = false;
+  bool _vibratedSuccess = false;
   String? _inlineError;
 
   KeyVerification get _request => widget.request;
@@ -38,9 +39,15 @@ class _VerificationPageState extends State<VerificationPage> {
 
   void _onUpdate() {
     if (!mounted) return;
+    final succeeded =
+        _request.state == KeyVerificationState.done ||
+        _request.state == KeyVerificationState.showQRSuccess;
+    if (succeeded && !_vibratedSuccess) {
+      _vibratedSuccess = true;
+      HapticFeedback.mediumImpact();
+    }
     if (!_requestedSecrets &&
-        (_request.state == KeyVerificationState.done ||
-            _request.state == KeyVerificationState.showQRSuccess) &&
+        succeeded &&
         _request.userId == _request.client.userID) {
       _requestedSecrets = true;
       final encryption = _request.client.encryption;
@@ -158,6 +165,7 @@ class _VerificationPageState extends State<VerificationPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
@@ -244,6 +252,7 @@ class _VerificationPageState extends State<VerificationPage> {
             obscureText: _obscureSsss,
             autocorrect: false,
             enableSuggestions: false,
+            textInputAction: TextInputAction.done,
             minLines: 1,
             maxLines: _obscureSsss ? 1 : 3,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5),

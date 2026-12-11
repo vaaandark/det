@@ -12,6 +12,7 @@ import 'package:det/core/share_receiver.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
+import 'package:det/features/chat/composer_autocomplete.dart';
 import 'package:det/features/chat/emoji_picker.dart';
 import 'package:det/features/chat/jitsi_call.dart';
 import 'package:det/features/chat/location_card.dart';
@@ -2642,5 +2643,23 @@ void main() {
     expect(merged.take(3).toList(), ['🚀', '😂', '💯']);
     expect(merged.toSet().length, 10);
     expect(merged.contains('👍'), isTrue);
+  });
+
+  test('detectAutocompleteTrigger supports inline CJK mentions without matching emails', () {
+    const cjkMention = '你好@ali';
+    final hit = detectAutocompleteTrigger(cjkMention, cjkMention.length);
+    expect(hit, isNotNull);
+    expect(hit!.kind, AutocompleteTriggerKind.mention);
+    expect(hit.query, 'ali');
+    expect(hit.start, 2);
+
+    const cjkEmoji = '真棒:fir';
+    final emojiHit = detectAutocompleteTrigger(cjkEmoji, cjkEmoji.length);
+    expect(emojiHit, isNotNull);
+    expect(emojiHit!.kind, AutocompleteTriggerKind.emoji);
+    expect(emojiHit.query, 'fir');
+
+    const email = 'contact alice@example.org';
+    expect(detectAutocompleteTrigger(email, email.length), isNull);
   });
 }
