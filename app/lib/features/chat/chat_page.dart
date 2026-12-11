@@ -11,11 +11,13 @@ import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/drafts.dart';
+import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
 import '../../core/settings.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
+import '../../ui/connection_banner.dart';
 import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
@@ -47,6 +49,21 @@ import 'thread_page.dart';
 import 'url_preview.dart';
 import 'voice_recorder.dart';
 
+/// Returns `true` when [ChatPage] should automatically request an older page
+/// of room history so freshly opened rooms don't get stuck empty or half-filled.
+bool shouldAutoLoadHistory({
+  required int visibleCount,
+  required bool canRequestHistory,
+  required bool loading,
+  required int pagesFetched,
+  int minVisible = 20,
+  int maxPages = 4,
+}) {
+  if (!canRequestHistory || loading) return false;
+  if (pagesFetched >= maxPages) return false;
+  return visibleCount < minVisible;
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -75,7 +92,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Timeline? _timeline;
   Object? _error;
+  Object? _historyError;
   bool _loadingHistory = false;
+  bool _autoLoadingHistory = false;
   bool _sending = false;
   bool _showScrollDown = false;
   bool _showMembersDrawer = false;
@@ -161,6 +180,7 @@ class _ChatPageState extends State<ChatPage> {
       _markRead();
       _loadPacks();
     });
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _disposeWebPaste = listenWebPaste(_stageAttachments);
     HardwareKeyboard.instance.addHandler(_handlePageKey);
     _input.addListener(_updateAutocomplete);
@@ -223,6 +243,7 @@ class _ChatPageState extends State<ChatPage> {
       } catch (_) {}
     }
     _syncSub?.cancel();
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     if (_editing == null) {
       RoomDrafts.instance.set(
         widget.room.id,
@@ -500,18 +521,29 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _loadTimeline() async {
+    if (mounted && (_error != null || _historyError != null)) {
+      setState(() {
+        _error = null;
+        _historyError = null;
+      });
+    }
     try {
       final timeline = await widget.room.getTimeline(
         onUpdate: _refresh,
+        onChange: (_) => _refresh(),
         onNewEvent: _refresh,
         onInsert: (_) => _refresh(),
         onRemove: (_) => _refresh(),
       );
       if (!mounted) return;
-      setState(() => _timeline = timeline);
+      setState(() {
+        _timeline = timeline;
+        _error = null;
+      });
       _markRead();
       _probeThreads(timeline);
       _requestMissingSessionKeys(timeline);
+      unawaited(_ensureInitialHistory());
       final target = widget.initialEventId;
       if (target != null && target.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -521,6 +553,89 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
+    }
+  }
+
+  void _onReconnected() {
+    if (!mounted) return;
+    _requestedKeySessions.clear();
+    final timeline = _timeline;
+    if (timeline == null) {
+      _loadTimeline();
+      return;
+    }
+    _requestMissingSessionKeys(timeline);
+    final hideMembership =
+        AppSettingsScope.maybeOf(context)?.hideMembershipEvents ?? false;
+    final visible = _computeVisibleEvents(
+      timeline,
+      hideMembership: hideMembership,
+    );
+    if (_historyError != null ||
+        shouldAutoLoadHistory(
+          visibleCount: visible.length,
+          canRequestHistory: timeline.canRequestHistory,
+          loading: _loadingHistory || _autoLoadingHistory,
+          pagesFetched: 0,
+        )) {
+      unawaited(_ensureInitialHistory());
+    }
+  }
+
+  /// Automatically paginates local SQLite & server `/messages` when opening a
+  /// room whose cached sync tail has 0 or too few visible messages to fill the
+  /// viewport (common on Android after fresh login, reconnect, or low-traffic
+  /// rooms).
+  Future<void> _ensureInitialHistory() async {
+    final timeline = _timeline;
+    if (timeline == null || _autoLoadingHistory || !mounted) return;
+    final hideMembership =
+        AppSettingsScope.maybeOf(context)?.hideMembershipEvents ?? false;
+    var pages = 0;
+    _autoLoadingHistory = true;
+    try {
+      while (mounted) {
+        final visible = _computeVisibleEvents(
+          timeline,
+          hideMembership: hideMembership,
+        );
+        if (!shouldAutoLoadHistory(
+          visibleCount: visible.length,
+          canRequestHistory: timeline.canRequestHistory,
+          loading: false,
+          pagesFetched: pages,
+        )) {
+          break;
+        }
+        final beforeCount = timeline.events.length;
+        final beforePrevBatch = widget.room.prev_batch;
+        if (mounted) {
+          setState(() {
+            _loadingHistory = true;
+            _historyError = null;
+          });
+        }
+        try {
+          await timeline.requestHistory(historyCount: 30);
+        } catch (error) {
+          if (mounted) {
+            setState(() => _historyError = error);
+          }
+          break;
+        } finally {
+          if (mounted) setState(() => _loadingHistory = false);
+        }
+        pages++;
+        if (!mounted) break;
+        _probeThreads(timeline);
+        _requestMissingSessionKeys(timeline);
+        final grew = timeline.events.length > beforeCount;
+        final batchMoved = widget.room.prev_batch != beforePrevBatch;
+        // Stop cleanly if the server returned an empty page with no cursor move.
+        if (!grew && !batchMoved) break;
+      }
+    } finally {
+      _autoLoadingHistory = false;
     }
   }
 
@@ -811,11 +926,19 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadHistory() async {
     final timeline = _timeline;
     if (timeline == null || _loadingHistory) return;
-    setState(() => _loadingHistory = true);
+    setState(() {
+      _loadingHistory = true;
+      _historyError = null;
+    });
     try {
-      await timeline.requestHistory();
+      await timeline.requestHistory(historyCount: 30);
+      if (mounted) {
+        _probeThreads(timeline);
+        _requestMissingSessionKeys(timeline);
+      }
     } catch (error) {
       if (mounted) {
+        setState(() => _historyError = error);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.historyLoadFailed('$error'))),
         );
@@ -1919,6 +2042,7 @@ class _ChatPageState extends State<ChatPage> {
               child: Column(
                 children: [
                   const ActiveNativeCallBar(),
+                  ConnectionStatusBanner(client: _client),
                   if (room
                           .getState(EventTypes.RoomTombstone)
                           ?.content['replacement_room']
@@ -2477,6 +2601,47 @@ class _ChatPageState extends State<ChatPage> {
       hideMembership: hideMembership,
     );
     if (visibleEvents.isEmpty) {
+      if (_loadingHistory ||
+          _autoLoadingHistory ||
+          timeline.isRequestingHistory) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                context.l10n.loadingHistory,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        );
+      }
+      if (_historyError != null) {
+        return _CenteredMessage(
+          title: context.l10n.loadMessagesFailed,
+          detail: '$_historyError',
+          action: FilledButton.tonal(
+            onPressed: _loadHistory,
+            child: Text(context.l10n.retry),
+          ),
+        );
+      }
+      if (timeline.canRequestHistory) {
+        return _CenteredMessage(
+          title: context.l10n.noMessages,
+          detail: context.l10n.saySomething,
+          action: TextButton(
+            onPressed: _loadHistory,
+            child: Text(context.l10n.loadHistory),
+          ),
+        );
+      }
       return _CenteredMessage(
         title: context.l10n.noMessages,
         detail: context.l10n.saySomething,
@@ -2490,6 +2655,8 @@ class _ChatPageState extends State<ChatPage> {
     return ListView.builder(
       controller: _scroll,
       reverse: true,
+      physics: const AlwaysScrollableScrollPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.fromLTRB(
         layout == ChatLayout.stream ? 16 : 14,
         12,
@@ -4621,12 +4788,30 @@ class _StatusIcon extends StatelessWidget {
         size: 12,
         color: context.det.textDim,
       ),
-      EventStatus.error => IconButton(
-        onPressed: () => event.sendAgain(),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-        icon: Icon(Icons.error_outline, size: 14, color: context.det.danger),
-        tooltip: context.l10n.resend,
+      EventStatus.error => Tooltip(
+        message: context.l10n.sendFailedTapRetry,
+        child: InkWell(
+          onTap: () => event.sendAgain(),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 14, color: context.det.danger),
+                const SizedBox(width: 3),
+                Text(
+                  context.l10n.resend,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.det.danger,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
       _ => const SizedBox.shrink(),
     };

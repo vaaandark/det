@@ -11,6 +11,7 @@ import '../../app.dart';
 import '../../core/accounts.dart';
 import '../../core/app_updater.dart';
 import '../../core/drafts.dart';
+import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
 import '../../core/proxy_config.dart';
 import '../../core/push_service.dart';
@@ -19,6 +20,7 @@ import '../../core/share_receiver.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
+import '../../ui/connection_banner.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
@@ -2823,6 +2825,7 @@ class _RoomListPageState extends State<RoomListPage> {
               ],
             ),
           ),
+          ConnectionStatusBanner(client: widget.client),
           if (!wide) _spaceBar(context),
           if (widget.client.rooms.isNotEmpty)
             Padding(
@@ -2910,19 +2913,36 @@ class _RoomListPageState extends State<RoomListPage> {
             ),
           _filterBar(context, space),
           Expanded(
-            child: rooms.isEmpty && unjoined.isEmpty
-                ? _EmptyState(
-                    hasQuery: _query.trim().isNotEmpty,
-                    hasFilter: _filter != null,
-                    spaceSelected: space != null,
-                    onClearFilter: _filter != null
-                        ? () => setState(() => _filter = null)
-                        : null,
-                  )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
-                    children: _roomListEntries(context, rooms, unjoined),
-                  ),
+            child: RefreshIndicator(
+              onRefresh: () =>
+                  DetNetworkController.instance.reconnectNow(widget.client),
+              child: rooms.isEmpty && unjoined.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.sizeOf(context).height * 0.55,
+                          child: _EmptyState(
+                            hasQuery: _query.trim().isNotEmpty,
+                            hasFilter: _filter != null,
+                            spaceSelected: space != null,
+                            onClearFilter: _filter != null
+                                ? () => setState(() => _filter = null)
+                                : null,
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
+                      children: _roomListEntries(context, rooms, unjoined),
+                    ),
+            ),
           ),
           Container(
             height: wide ? 61 : null,
@@ -2935,7 +2955,7 @@ class _RoomListPageState extends State<RoomListPage> {
             ),
             child: Row(
               children: [
-                const _SyncDot(),
+                SyncStatusDot(client: widget.client),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -3021,7 +3041,23 @@ class _RoomListPageState extends State<RoomListPage> {
   @override
   Widget build(BuildContext context) {
     if (!_isWide(context)) {
-      return Scaffold(body: SafeArea(child: _listPane(context, wide: false)));
+      final canResetMobileState =
+          _query.isNotEmpty || _filter != null || _selectedSpaceId != null;
+      return PopScope(
+        canPop: !canResetMobileState,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_query.isNotEmpty) {
+            _searchController.clear();
+            setState(() => _query = '');
+          } else if (_filter != null) {
+            setState(() => _filter = null);
+          } else if (_selectedSpaceId != null) {
+            setState(() => _selectedSpaceId = null);
+          }
+        },
+        child: Scaffold(body: SafeArea(child: _listPane(context, wide: false))),
+      );
     }
     return Scaffold(
       body: SafeArea(
@@ -3326,26 +3362,6 @@ class _UnjoinedTile extends StatelessWidget {
         child: Text(context.l10n.joinRoom),
       ),
       onTap: onJoin,
-    );
-  }
-}
-
-class _SyncDot extends StatelessWidget {
-  const _SyncDot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: context.l10n.syncInProgress,
-      child: Container(
-        width: 8,
-        height: 8,
-        margin: const EdgeInsets.only(right: 6),
-        decoration: BoxDecoration(
-          color: context.det.accent,
-          shape: BoxShape.circle,
-        ),
-      ),
     );
   }
 }

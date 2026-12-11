@@ -1042,5 +1042,13 @@
   "scanToVerifyHint": "Scan this QR code from your other device, or compare emoji below.",
   "confirmQrScanHint": "The other device scanned your QR code. Confirm if it shows verified on the other screen.",
   "profileQrSubtitle": "Scan to start a direct chat or find this account",
-  "roomQrSubtitle": "Scan to open or join this room"
+  "roomQrSubtitle": "Scan to open or join this room",
+  "connectionOffline": "You are offline",
+  "connectionReconnecting": "Reconnecting…",
+  "connectionSyncError": "Connection interrupted",
+  "connectionSynced": "Connected",
+  "reconnectNow": "Reconnect",
+  "loadingHistory": "Loading message history…",
+  "loadHistory": "Load history",
+  "sendFailedTapRetry": "Failed · tap to retry"
 }

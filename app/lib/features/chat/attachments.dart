@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/save_file.dart';
@@ -109,11 +110,13 @@ class AttachmentImage extends StatefulWidget {
 
 class _AttachmentImageState extends State<AttachmentImage> {
   Future<MatrixFile>? _future;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _future = _loadOriginal(widget.event);
+    _startLoad();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
   }
 
   @override
@@ -121,15 +124,36 @@ class _AttachmentImageState extends State<AttachmentImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.event.eventId != widget.event.eventId ||
         oldWidget.event.status != widget.event.status) {
-      _future = _loadOriginal(widget.event);
+      _startLoad();
     }
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    super.dispose();
+  }
+
+  void _startLoad() {
+    _failed = false;
+    final future = _loadOriginal(widget.event);
+    future.then(
+      (_) {},
+      onError: (_) {
+        _failed = true;
+      },
+    );
+    _future = future;
+  }
+
+  void _onReconnected() {
+    if (!mounted || !_failed) return;
+    _retry();
   }
 
   void _retry() {
     _forget(widget.event);
-    setState(() {
-      _future = _loadOriginal(widget.event);
-    });
+    setState(_startLoad);
   }
 
   @override

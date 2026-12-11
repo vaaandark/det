@@ -11,6 +11,8 @@ abstract final class DetProxy {
 
   static http.Client createHttpClient() => http.Client();
 
+  static void resetConnections() {}
+
   static Future<String?> detectSystemProxySummary() async => null;
 
   static Future<ProxyTestResult> testConnection(
