@@ -1,5 +1,43 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:det/core/proxy_config.dart';
+import 'package:det/core/sliding_sync.dart';
 import 'package:det/core/sliding_sync_translator.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<Client> _makeLoggedInTestClient(
+  String name,
+  http.Client httpClient,
+) async {
+  sqfliteFfiInit();
+  final db = await MatrixSdkDatabase.init(
+    name,
+    database: await databaseFactoryFfi.openDatabase(inMemoryDatabasePath),
+  );
+  final client = Client(
+    name,
+    database: db,
+    httpClient: httpClient,
+    logLevel: Level.error,
+  );
+  await client.init(
+    newToken: 'syt_test_token',
+    newUserID: UserId('@alice:example.org'),
+    newHomeserver: Uri.parse('https://example.org'),
+    newDeviceID: DeviceId('DETTEST1'),
+    newDeviceName: 'Det Test',
+    waitForFirstSync: false,
+    waitUntilLoadCompletedLoaded: true,
+  );
+  client.backgroundSync = false;
+  return client;
+}
 
 void main() {
   test(
@@ -281,5 +319,211 @@ void main() {
     expect(sync.deviceUnusedFallbackKeyTypes, ['signed_curve25519']);
     expect(sync.toDevice?.single.type, 'm.room_key');
     expect(sync.accountData?.single.type, 'm.direct');
+  });
+
+  test('SlidingSyncController probes MSC4186, syncs rooms, recovers from M_UNKNOWN_POS, and handles room subscriptions', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+
+    final controller = SlidingSyncController.instance;
+    controller.initialBackoff = const Duration(milliseconds: 50);
+    controller.pollTimeout = const Duration(milliseconds: 200);
+
+    final seenBodies = <Map<String, Object?>>[];
+    final seenPos = <String?>[];
+    var syncCall = 0;
+    final firstSyncDone = Completer<void>();
+    final thirdSyncDone = Completer<void>();
+
+    http.Client makeMockHttp() => MockClient((request) async {
+      if (request.url.path.contains('/filter')) {
+        return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+      }
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == kSimplifiedSlidingSyncPath) {
+        syncCall++;
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        seenBodies.add(body);
+        seenPos.add(request.url.queryParameters['pos']);
+
+        if (syncCall == 1) {
+          if (!firstSyncDone.isCompleted) firstSyncDone.complete();
+          return http.Response(
+            jsonEncode({
+              'pos': 'p1',
+              'lists': {
+                'rooms': {'count': 1},
+                'invites': {'count': 0},
+              },
+              'rooms': {
+                '!r1:example.org': {
+                  'joined_count': 2,
+                  'notification_count': 1,
+                  'required_state': [
+                    {
+                      'type': 'm.room.name',
+                      'state_key': '',
+                      'event_id': r'$s1',
+                      'sender': '@bob:example.org',
+                      'origin_server_ts': 1700000000000,
+                      'content': {'name': 'Fast Room'},
+                    },
+                  ],
+                  'timeline': [
+                    {
+                      'type': 'm.room.message',
+                      'event_id': r'$m1',
+                      'sender': '@bob:example.org',
+                      'origin_server_ts': 1700000001000,
+                      'content': {
+                        'msgtype': 'm.text',
+                        'body': 'hi from msc4186',
+                      },
+                    },
+                  ],
+                },
+              },
+              'extensions': {
+                'to_device': {'next_batch': 'td_keep', 'events': []},
+              },
+            }),
+            200,
+          );
+        }
+
+        if (syncCall == 2) {
+          // Simulate server expiring sliding sync pos.
+          return http.Response(
+            jsonEncode({'errcode': 'M_UNKNOWN_POS', 'error': 'Unknown pos'}),
+            400,
+          );
+        }
+
+        if (syncCall == 3) {
+          if (!thirdSyncDone.isCompleted) thirdSyncDone.complete();
+          return http.Response(
+            jsonEncode({
+              'pos': 'p2',
+              'lists': {
+                'rooms': {'count': 1},
+              },
+              'rooms': {},
+            }),
+            200,
+          );
+        }
+
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        return http.Response(jsonEncode({'pos': 'p2', 'rooms': {}}), 200);
+      }
+      return http.Response('{}', 200);
+    });
+
+    controller.httpClientFactory = makeMockHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_ok',
+      makeMockHttp(),
+    );
+    addTearDown(() async {
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      await controller.detach();
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc1',
+      mode: SyncTransportMode.auto,
+    );
+    await firstSyncDone.future.timeout(const Duration(seconds: 5));
+    controller.subscribeRoom('!r1:example.org');
+
+    await thirdSyncDone.future.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(controller.activeTransport, ActiveSyncTransport.slidingSync);
+    expect(controller.serverSupportsSlidingSync, isTrue);
+    expect(controller.pos, 'p2');
+
+    final room = client.getRoomById(RoomId('!r1:example.org'));
+    expect(room, isNotNull);
+    expect(room!.name, 'Fast Room');
+    expect(room.lastEvent?.body, 'hi from msc4186');
+
+    // Call 1: initial sync (no pos, includes sticky lists).
+    expect(seenPos[0], isNull);
+    expect(seenBodies[0]['lists'], isNotNull);
+
+    // Call 2: sent pos='p1', got 400 M_UNKNOWN_POS.
+    expect(seenPos[1], 'p1');
+
+    // Call 3: recovered with pos=null, re-sent sticky lists + active room_subscriptions,
+    // AND preserved to_device.since='td_keep'.
+    expect(seenPos[2], isNull);
+    expect(seenBodies[2]['lists'], isNotNull);
+    expect((seenBodies[2]['room_subscriptions'] as Map).keys, [
+      '!r1:example.org',
+    ]);
+    final ext3 = seenBodies[2]['extensions'] as Map;
+    expect((ext3['to_device'] as Map)['since'], 'td_keep');
+  });
+
+  test('SlidingSyncController automatically falls back to standard /sync when server does not support MSC4186', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+
+    final controller = SlidingSyncController.instance;
+    http.Client makeLegacyMockHttp() => MockClient((request) async {
+      if (request.url.path.contains('/filter')) {
+        return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+      }
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {},
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({'next_batch': 'legacy_1', 'rooms': {}}),
+        200,
+      );
+    });
+
+    controller.httpClientFactory = makeLegacyMockHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_fallback',
+      makeLegacyMockHttp(),
+    );
+    addTearDown(() async {
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      await controller.detach();
+      client.backgroundSync = false;
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc_legacy',
+      mode: SyncTransportMode.auto,
+    );
+
+    expect(controller.activeTransport, ActiveSyncTransport.standard);
+    expect(controller.serverSupportsSlidingSync, isFalse);
+    expect(controller.isSlidingSyncActive, isFalse);
   });
 }

@@ -1,0 +1,677 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
+import 'package:http/http.dart' as http;
+import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'proxy_config.dart';
+import 'sliding_sync_translator.dart';
+
+/// User-selectable sync transport strategy.
+enum SyncTransportMode {
+  /// Automatically probe `/_matrix/client/versions` for MSC4186 Simplified
+  /// Sliding Sync and fall back cleanly to standard `/_matrix/client/v3/sync`
+  /// when unsupported or unavailable.
+  auto,
+
+  /// Always use standard `/_matrix/client/v3/sync`.
+  standardOnly,
+}
+
+/// Active runtime sync transport currently driving the attached [Client].
+enum ActiveSyncTransport { standard, slidingSync }
+
+class _CapabilityCacheEntry {
+  const _CapabilityCacheEntry(this.supported, this.checkedAt);
+  final bool supported;
+  final DateTime checkedAt;
+}
+
+/// Drives MSC4186 Simplified Sliding Sync on top of `package:matrix`'s
+/// `Client.handleSync(...)` with automatic capability probing, sticky parameter
+/// diffing, `M_UNKNOWN_POS` recovery, active-room subscriptions, progressive
+/// room window expansion, and zero-friction fallback to standard `/sync`.
+class SlidingSyncController extends ChangeNotifier {
+  SlidingSyncController._();
+
+  static final SlidingSyncController instance = SlidingSyncController._();
+
+  static const String _connId = 'det-main';
+  static const int _initialRoomRangeEnd = 29;
+  static const int _expandedRoomRangeEnd = 99;
+  static const int _maxRoomRangeEnd = 499;
+  static const int _maxSubscribedRooms = 4;
+  static const Duration _capabilityTtl = Duration(hours: 24);
+  static const Duration _pollTimeout = Duration(seconds: 30);
+
+  static final Map<String, _CapabilityCacheEntry> _capabilityCache = {};
+
+  /// Injectable HTTP client factory for deterministic tests.
+  @visibleForTesting
+  http.Client Function() httpClientFactory = DetProxy.createHttpClient;
+
+  /// Injectable delay helper for fast unit tests.
+  @visibleForTesting
+  Duration initialBackoff = const Duration(seconds: 2);
+
+  /// Injectable long-poll timeout for tests.
+  @visibleForTesting
+  Duration pollTimeout = _pollTimeout;
+
+  Client? _client;
+  String _accountId = 'default';
+  SyncTransportMode _mode = SyncTransportMode.auto;
+  ActiveSyncTransport _activeTransport = ActiveSyncTransport.standard;
+  bool? _serverSupported;
+  String? _lastFallbackReason;
+
+  StreamSubscription<LoginState>? _loginSub;
+  int _generation = 0;
+  bool _running = false;
+  http.Client? _pollHttp;
+  Completer<void>? _wakeCompleter;
+
+  String? _pos;
+  String? _toDeviceSince;
+  bool _needSticky = true;
+  bool _rangesDirty = false;
+  bool _typingDirty = false;
+  bool _toDeviceSinceDirty = false;
+  bool _didAutoExpand = false;
+
+  int _roomRangeEnd = _initialRoomRangeEnd;
+  int? _totalRoomsCount;
+  int _consecutiveErrors = 0;
+
+  // Ordered oldest → newest (LRU) of currently subscribed room IDs.
+  final List<String> _subscribedRooms = <String>[];
+  final Set<String> _pendingNewSubscriptions = <String>{};
+  final Set<String> _pendingUnsubscriptions = <String>{};
+  String? _activeTypingRoomId;
+
+  SyncTransportMode get mode => _mode;
+  ActiveSyncTransport get activeTransport => _activeTransport;
+  bool get isSlidingSyncActive =>
+      _activeTransport == ActiveSyncTransport.slidingSync && _running;
+  bool? get serverSupportsSlidingSync => _serverSupported;
+  String? get pos => _pos;
+  int get roomRangeEnd => _roomRangeEnd;
+  int? get totalRoomsCount => _totalRoomsCount;
+  Set<String> get subscribedRoomIds =>
+      Set<String>.unmodifiable(_subscribedRooms);
+  String? get activeTypingRoomId => _activeTypingRoomId;
+  String? get lastFallbackReason => _lastFallbackReason;
+  int get consecutiveErrors => _consecutiveErrors;
+
+  @visibleForTesting
+  static void clearCapabilityCache() => _capabilityCache.clear();
+
+  /// Attaches the controller to [client] and starts probing / syncing according
+  /// to [mode].
+  Future<void> attach(
+    Client client, {
+    required String accountId,
+    SyncTransportMode mode = SyncTransportMode.auto,
+  }) async {
+    if (identical(_client, client) &&
+        _accountId == accountId &&
+        _mode == mode) {
+      return;
+    }
+    await detach();
+    _client = client;
+    _accountId = accountId;
+    _mode = mode;
+    _serverSupported = null;
+    _lastFallbackReason = null;
+
+    _loginSub = client.onLoginStateChanged.stream.listen((state) {
+      if (!identical(_client, client)) return;
+      if (state == LoginState.loggedIn) {
+        unawaited(_evaluateAndStart(client));
+      } else if (state == LoginState.loggedOut) {
+        unawaited(_clearPersistedTokens(client));
+        _stopLoop(enableStandardSync: false);
+      }
+    });
+
+    if (client.isLogged()) {
+      await _evaluateAndStart(client);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// Updates the user-selected [SyncTransportMode] live without restarting.
+  Future<void> setMode(SyncTransportMode mode) async {
+    if (_mode == mode) return;
+    _mode = mode;
+    final client = _client;
+    if (client == null || !client.isLogged()) {
+      notifyListeners();
+      return;
+    }
+    if (mode == SyncTransportMode.standardOnly) {
+      _lastFallbackReason = 'Disabled by user preference';
+      _stopLoop(enableStandardSync: true);
+    } else {
+      _lastFallbackReason = null;
+      await _evaluateAndStart(client);
+    }
+  }
+
+  /// Detaches from the current [Client] and stops any active polling loop.
+  Future<void> detach() async {
+    await _loginSub?.cancel();
+    _loginSub = null;
+    _stopLoop(enableStandardSync: false);
+    _client = null;
+    _serverSupported = null;
+    _totalRoomsCount = null;
+    _pos = null;
+    _toDeviceSince = null;
+    _subscribedRooms.clear();
+    _pendingNewSubscriptions.clear();
+    _pendingUnsubscriptions.clear();
+    _activeTypingRoomId = null;
+    notifyListeners();
+  }
+
+  /// Subscribes an actively viewed room in `ChatPage` so its full state,
+  /// recent timeline, receipts, and typing indicators stream immediately.
+  void subscribeRoom(String roomId) {
+    if (roomId.isEmpty) return;
+    var changed = false;
+
+    if (_activeTypingRoomId != roomId) {
+      _activeTypingRoomId = roomId;
+      _typingDirty = true;
+      changed = true;
+    }
+
+    if (_subscribedRooms.remove(roomId)) {
+      _subscribedRooms.add(roomId);
+    } else {
+      _subscribedRooms.add(roomId);
+      _pendingUnsubscriptions.remove(roomId);
+      _pendingNewSubscriptions.add(roomId);
+      changed = true;
+      while (_subscribedRooms.length > _maxSubscribedRooms) {
+        final evicted = _subscribedRooms.removeAt(0);
+        if (evicted == roomId) break;
+        _pendingNewSubscriptions.remove(evicted);
+        _pendingUnsubscriptions.add(evicted);
+      }
+    }
+
+    if (changed && isSlidingSyncActive) {
+      _interruptPoll();
+      notifyListeners();
+    }
+  }
+
+  /// Clears active typing subscription when leaving [roomId] (keeps the room
+  /// briefly in the LRU subscription list for snappy back-and-forth switches).
+  void unsubscribeTyping(String roomId) {
+    if (_activeTypingRoomId != roomId) return;
+    _activeTypingRoomId = null;
+    _typingDirty = true;
+    if (isSlidingSyncActive) {
+      _interruptPoll();
+      notifyListeners();
+    }
+  }
+
+  /// Expands the sliding sync room list window when the user scrolls near the
+  /// end of the currently loaded range.
+  void ensureRoomWindow(int visibleEndIndex) {
+    if (!isSlidingSyncActive) return;
+    final desired = (visibleEndIndex + 20).clamp(
+      _initialRoomRangeEnd,
+      _maxRoomRangeEnd,
+    );
+    final total = _totalRoomsCount;
+    final capped = total != null && total > 0
+        ? desired.clamp(_initialRoomRangeEnd, total - 1)
+        : desired;
+    if (capped <= _roomRangeEnd) return;
+    _roomRangeEnd = capped;
+    _rangesDirty = true;
+    _interruptPoll();
+    notifyListeners();
+  }
+
+  /// Aborts any stalled long-poll socket and immediately initiates a fresh
+  /// poll (called by `DetNetworkController` on resume, Wi-Fi↔5G handoff, or
+  /// proxy updates).
+  void reconnectNow() {
+    if (!isSlidingSyncActive) return;
+    _consecutiveErrors = 0;
+    _interruptPoll();
+  }
+
+  Future<void> _evaluateAndStart(Client client) async {
+    final myGen = ++_generation;
+    if (_mode == SyncTransportMode.standardOnly) {
+      _activateStandardSync(client, reason: 'Disabled by user preference');
+      return;
+    }
+
+    final supported = await _probeServerCapability(client);
+    if (myGen != _generation ||
+        !identical(_client, client) ||
+        !client.isLogged()) {
+      return;
+    }
+
+    _serverSupported = supported;
+    if (!supported) {
+      _activateStandardSync(
+        client,
+        reason: 'Server does not advertise $kSimplifiedSlidingSyncFeature',
+      );
+      return;
+    }
+
+    await _loadPersistedTokens(client);
+    if (myGen != _generation ||
+        !identical(_client, client) ||
+        !client.isLogged()) {
+      return;
+    }
+
+    client.backgroundSync = false;
+    _activeTransport = ActiveSyncTransport.slidingSync;
+    _lastFallbackReason = null;
+    _running = true;
+    _needSticky = true;
+    _rangesDirty = false;
+    _typingDirty = false;
+    _toDeviceSinceDirty = false;
+    _didAutoExpand = false;
+    _roomRangeEnd = _initialRoomRangeEnd;
+    _consecutiveErrors = 0;
+    notifyListeners();
+
+    unawaited(_runLoop(client, myGen));
+  }
+
+  void _activateStandardSync(Client client, {required String reason}) {
+    _stopLoop(enableStandardSync: false);
+    _activeTransport = ActiveSyncTransport.standard;
+    _lastFallbackReason = reason;
+    if (client.isLogged()) {
+      client.backgroundSync = true;
+    }
+    notifyListeners();
+  }
+
+  void _stopLoop({required bool enableStandardSync}) {
+    _generation++;
+    _running = false;
+    _closePollHttp();
+    _wake();
+    _activeTransport = ActiveSyncTransport.standard;
+    final client = _client;
+    if (enableStandardSync && client != null && client.isLogged()) {
+      client.backgroundSync = true;
+    }
+    notifyListeners();
+  }
+
+  void _interruptPoll() {
+    _closePollHttp();
+    _wake();
+  }
+
+  void _closePollHttp() {
+    final existing = _pollHttp;
+    _pollHttp = null;
+    if (existing != null) {
+      try {
+        existing.close();
+      } catch (_) {}
+    }
+  }
+
+  void _wake() {
+    final completer = _wakeCompleter;
+    _wakeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  Future<void> _sleepInterruptible(Duration duration) async {
+    final completer = Completer<void>();
+    _wakeCompleter = completer;
+    final timer = Timer(duration, () {
+      if (!completer.isCompleted) completer.complete();
+    });
+    await completer.future;
+    timer.cancel();
+    if (identical(_wakeCompleter, completer)) {
+      _wakeCompleter = null;
+    }
+  }
+
+  Future<bool> _probeServerCapability(Client client) async {
+    final hs = client.homeserver;
+    if (hs == null) return false;
+    final key = hs.toString();
+    final cached = _capabilityCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.checkedAt) < _capabilityTtl) {
+      return cached.supported;
+    }
+
+    final probeClient = httpClientFactory();
+    try {
+      final uri = hs.resolve('/_matrix/client/versions');
+      final response = await probeClient
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return false;
+      }
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+      );
+      final supported = decoded is Map
+          ? supportsSimplifiedSlidingSync(
+              decoded.map((k, v) => MapEntry('$k', v)),
+            )
+          : false;
+      _capabilityCache[key] = _CapabilityCacheEntry(supported, DateTime.now());
+      return supported;
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        probeClient.close();
+      } catch (_) {}
+    }
+  }
+
+  String _prefPrefix(Client client) =>
+      'sliding_sync.${_accountId}_${client.userID ?? ''}_${client.deviceID ?? ''}';
+
+  Future<void> _loadPersistedTokens(Client client) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = _prefPrefix(client);
+      _pos = prefs.getString('$prefix.pos');
+      _toDeviceSince = prefs.getString('$prefix.to_device_since');
+    } catch (_) {
+      _pos = null;
+      _toDeviceSince = null;
+    }
+  }
+
+  Future<void> _persistTokens(
+    Client client, {
+    String? pos,
+    String? toDeviceSince,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = _prefPrefix(client);
+      if (pos != null && pos.isNotEmpty) {
+        await prefs.setString('$prefix.pos', pos);
+      } else if (pos == '') {
+        await prefs.remove('$prefix.pos');
+      }
+      if (toDeviceSince != null && toDeviceSince.isNotEmpty) {
+        await prefs.setString('$prefix.to_device_since', toDeviceSince);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _clearPersistedTokens(Client client) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = _prefPrefix(client);
+      await prefs.remove('$prefix.pos');
+      await prefs.remove('$prefix.to_device_since');
+    } catch (_) {}
+  }
+
+  Future<void> _runLoop(Client client, int gen) async {
+    while (_running && gen == _generation && client.isLogged()) {
+      final homeserver = client.homeserver;
+      final token = client.accessToken;
+      if (homeserver == null || token == null || token.isEmpty) {
+        await _sleepInterruptible(const Duration(seconds: 1));
+        continue;
+      }
+
+      final includeSticky = _needSticky || _pos == null || _pos!.isEmpty;
+      final newSubs = Set<String>.from(_pendingNewSubscriptions);
+      final unsubs = Set<String>.from(_pendingUnsubscriptions);
+      final rangesChanged = _rangesDirty;
+      final typingChanged = _typingDirty;
+      final toDeviceChanged = _toDeviceSinceDirty;
+
+      final body = buildSlidingSyncRequestBody(
+        connId: _connId,
+        includeStickyParams: includeSticky,
+        roomRangeEnd: _roomRangeEnd,
+        rangesChanged: rangesChanged,
+        newSubscriptions: newSubs,
+        activeSubscriptions: _subscribedRooms.toSet(),
+        unsubscribedRooms: unsubs,
+        activeTypingRoomId: _activeTypingRoomId,
+        typingChanged: typingChanged,
+        toDeviceSince: _toDeviceSince,
+        toDeviceSinceChanged: toDeviceChanged,
+      );
+
+      final isInitial = _pos == null || _pos!.isEmpty;
+      final queryParams = <String, String>{
+        if (!isInitial) 'pos': _pos!,
+        'timeout': isInitial ? '0' : '${pollTimeout.inMilliseconds}',
+      };
+      final uri = homeserver
+          .resolve(kSimplifiedSlidingSyncPath)
+          .replace(queryParameters: queryParams);
+
+      final httpClient = httpClientFactory();
+      _pollHttp = httpClient;
+      try {
+        client.onSyncStatus.add(
+          SyncStatusUpdate(SyncStatus.waitingForResponse),
+        );
+        final response = await httpClient
+            .post(
+              uri,
+              headers: <String, String>{
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: jsonEncode(body),
+            )
+            .timeout(pollTimeout + const Duration(seconds: 12));
+
+        if (!_running || gen != _generation || !client.isLogged()) break;
+
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          client.onSyncStatus.add(SyncStatusUpdate(SyncStatus.processing));
+          final decoded = jsonDecode(
+            utf8.decode(response.bodyBytes, allowMalformed: true),
+          );
+          if (decoded is! Map) {
+            throw const FormatException('Unexpected Sliding Sync payload');
+          }
+          final translated = translateSlidingSyncResponse(
+            decoded.map((k, v) => MapEntry('$k', v)),
+            currentUserId: client.userID,
+          );
+
+          // Consume flags that were delivered in this request.
+          _needSticky = false;
+          if (rangesChanged) _rangesDirty = false;
+          if (typingChanged) _typingDirty = false;
+          if (toDeviceChanged) _toDeviceSinceDirty = false;
+          _pendingNewSubscriptions.removeAll(newSubs);
+          _pendingUnsubscriptions.removeAll(unsubs);
+
+          if (translated.pos.isNotEmpty) {
+            _pos = translated.pos;
+          }
+          if (translated.toDeviceNextBatch != null &&
+              translated.toDeviceNextBatch != _toDeviceSince) {
+            _toDeviceSince = translated.toDeviceNextBatch;
+            _toDeviceSinceDirty = true;
+          }
+          final reportedTotal = translated.listCounts['rooms'];
+          if (reportedTotal != null) {
+            _totalRoomsCount = reportedTotal;
+          }
+
+          await _applySyncUpdate(client, translated);
+          await _persistTokens(
+            client,
+            pos: _pos,
+            toDeviceSince: translated.toDeviceNextBatch,
+          );
+
+          _consecutiveErrors = 0;
+
+          // After the fast initial window (0..29) lands, gently expand to the
+          // top 100 rooms on the next poll so search & Spaces populate quickly.
+          if (!_didAutoExpand &&
+              _roomRangeEnd < _expandedRoomRangeEnd &&
+              (_totalRoomsCount == null ||
+                  _totalRoomsCount! > _initialRoomRangeEnd + 1)) {
+            _didAutoExpand = true;
+            final target = _totalRoomsCount != null
+                ? (_totalRoomsCount! - 1).clamp(
+                    _initialRoomRangeEnd,
+                    _expandedRoomRangeEnd,
+                  )
+                : _expandedRoomRangeEnd;
+            if (target > _roomRangeEnd) {
+              _roomRangeEnd = target;
+              _rangesDirty = true;
+            }
+          }
+
+          client.onSyncStatus.add(SyncStatusUpdate(SyncStatus.finished));
+          notifyListeners();
+          continue;
+        }
+
+        // Parse Matrix error code when available.
+        String? errcode;
+        String? errorMsg;
+        try {
+          final errJson = jsonDecode(
+            utf8.decode(response.bodyBytes, allowMalformed: true),
+          );
+          if (errJson is Map) {
+            errcode = errJson['errcode'] as String?;
+            errorMsg = errJson['error'] as String?;
+          }
+        } catch (_) {}
+
+        if (isUnknownSlidingSyncPosError(
+          statusCode: response.statusCode,
+          errcode: errcode,
+        )) {
+          // Server expired the sliding sync connection/pos: cleanly reset pos,
+          // keep to_device_since so keys/verifications aren't replayed or lost,
+          // and immediately re-establish sticky params without surfacing an error.
+          _pos = null;
+          _needSticky = true;
+          await _persistTokens(client, pos: '');
+          notifyListeners();
+          continue;
+        }
+
+        if (isUnsupportedSlidingSyncError(
+          statusCode: response.statusCode,
+          errcode: errcode,
+        )) {
+          final key = homeserver.toString();
+          _capabilityCache[key] = _CapabilityCacheEntry(false, DateTime.now());
+          _serverSupported = false;
+          _activateStandardSync(
+            client,
+            reason:
+                'HTTP ${response.statusCode} ${errcode ?? 'unsupported'} — fell back to /sync',
+          );
+          return;
+        }
+
+        if (response.statusCode == 401 || errcode == 'M_UNKNOWN_TOKEN') {
+          // Hand off to standard sync loop so the SDK's built-in soft-logout /
+          // OIDC token refresh path handles session recovery cleanly.
+          _activateStandardSync(
+            client,
+            reason: 'Token refresh / auth handoff (${errcode ?? 401})',
+          );
+          return;
+        }
+
+        throw Exception(
+          'Sliding Sync HTTP ${response.statusCode}: ${errcode ?? errorMsg ?? 'error'}',
+        );
+      } catch (error, stackTrace) {
+        if (!_running || gen != _generation || !client.isLogged()) break;
+        // If our own _interruptPoll() closed the poll client to immediately
+        // apply a new room subscription or reconnect, loop straight away.
+        if (!identical(_pollHttp, httpClient)) {
+          continue;
+        }
+        _consecutiveErrors++;
+        client.onSyncStatus.add(
+          SyncStatusUpdate(
+            SyncStatus.error,
+            error: SdkError(
+              exception: error is Exception ? error : Exception('$error'),
+              stackTrace: stackTrace,
+            ),
+          ),
+        );
+        notifyListeners();
+        final shift = (_consecutiveErrors - 1).clamp(0, 3);
+        final delay = Duration(
+          milliseconds: (initialBackoff.inMilliseconds * (1 << shift)).clamp(
+            200,
+            15000,
+          ),
+        );
+        await _sleepInterruptible(delay);
+      } finally {
+        if (identical(_pollHttp, httpClient)) {
+          _pollHttp = null;
+        }
+        try {
+          httpClient.close();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _applySyncUpdate(
+    Client client,
+    TranslatedSlidingSync translated,
+  ) async {
+    await client.userDeviceKeysLoading;
+    await client.roomsLoading;
+    await client.database.transaction(() async {
+      await client.handleSync(translated.syncUpdate, direction: Direction.f);
+    });
+    if (!client.isLogged()) return;
+    await client.updateUserDeviceKeys();
+    if (client.encryptionEnabled) {
+      client.encryption?.onSync();
+    }
+    try {
+      await client.processToDeviceQueue();
+    } catch (_) {}
+  }
+}
