@@ -1053,5 +1053,10 @@
   "sendFailedTapRetry": "Failed · tap to retry",
   "unreadMessagesDivider": "New messages",
   "showKeyboard": "Switch to keyboard",
-  "backspace": "Backspace"
+  "backspace": "Backspace",
+  "voiceSlideToCancel": "Slide left to cancel",
+  "voiceReleaseToCancel": "Release to cancel",
+  "voiceSlideUpToLock": "Slide up to lock",
+  "voiceStopToPreview": "Stop & preview",
+  "voicePreviewReady": "Voice note ready"
 }

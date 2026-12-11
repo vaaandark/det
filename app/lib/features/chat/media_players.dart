@@ -10,6 +10,45 @@ import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import 'media_prepare.dart';
 import 'media_prepare_common.dart';
+import 'voice_recorder.dart';
+
+/// Descriptor for a registered voice message used by sequential auto-play.
+class VoiceQueueEntry {
+  const VoiceQueueEntry({
+    required this.roomId,
+    required this.eventId,
+    required this.timestamp,
+  });
+
+  final String roomId;
+  final String eventId;
+  final DateTime timestamp;
+}
+
+/// Finds the chronologically next voice message in the same room immediately
+/// following [completedEventId], or `null` if it is the newest mounted voice
+/// message.
+String? findNextVoiceEventId(
+  List<VoiceQueueEntry> entries,
+  String completedEventId,
+) {
+  VoiceQueueEntry? current;
+  for (final entry in entries) {
+    if (entry.eventId == completedEventId) {
+      current = entry;
+      break;
+    }
+  }
+  if (current == null) return null;
+  final sameRoom = entries.where((e) => e.roomId == current!.roomId).toList()
+    ..sort((a, b) {
+      final ts = a.timestamp.compareTo(b.timestamp);
+      return ts != 0 ? ts : a.eventId.compareTo(b.eventId);
+    });
+  final index = sameRoom.indexWhere((e) => e.eventId == completedEventId);
+  if (index < 0 || index + 1 >= sameRoom.length) return null;
+  return sameRoom[index + 1].eventId;
+}
 
 /// Cycles voice/audio playback speed: 1x → 1.5x → 2x → 1x.
 double nextPlaybackSpeed(double current) {
@@ -30,12 +69,49 @@ String formatPlaybackSpeed(double rate) {
 /// shares the chosen voice playback speed across consecutive voice notes.
 class ActiveMediaCoordinator {
   static Player? _active;
+  static final Map<String, ({VoiceQueueEntry entry, VoidCallback play})>
+  _voiceRegistry = {};
 
   /// Shared voice/audio playback speed (`1.0`, `1.5`, or `2.0`).
   static final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
 
   static void cyclePlaybackSpeed() {
     playbackSpeed.value = nextPlaybackSpeed(playbackSpeed.value);
+  }
+
+  static void registerVoicePlayer({
+    required String roomId,
+    required String eventId,
+    required DateTime timestamp,
+    required VoidCallback onPlay,
+  }) {
+    _voiceRegistry[eventId] = (
+      entry: VoiceQueueEntry(
+        roomId: roomId,
+        eventId: eventId,
+        timestamp: timestamp,
+      ),
+      play: onPlay,
+    );
+  }
+
+  static void unregisterVoicePlayer(String eventId) {
+    _voiceRegistry.remove(eventId);
+  }
+
+  /// Automatically advances playback to the chronologically next mounted voice
+  /// message in the same room after [completedEventId] finishes.
+  static void onVoiceCompleted(String completedEventId) {
+    final nextId = findNextVoiceEventId(
+      _voiceRegistry.values.map((v) => v.entry).toList(),
+      completedEventId,
+    );
+    if (nextId == null) return;
+    final next = _voiceRegistry[nextId];
+    if (next == null) return;
+    Future<void>.delayed(const Duration(milliseconds: 220), () {
+      _voiceRegistry[nextId]?.play();
+    });
   }
 
   static void activate(Player player) {
@@ -348,10 +424,29 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
   Duration _duration = Duration.zero;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
+  bool get _isVoice =>
+      widget.event.content.containsKey('org.matrix.msc3245.voice');
+
+  void _syncVoiceRegistration() {
+    if (_isVoice) {
+      ActiveMediaCoordinator.registerVoicePlayer(
+        roomId: widget.event.roomId ?? '',
+        eventId: widget.event.eventId,
+        timestamp: widget.event.originServerTs,
+        onPlay: () {
+          if (mounted && !_playing && !_loading) {
+            unawaited(_togglePlay());
+          }
+        },
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _seedMetadataDuration();
+    _syncVoiceRegistration();
     ActiveMediaCoordinator.playbackSpeed.addListener(_onSpeedChanged);
   }
 
@@ -367,8 +462,10 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.event.eventId != widget.event.eventId ||
         (oldWidget.event.status != widget.event.status && _error != null)) {
+      ActiveMediaCoordinator.unregisterVoicePlayer(oldWidget.event.eventId);
       _disposePlayer();
       _seedMetadataDuration();
+      _syncVoiceRegistration();
     }
   }
 
@@ -390,6 +487,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
 
   @override
   void dispose() {
+    ActiveMediaCoordinator.unregisterVoicePlayer(widget.event.eventId);
     ActiveMediaCoordinator.playbackSpeed.removeListener(_onSpeedChanged);
     _disposePlayer();
     super.dispose();
@@ -457,6 +555,9 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
               _playing = false;
               _position = Duration.zero;
             });
+            if (_isVoice) {
+              ActiveMediaCoordinator.onVoiceCompleted(widget.event.eventId);
+            }
           }
         }),
       );
@@ -736,6 +837,243 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
                 ),
         );
       },
+    );
+  }
+}
+
+/// Interactive composer bar for previewing a recorded voice note before
+/// sending or discarding it.
+class VoicePreviewBar extends StatefulWidget {
+  const VoicePreviewBar({
+    super.key,
+    required this.voice,
+    required this.onDiscard,
+    required this.onSend,
+    this.sending = false,
+  });
+
+  final RecordedVoice voice;
+  final VoidCallback onDiscard;
+  final VoidCallback onSend;
+  final bool sending;
+
+  @override
+  State<VoicePreviewBar> createState() => _VoicePreviewBarState();
+}
+
+class _VoicePreviewBarState extends State<VoicePreviewBar> {
+  Player? _player;
+  PreparedMedia? _prepared;
+  bool _loading = false;
+  bool _playing = false;
+  Duration _position = Duration.zero;
+  late Duration _duration = Duration(milliseconds: widget.voice.durationMs);
+  final List<StreamSubscription<dynamic>> _subs = [];
+
+  @override
+  void dispose() {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    ActiveMediaCoordinator.release(_player);
+    _player?.dispose();
+    _prepared?.cleanup();
+    super.dispose();
+  }
+
+  Future<void> _togglePlay() async {
+    if (_loading) return;
+    final existing = _player;
+    if (existing != null) {
+      if (_playing) {
+        await existing.pause();
+      } else {
+        ActiveMediaCoordinator.activate(existing);
+        if (_duration > Duration.zero && _position >= _duration) {
+          await existing.seek(Duration.zero);
+        }
+        await existing.play();
+      }
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final prepared = await prepareMediaBytes(
+        widget.voice.bytes,
+        name: widget.voice.name,
+        mimeType: widget.voice.mimeType,
+      );
+      final player = Player();
+      _subs.add(
+        player.stream.position.listen((pos) {
+          if (mounted) setState(() => _position = pos);
+        }),
+      );
+      _subs.add(
+        player.stream.duration.listen((dur) {
+          if (mounted && dur > Duration.zero) setState(() => _duration = dur);
+        }),
+      );
+      _subs.add(
+        player.stream.playing.listen((playing) {
+          if (mounted) setState(() => _playing = playing);
+        }),
+      );
+      _subs.add(
+        player.stream.completed.listen((completed) {
+          if (completed && mounted) {
+            setState(() {
+              _playing = false;
+              _position = Duration.zero;
+            });
+          }
+        }),
+      );
+      ActiveMediaCoordinator.activate(player);
+      await player.open(prepared.media, play: true);
+      if (!mounted) {
+        ActiveMediaCoordinator.release(player);
+        await player.dispose();
+        await prepared.cleanup();
+        return;
+      }
+      setState(() {
+        _prepared = prepared;
+        _player = player;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    final maxMs = math.max(1, _duration.inMilliseconds).toDouble();
+    final progress = (_position.inMilliseconds / maxMs).clamp(0.0, 1.0);
+    final bars = widget.voice.waveform.isNotEmpty
+        ? widget.voice.waveform
+        : List<int>.filled(24, 320);
+
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: palette.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: context.l10n.cancel,
+                  onPressed: widget.sending ? null : widget.onDiscard,
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 19,
+                    color: palette.danger,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  onPressed: _loading ? null : _togglePlay,
+                  icon: _loading
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.accent,
+                          ),
+                        )
+                      : Icon(
+                          _playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 22,
+                          color: palette.accent,
+                        ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                Expanded(
+                  child: SizedBox(
+                    height: 22,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final count = math.min(
+                          bars.length,
+                          math.max(12, (constraints.maxWidth / 5).floor()),
+                        );
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: List.generate(count, (i) {
+                            final sample = bars[(i * bars.length) ~/ count]
+                                .clamp(100, 1024);
+                            final h = 4.0 + (sample / 1024.0) * 16.0;
+                            final played = (i / count) <= progress;
+                            return Container(
+                              width: 2.5,
+                              height: h,
+                              decoration: BoxDecoration(
+                                color: played
+                                    ? palette.accent
+                                    : palette.textDim.withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            );
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _fmt(_playing ? _position : _duration),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(fontFamily: 'monospace', color: palette.text),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filled(
+          onPressed: widget.sending ? null : widget.onSend,
+          tooltip: context.l10n.send,
+          icon: widget.sending
+              ? SizedBox(
+                  width: 17,
+                  height: 17,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.accentInk,
+                  ),
+                )
+              : const Icon(Icons.arrow_upward, size: 20),
+          style: IconButton.styleFrom(
+            backgroundColor: palette.accent,
+            foregroundColor: palette.accentInk,
+            minimumSize: const Size(44, 44),
+            maximumSize: const Size(44, 44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

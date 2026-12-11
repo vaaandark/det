@@ -148,6 +148,9 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _requestedKeySessions = <String>{};
   final VoiceRecorder _voiceRecorder = VoiceRecorder();
   bool _recordingVoice = false;
+  bool _voiceLocked = true;
+  VoiceDragIntent _voiceDragIntent = VoiceDragIntent.none;
+  RecordedVoice? _pendingVoice;
   int _voiceElapsedSec = 0;
   Timer? _voiceTimer;
   bool _missingKeysBannerDismissedLocal = false;
@@ -1395,8 +1398,8 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _startVoiceRecording() async {
-    if (_sending || _recordingVoice) return;
+  Future<void> _startVoiceRecording({bool locked = true}) async {
+    if (_sending || _recordingVoice || _pendingVoice != null) return;
     if (_showInlineEmoji) {
       setState(() => _showInlineEmoji = false);
     }
@@ -1412,6 +1415,8 @@ class _ChatPageState extends State<ChatPage> {
       _voiceTimer?.cancel();
       setState(() {
         _recordingVoice = true;
+        _voiceLocked = locked;
+        _voiceDragIntent = VoiceDragIntent.none;
         _voiceElapsedSec = 0;
       });
       _voiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1435,12 +1440,93 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _updateVoiceDrag(Offset delta) {
+    if (!_recordingVoice || _voiceLocked) return;
+    final intent = classifyVoiceDrag(delta);
+    if (intent == VoiceDragIntent.lock) {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _voiceLocked = true;
+        _voiceDragIntent = VoiceDragIntent.none;
+      });
+      return;
+    }
+    if (intent != _voiceDragIntent) {
+      if (intent == VoiceDragIntent.cancel) {
+        HapticFeedback.selectionClick();
+      }
+      setState(() => _voiceDragIntent = intent);
+    }
+  }
+
+  void _endVoiceHold() {
+    if (!_recordingVoice || _voiceLocked) return;
+    if (_voiceDragIntent == VoiceDragIntent.cancel) {
+      unawaited(_cancelVoiceRecording());
+    } else {
+      unawaited(_sendVoiceRecording());
+    }
+  }
+
+  Future<void> _stopVoiceToPreview() async {
+    if (!_recordingVoice) return;
+    _voiceTimer?.cancel();
+    _voiceTimer = null;
+    setState(() {
+      _recordingVoice = false;
+      _voiceLocked = true;
+      _voiceDragIntent = VoiceDragIntent.none;
+      _voiceElapsedSec = 0;
+    });
+    try {
+      final voice = await _voiceRecorder.stop();
+      if (!mounted) return;
+      if (voice != null) {
+        setState(() => _pendingVoice = voice);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
+      );
+    }
+  }
+
+  void _discardPendingVoice() {
+    ActiveMediaCoordinator.pauseActive();
+    setState(() => _pendingVoice = null);
+  }
+
+  Future<void> _sendPendingVoice() async {
+    final voice = _pendingVoice;
+    if (voice == null || _sending) return;
+    ActiveMediaCoordinator.pauseActive();
+    setState(() {
+      _pendingVoice = null;
+      _sending = true;
+    });
+    try {
+      await sendVoiceMessage(widget.room, voice);
+      if (mounted) _scrollToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _pendingVoice = voice);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _cancelVoiceRecording() async {
     _voiceTimer?.cancel();
     _voiceTimer = null;
     if (mounted) {
       setState(() {
         _recordingVoice = false;
+        _voiceLocked = true;
+        _voiceDragIntent = VoiceDragIntent.none;
         _voiceElapsedSec = 0;
       });
     }
@@ -1453,6 +1539,8 @@ class _ChatPageState extends State<ChatPage> {
     _voiceTimer = null;
     setState(() {
       _recordingVoice = false;
+      _voiceLocked = true;
+      _voiceDragIntent = VoiceDragIntent.none;
       _voiceElapsedSec = 0;
       _sending = true;
     });
@@ -1900,11 +1988,17 @@ class _ChatPageState extends State<ChatPage> {
     final canBatchDelete = selectedEvents.any(_canDeleteEvent);
 
     return PopScope(
-      canPop: !_selectionMode && !_recordingVoice && !_showInlineEmoji,
+      canPop:
+          !_selectionMode &&
+          !_recordingVoice &&
+          _pendingVoice == null &&
+          !_showInlineEmoji,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_recordingVoice) {
           unawaited(_cancelVoiceRecording());
+        } else if (_pendingVoice != null) {
+          _discardPendingVoice();
         } else if (_showInlineEmoji) {
           setState(() => _showInlineEmoji = false);
         } else if (_selectionMode) {
@@ -2595,8 +2689,19 @@ class _ChatPageState extends State<ChatPage> {
                               onPaste: () =>
                                   _pasteFromClipboard(fallbackToText: true),
                               recordingVoice: _recordingVoice,
+                              voiceLocked: _voiceLocked,
+                              voiceDragIntent: _voiceDragIntent,
+                              pendingVoice: _pendingVoice,
                               voiceElapsedSec: _voiceElapsedSec,
-                              onStartVoice: _startVoiceRecording,
+                              onStartVoice: () =>
+                                  _startVoiceRecording(locked: true),
+                              onHoldVoiceStart: () =>
+                                  _startVoiceRecording(locked: false),
+                              onHoldVoiceMove: _updateVoiceDrag,
+                              onHoldVoiceEnd: _endVoiceHold,
+                              onStopVoiceToPreview: _stopVoiceToPreview,
+                              onDiscardPendingVoice: _discardPendingVoice,
+                              onSendPendingVoice: _sendPendingVoice,
                               onCancelVoice: _cancelVoiceRecording,
                               onSendVoice: _sendVoiceRecording,
                               emojiBoard: _emojiBoard,
@@ -5103,8 +5208,17 @@ class _Composer extends StatefulWidget {
     required this.onMore,
     required this.onPaste,
     required this.recordingVoice,
+    required this.voiceLocked,
+    required this.voiceDragIntent,
+    this.pendingVoice,
     required this.voiceElapsedSec,
     required this.onStartVoice,
+    required this.onHoldVoiceStart,
+    required this.onHoldVoiceMove,
+    required this.onHoldVoiceEnd,
+    required this.onStopVoiceToPreview,
+    required this.onDiscardPendingVoice,
+    required this.onSendPendingVoice,
     required this.onCancelVoice,
     required this.onSendVoice,
     required this.emojiBoard,
@@ -5135,8 +5249,17 @@ class _Composer extends StatefulWidget {
   final void Function([BuildContext? anchorContext]) onMore;
   final VoidCallback onPaste;
   final bool recordingVoice;
+  final bool voiceLocked;
+  final VoiceDragIntent voiceDragIntent;
+  final RecordedVoice? pendingVoice;
   final int voiceElapsedSec;
   final VoidCallback onStartVoice;
+  final VoidCallback onHoldVoiceStart;
+  final ValueChanged<Offset> onHoldVoiceMove;
+  final VoidCallback onHoldVoiceEnd;
+  final VoidCallback onStopVoiceToPreview;
+  final VoidCallback onDiscardPendingVoice;
+  final VoidCallback onSendPendingVoice;
   final VoidCallback onCancelVoice;
   final VoidCallback onSendVoice;
   final Widget Function(VoidCallback close) emojiBoard;
@@ -5356,7 +5479,14 @@ class _ComposerState extends State<_Composer> {
                     onRemove: widget.onRemoveAttachment,
                     onClearAll: widget.onClearAttachments,
                   ),
-                  if (widget.recordingVoice)
+                  if (widget.pendingVoice != null)
+                    VoicePreviewBar(
+                      voice: widget.pendingVoice!,
+                      sending: !widget.enabled,
+                      onDiscard: widget.onDiscardPendingVoice,
+                      onSend: widget.onSendPendingVoice,
+                    )
+                  else if (widget.recordingVoice)
                     Row(
                       children: [
                         Expanded(
@@ -5364,10 +5494,20 @@ class _ComposerState extends State<_Composer> {
                             height: 44,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
-                              color: palette.danger.withValues(alpha: 0.08),
+                              color:
+                                  widget.voiceDragIntent ==
+                                      VoiceDragIntent.cancel
+                                  ? palette.danger.withValues(alpha: 0.16)
+                                  : palette.danger.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: palette.danger.withValues(alpha: 0.35),
+                                color: palette.danger.withValues(
+                                  alpha:
+                                      widget.voiceDragIntent ==
+                                          VoiceDragIntent.cancel
+                                      ? 0.7
+                                      : 0.35,
+                                ),
                               ),
                             ),
                             child: Row(
@@ -5379,12 +5519,6 @@ class _ComposerState extends State<_Composer> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  context.l10n.recordingVoice,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: palette.text),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
                                   '${(widget.voiceElapsedSec ~/ 60).toString().padLeft(2, '0')}:${(widget.voiceElapsedSec % 60).toString().padLeft(2, '0')}',
                                   style: Theme.of(context).textTheme.labelMedium
                                       ?.copyWith(
@@ -5392,17 +5526,51 @@ class _ComposerState extends State<_Composer> {
                                         color: palette.danger,
                                       ),
                                 ),
-                                const Spacer(),
-                                IconButton(
-                                  tooltip: context.l10n.cancel,
-                                  onPressed: widget.onCancelVoice,
-                                  icon: Icon(
-                                    Icons.delete_outline,
-                                    size: 19,
-                                    color: palette.textDim,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    !widget.voiceLocked
+                                        ? (widget.voiceDragIntent ==
+                                                  VoiceDragIntent.cancel
+                                              ? context
+                                                    .l10n
+                                                    .voiceReleaseToCancel
+                                              : '${context.l10n.voiceSlideToCancel} · ${context.l10n.voiceSlideUpToLock}')
+                                        : context.l10n.recordingVoice,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color:
+                                              widget.voiceDragIntent ==
+                                                  VoiceDragIntent.cancel
+                                              ? palette.danger
+                                              : palette.textDim,
+                                        ),
                                   ),
-                                  visualDensity: VisualDensity.compact,
                                 ),
+                                if (widget.voiceLocked) ...[
+                                  IconButton(
+                                    tooltip: context.l10n.voiceStopToPreview,
+                                    onPressed: widget.onStopVoiceToPreview,
+                                    icon: Icon(
+                                      Icons.stop_circle_outlined,
+                                      size: 20,
+                                      color: palette.accent,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  IconButton(
+                                    tooltip: context.l10n.cancel,
+                                    onPressed: widget.onCancelVoice,
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      size: 19,
+                                      color: palette.textDim,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -5512,7 +5680,7 @@ class _ComposerState extends State<_Composer> {
                                 value.text.trim().isNotEmpty ||
                                 widget.pendingAttachments.isNotEmpty;
                             final desktopSendOnly = !compact;
-                            return IconButton.filled(
+                            final button = IconButton.filled(
                               onPressed: !widget.enabled
                                   ? null
                                   : (canSend
@@ -5562,6 +5730,21 @@ class _ComposerState extends State<_Composer> {
                                   ),
                                 ),
                               ),
+                            );
+                            if (canSend ||
+                                desktopSendOnly ||
+                                !widget.enabled ||
+                                !VoiceRecorder.isSupported) {
+                              return button;
+                            }
+                            return GestureDetector(
+                              onLongPressStart: (_) =>
+                                  widget.onHoldVoiceStart(),
+                              onLongPressMoveUpdate: (details) => widget
+                                  .onHoldVoiceMove(details.offsetFromOrigin),
+                              onLongPressEnd: (_) => widget.onHoldVoiceEnd(),
+                              onLongPressCancel: widget.onCancelVoice,
+                              child: button,
                             );
                           },
                         ),
