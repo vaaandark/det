@@ -10,7 +10,7 @@
 [![release](https://img.shields.io/github/v/release/vaaandark/det)](https://github.com/vaaandark/det/releases/latest)
 [![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-[下载](#下载) · [特性](#特性) · [开发](#开发) · [功能对照](docs/cinny-parity.md) · [架构说明](docs/architecture.md)
+[在线体验](https://vaaandark.top/det/) · [下载](#下载) · [特性](#特性) · [开发](#开发) · [功能对照](docs/cinny-parity.md) · [架构说明](docs/architecture.md)
 
 </div>
 
@@ -23,7 +23,7 @@
 | **Android** | [`det-android.apk`](https://github.com/vaaandark/det/releases/latest/download/det-android.apk) | 固定 release keystore 签名，支持覆盖安装与应用内更新 |
 | **Windows (x64)** | [`det-windows-x64.zip`](https://github.com/vaaandark/det/releases/latest/download/det-windows-x64.zip) | 解压运行 `det.exe`，支持应用内自动替换重启 |
 | **Linux (x64)** | [`det-linux-x64.tar.gz`](https://github.com/vaaandark/det/releases/latest/download/det-linux-x64.tar.gz) | 解压运行 `./det`（音视频播放依赖系统 `libmpv`） |
-| **Web** | [`det-web.zip`](https://github.com/vaaandark/det/releases/latest/download/det-web.zip) | 静态站点，部署至任意 HTTPS 域名 |
+| **Web (Wasm)** | [在线打开](https://vaaandark.top/det/) · [`det-web.zip`](https://github.com/vaaandark/det/releases/latest/download/det-web.zip) | GitHub Pages 自动部署（`dart2wasm` + `skwasm`，旧浏览器自动回退 JS）；也支持静态包自托管 |
 
 ## 特性
 
