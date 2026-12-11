@@ -79,10 +79,6 @@ class SlidingSyncController extends ChangeNotifier {
 
   String? _pos;
   String? _toDeviceSince;
-  bool _needSticky = true;
-  bool _rangesDirty = false;
-  bool _typingDirty = false;
-  bool _toDeviceSinceDirty = false;
   bool _didAutoExpand = false;
 
   int _roomRangeEnd = _initialRoomRangeEnd;
@@ -91,8 +87,6 @@ class SlidingSyncController extends ChangeNotifier {
 
   // Ordered oldest → newest (LRU) of currently subscribed room IDs.
   final List<String> _subscribedRooms = <String>[];
-  final Set<String> _pendingNewSubscriptions = <String>{};
-  final Set<String> _pendingUnsubscriptions = <String>{};
   String? _activeTypingRoomId;
 
   SyncTransportMode get mode => _mode;
@@ -183,8 +177,6 @@ class SlidingSyncController extends ChangeNotifier {
     _pos = null;
     _toDeviceSince = null;
     _subscribedRooms.clear();
-    _pendingNewSubscriptions.clear();
-    _pendingUnsubscriptions.clear();
     _activeTypingRoomId = null;
     notifyListeners();
   }
@@ -194,10 +186,10 @@ class SlidingSyncController extends ChangeNotifier {
   void subscribeRoom(String roomId) {
     if (roomId.isEmpty) return;
     var changed = false;
+    var addedSubscription = false;
 
     if (_activeTypingRoomId != roomId) {
       _activeTypingRoomId = roomId;
-      _typingDirty = true;
       changed = true;
     }
 
@@ -205,18 +197,18 @@ class SlidingSyncController extends ChangeNotifier {
       _subscribedRooms.add(roomId);
     } else {
       _subscribedRooms.add(roomId);
-      _pendingUnsubscriptions.remove(roomId);
-      _pendingNewSubscriptions.add(roomId);
+      addedSubscription = true;
       changed = true;
       while (_subscribedRooms.length > _maxSubscribedRooms) {
         final evicted = _subscribedRooms.removeAt(0);
         if (evicted == roomId) break;
-        _pendingNewSubscriptions.remove(evicted);
-        _pendingUnsubscriptions.add(evicted);
       }
     }
 
     if (changed && isSlidingSyncActive) {
+      if (addedSubscription) {
+        _immediateNextPoll = true;
+      }
       _interruptPoll();
       notifyListeners();
     }
@@ -227,7 +219,6 @@ class SlidingSyncController extends ChangeNotifier {
   void unsubscribeTyping(String roomId) {
     if (_activeTypingRoomId != roomId) return;
     _activeTypingRoomId = null;
-    _typingDirty = true;
     if (isSlidingSyncActive) {
       _interruptPoll();
       notifyListeners();
@@ -248,7 +239,7 @@ class SlidingSyncController extends ChangeNotifier {
         : desired;
     if (capped <= _roomRangeEnd) return;
     _roomRangeEnd = capped;
-    _rangesDirty = true;
+    _immediateNextPoll = true;
     _interruptPoll();
     notifyListeners();
   }
@@ -366,10 +357,7 @@ class SlidingSyncController extends ChangeNotifier {
     _activeTransport = ActiveSyncTransport.slidingSync;
     _lastFallbackReason = null;
     _running = true;
-    _needSticky = true;
-    _rangesDirty = false;
-    _typingDirty = false;
-    _toDeviceSinceDirty = false;
+    _immediateNextPoll = true;
     _didAutoExpand = false;
     _roomRangeEnd = _initialRoomRangeEnd;
     _consecutiveErrors = 0;
@@ -538,25 +526,12 @@ class SlidingSyncController extends ChangeNotifier {
         continue;
       }
 
-      final includeSticky = _needSticky || _pos == null || _pos!.isEmpty;
-      final newSubs = Set<String>.from(_pendingNewSubscriptions);
-      final unsubs = Set<String>.from(_pendingUnsubscriptions);
-      final rangesChanged = _rangesDirty;
-      final typingChanged = _typingDirty;
-      final toDeviceChanged = _toDeviceSinceDirty;
-
       final body = buildSlidingSyncRequestBody(
         connId: _connId,
-        includeStickyParams: includeSticky,
         roomRangeEnd: _roomRangeEnd,
-        rangesChanged: rangesChanged,
-        newSubscriptions: newSubs,
         activeSubscriptions: _subscribedRooms.toSet(),
-        unsubscribedRooms: unsubs,
         activeTypingRoomId: _activeTypingRoomId,
-        typingChanged: typingChanged,
         toDeviceSince: _toDeviceSince,
-        toDeviceSinceChanged: toDeviceChanged,
       );
 
       final isInitial = _pos == null || _pos!.isEmpty;
@@ -611,21 +586,12 @@ class SlidingSyncController extends ChangeNotifier {
             knownRoomLastEventIds: knownLastEventIds,
           );
 
-          // Consume flags that were delivered in this request.
-          _needSticky = false;
-          if (rangesChanged) _rangesDirty = false;
-          if (typingChanged) _typingDirty = false;
-          if (toDeviceChanged) _toDeviceSinceDirty = false;
-          _pendingNewSubscriptions.removeAll(newSubs);
-          _pendingUnsubscriptions.removeAll(unsubs);
-
           if (translated.pos.isNotEmpty) {
             _pos = translated.pos;
           }
           if (translated.toDeviceNextBatch != null &&
               translated.toDeviceNextBatch != _toDeviceSince) {
             _toDeviceSince = translated.toDeviceNextBatch;
-            _toDeviceSinceDirty = true;
           }
           final reportedTotal = translated.listCounts['rooms'];
           if (reportedTotal != null) {
@@ -642,7 +608,8 @@ class SlidingSyncController extends ChangeNotifier {
           _consecutiveErrors = 0;
 
           // After the fast initial window (0..29) lands, gently expand to the
-          // top 100 rooms on the next poll so search & Spaces populate quickly.
+          // top 100 rooms on the next poll (with timeout=0 per MSC4186) so
+          // search & Spaces populate quickly without blocking 30s.
           if (!_didAutoExpand &&
               _roomRangeEnd < _expandedRoomRangeEnd &&
               (_totalRoomsCount == null ||
@@ -656,7 +623,7 @@ class SlidingSyncController extends ChangeNotifier {
                 : _expandedRoomRangeEnd;
             if (target > _roomRangeEnd) {
               _roomRangeEnd = target;
-              _rangesDirty = true;
+              _immediateNextPoll = true;
             }
           }
 
@@ -685,9 +652,9 @@ class SlidingSyncController extends ChangeNotifier {
         )) {
           // Server expired the sliding sync connection/pos: cleanly reset pos,
           // keep to_device_since so keys/verifications aren't replayed or lost,
-          // and immediately re-establish sticky params without surfacing an error.
+          // and immediately re-establish sync without surfacing an error.
           _pos = null;
-          _needSticky = true;
+          _immediateNextPoll = true;
           await _persistTokens(client, pos: '');
           notifyListeners();
           continue;

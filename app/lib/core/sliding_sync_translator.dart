@@ -33,6 +33,20 @@ const List<List<String>> kSlidingSyncInviteRequiredState = <List<String>>[
   ['m.room.member', r'$ME'],
 ];
 
+/// Focused `required_state` for the `spaces` list so Spaces populate the rail
+/// immediately even when older than the top active rooms window.
+const List<List<String>> kSlidingSyncSpaceRequiredState = <List<String>>[
+  ['m.room.create', ''],
+  ['m.room.name', ''],
+  ['m.room.avatar', ''],
+  ['m.room.canonical_alias', ''],
+  ['m.room.topic', ''],
+  ['m.room.power_levels', ''],
+  ['m.room.join_rules', ''],
+  ['m.space.child', '*'],
+  ['m.room.member', r'$ME'],
+];
+
 /// Full `required_state` requested when actively subscribed to an open room in
 /// `ChatPage`, covering pinned messages, calls, beacons, emotes, and widgets.
 const List<List<String>> kSlidingSyncSubscribedRequiredState = <List<String>>[
@@ -97,61 +111,62 @@ class TranslatedSlidingSync {
 
 /// Builds an MSC4186 Simplified Sliding Sync POST request body.
 ///
-/// Follows MSC4186 sticky semantics: when [includeStickyParams] is `false`
-/// (steady-state incremental poll with unchanged subscriptions/ranges), only
-/// minimal changed fields are included to minimize uplink overhead.
+/// Unlike legacy MSC3575 proxy sticky requests, MSC4186 (`org.matrix.simplified_msc3575`,
+/// as implemented by Synapse, Tuwunel, Continuwuity, and Element X) is stateless
+/// with respect to request parameters: every POST must include the full active
+/// `lists`, `room_subscriptions`, and `extensions` (each with `enabled: true`),
+/// and rooms are unsubscribed simply by omitting them from `room_subscriptions`.
 Map<String, Object?> buildSlidingSyncRequestBody({
   required String connId,
-  required bool includeStickyParams,
   required int roomRangeEnd,
   int inviteRangeEnd = 19,
-  bool rangesChanged = false,
-  Set<String> newSubscriptions = const <String>{},
+  int spaceRangeEnd = 49,
   Set<String> activeSubscriptions = const <String>{},
-  Set<String> unsubscribedRooms = const <String>{},
   String? activeTypingRoomId,
-  bool typingChanged = false,
   String? toDeviceSince,
-  bool toDeviceSinceChanged = false,
   int listTimelineLimit = 1,
   int subscribedTimelineLimit = 20,
 }) {
-  final body = <String, Object?>{'conn_id': connId};
+  final safeRoomEnd = roomRangeEnd < 0 ? 0 : roomRangeEnd;
+  final safeInviteEnd = inviteRangeEnd < 0 ? 0 : inviteRangeEnd;
+  final safeSpaceEnd = spaceRangeEnd < 0 ? 0 : spaceRangeEnd;
 
-  if (includeStickyParams || rangesChanged) {
-    final safeRoomEnd = roomRangeEnd < 0 ? 0 : roomRangeEnd;
-    final safeInviteEnd = inviteRangeEnd < 0 ? 0 : inviteRangeEnd;
-    final roomsList = <String, Object?>{
-      'ranges': [
-        [0, safeRoomEnd],
-      ],
-    };
-    final invitesList = <String, Object?>{
-      'ranges': [
-        [0, safeInviteEnd],
-      ],
-    };
-    if (includeStickyParams) {
-      roomsList['required_state'] = kSlidingSyncListRequiredState;
-      roomsList['timeline_limit'] = listTimelineLimit;
-      roomsList['filters'] = const <String, Object?>{'is_invite': false};
+  final body = <String, Object?>{
+    'conn_id': connId,
+    'lists': <String, Object?>{
+      'rooms': <String, Object?>{
+        'ranges': [
+          [0, safeRoomEnd],
+        ],
+        'required_state': kSlidingSyncListRequiredState,
+        'timeline_limit': listTimelineLimit,
+        'filters': const <String, Object?>{'is_invite': false},
+      },
+      'invites': <String, Object?>{
+        'ranges': [
+          [0, safeInviteEnd],
+        ],
+        'required_state': kSlidingSyncInviteRequiredState,
+        'timeline_limit': listTimelineLimit,
+        'filters': const <String, Object?>{'is_invite': true},
+      },
+      'spaces': <String, Object?>{
+        'ranges': [
+          [0, safeSpaceEnd],
+        ],
+        'required_state': kSlidingSyncSpaceRequiredState,
+        'timeline_limit': 0,
+        'filters': const <String, Object?>{
+          'is_invite': false,
+          'room_types': ['m.space'],
+        },
+      },
+    },
+  };
 
-      invitesList['required_state'] = kSlidingSyncInviteRequiredState;
-      invitesList['timeline_limit'] = listTimelineLimit;
-      invitesList['filters'] = const <String, Object?>{'is_invite': true};
-    }
-    body['lists'] = <String, Object?>{
-      'rooms': roomsList,
-      'invites': invitesList,
-    };
-  }
-
-  final subsToSend = includeStickyParams
-      ? activeSubscriptions
-      : newSubscriptions;
-  if (subsToSend.isNotEmpty) {
+  if (activeSubscriptions.isNotEmpty) {
     body['room_subscriptions'] = <String, Object?>{
-      for (final roomId in subsToSend)
+      for (final roomId in activeSubscriptions)
         roomId: <String, Object?>{
           'required_state': kSlidingSyncSubscribedRequiredState,
           'timeline_limit': subscribedTimelineLimit,
@@ -159,59 +174,31 @@ Map<String, Object?> buildSlidingSyncRequestBody({
     };
   }
 
-  if (!includeStickyParams && unsubscribedRooms.isNotEmpty) {
-    body['unsubscribe_rooms'] = unsubscribedRooms.toList(growable: false);
-  }
-
-  final extensions = <String, Object?>{};
-  if (includeStickyParams) {
-    extensions['e2ee'] = const <String, Object?>{'enabled': true};
-    extensions['to_device'] = <String, Object?>{
+  final extensions = <String, Object?>{
+    'e2ee': const <String, Object?>{'enabled': true},
+    'to_device': <String, Object?>{
       'enabled': true,
       if (toDeviceSince != null && toDeviceSince.isNotEmpty)
         'since': toDeviceSince,
-    };
-    extensions['account_data'] = <String, Object?>{
+    },
+    'account_data': const <String, Object?>{
       'enabled': true,
-      'lists': const ['rooms'],
-      if (activeSubscriptions.isNotEmpty)
-        'rooms': activeSubscriptions.toList(growable: false),
-    };
-    extensions['receipts'] = <String, Object?>{
+      'lists': ['rooms', 'spaces'],
+      'rooms': ['*'],
+    },
+    'receipts': const <String, Object?>{
       'enabled': true,
-      'lists': const ['rooms'],
-      if (activeSubscriptions.isNotEmpty)
-        'rooms': activeSubscriptions.toList(growable: false),
-    };
-    extensions['typing'] = <String, Object?>{
-      'enabled': true,
-      'rooms': activeTypingRoomId == null
-          ? const <String>[]
-          : <String>[activeTypingRoomId],
-    };
-  } else {
-    if (toDeviceSinceChanged &&
-        toDeviceSince != null &&
-        toDeviceSince.isNotEmpty) {
-      extensions['to_device'] = <String, Object?>{'since': toDeviceSince};
-    }
-    if (newSubscriptions.isNotEmpty) {
-      final subList = activeSubscriptions.toList(growable: false);
-      extensions['account_data'] = <String, Object?>{'rooms': subList};
-      extensions['receipts'] = <String, Object?>{'rooms': subList};
-    }
-    if (typingChanged) {
-      extensions['typing'] = <String, Object?>{
-        'rooms': activeTypingRoomId == null
-            ? const <String>[]
-            : <String>[activeTypingRoomId],
-      };
-    }
-  }
-
-  if (extensions.isNotEmpty) {
-    body['extensions'] = extensions;
-  }
+      'lists': ['rooms'],
+      'rooms': ['*'],
+    },
+    if (activeTypingRoomId != null && activeTypingRoomId.isNotEmpty)
+      'typing': <String, Object?>{
+        'enabled': true,
+        'lists': const <String>[],
+        'rooms': <String>[activeTypingRoomId],
+      },
+  };
+  body['extensions'] = extensions;
 
   return body;
 }
@@ -257,7 +244,8 @@ TranslatedSlidingSync translateSlidingSyncResponse(
       final roomData = _asStringKeyedMap(rawRoomData);
       roomsTouched++;
 
-      final rawInviteState = roomData['invite_state'];
+      final rawInviteState =
+          roomData['invite_state'] ?? roomData['stripped_state'];
       if (rawInviteState is List && rawInviteState.isNotEmpty) {
         final stripped = _parseStrippedState(rawInviteState);
         inviteRooms[rawRoomId] = InvitedRoomUpdate(inviteState: stripped);
@@ -409,6 +397,12 @@ TranslatedSlidingSync translateSlidingSyncResponse(
           if (roomId is! String || events is! List || events.isEmpty) return;
           final parsed = _parseBasicEvents(events);
           if (parsed.isEmpty) return;
+          final left = leaveRooms[roomId];
+          if (left != null) {
+            left.accountData = <BasicEvent>[...?left.accountData, ...parsed];
+            return;
+          }
+          if (inviteRooms.containsKey(roomId)) return;
           final joined = joinRooms.putIfAbsent(
             roomId,
             () => JoinedRoomUpdate(),
@@ -424,6 +418,7 @@ TranslatedSlidingSync translateSlidingSyncResponse(
       _mergeEphemeralExtension(
         _asStringKeyedMap(rawReceipts)['rooms'],
         joinRooms,
+        excludedRoomIds: <String>{...leaveRooms.keys, ...inviteRooms.keys},
       );
     }
 
@@ -433,6 +428,7 @@ TranslatedSlidingSync translateSlidingSyncResponse(
       _mergeEphemeralExtension(
         _asStringKeyedMap(rawTyping)['rooms'],
         joinRooms,
+        excludedRoomIds: <String>{...leaveRooms.keys, ...inviteRooms.keys},
       );
     }
   }
@@ -466,11 +462,12 @@ TranslatedSlidingSync translateSlidingSyncResponse(
 
 void _mergeEphemeralExtension(
   Object? rawRooms,
-  Map<String, JoinedRoomUpdate> joinRooms,
-) {
+  Map<String, JoinedRoomUpdate> joinRooms, {
+  Set<String> excludedRoomIds = const <String>{},
+}) {
   if (rawRooms is! Map) return;
   rawRooms.forEach((roomId, payload) {
-    if (roomId is! String) return;
+    if (roomId is! String || excludedRoomIds.contains(roomId)) return;
     final events = <BasicEvent>[];
     if (payload is Map) {
       try {
@@ -503,8 +500,8 @@ void _hydrateHeroMemberProfiles({
     final userId = item['user_id'];
     if (userId is! String || userId.isEmpty) continue;
     if (existingMembers.contains(userId)) continue;
-    final displayName = item['displayname'];
-    final avatarUrl = item['avatar_url'];
+    final displayName = item['displayname'] ?? item['name'];
+    final avatarUrl = item['avatar_url'] ?? item['avatar'];
     if ((displayName is! String || displayName.isEmpty) &&
         (avatarUrl is! String || avatarUrl.isEmpty)) {
       continue;
