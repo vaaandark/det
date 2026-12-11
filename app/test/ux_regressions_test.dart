@@ -1922,6 +1922,16 @@ void main() {
       expect(
         shouldReconnectOnResume(
           pausedDuration: null,
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+          isMobile: true,
+          lastSyncedAge: const Duration(seconds: 45),
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: null,
           currentState: SyncConnectionState.error,
           isOnline: true,
           isMobile: false,
@@ -1953,6 +1963,19 @@ void main() {
           nextNetworkId: '101',
           previousTransport: 'none',
           nextTransport: 'cellular',
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnNetworkChange(
+          wasOnline: true,
+          isOnline: true,
+          wasValidated: false,
+          isValidated: true,
+          previousNetworkId: '101',
+          nextNetworkId: '101',
+          previousTransport: 'wifi',
+          nextTransport: 'wifi',
         ),
         isTrue,
       );

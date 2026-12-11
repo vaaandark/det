@@ -378,17 +378,40 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun currentNetworkStatus(): Map<String, Any?> {
+    private fun currentNetworkStatus(lostNetwork: Network? = null): Map<String, Any?> {
         val cm = getSystemService(ConnectivityManager::class.java)
-            ?: return mapOf("online" to true, "transport" to "unknown", "networkId" to "")
+            ?: return mapOf(
+                "online" to true,
+                "validated" to true,
+                "transport" to "unknown",
+                "networkId" to "",
+            )
         val network = cm.activeNetwork
-            ?: return mapOf("online" to false, "transport" to "none", "networkId" to "")
+        if (network == null || (lostNetwork != null && network == lostNetwork)) {
+            return mapOf(
+                "online" to false,
+                "validated" to false,
+                "transport" to "none",
+                "networkId" to "",
+            )
+        }
         val caps = cm.getNetworkCapabilities(network)
-            ?: return mapOf("online" to false, "transport" to "none", "networkId" to "")
+            ?: return mapOf(
+                "online" to false,
+                "validated" to false,
+                "transport" to "none",
+                "networkId" to "",
+            )
         val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } else {
+            online
+        }
         val transport = resolveTransport(caps)
         return mapOf(
             "online" to online,
+            "validated" to validated,
             "transport" to transport,
             "networkId" to network.networkHandle.toString(),
         )
@@ -405,7 +428,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun emitNetworkStatus(status: Map<String, Any?>) {
-        val key = "${status["online"]}|${status["transport"]}|${status["networkId"]}"
+        val key =
+            "${status["online"]}|${status["validated"]}|${status["transport"]}|${status["networkId"]}"
         if (key == lastNetworkKey) return
         lastNetworkKey = key
         runOnUiThread {
@@ -423,7 +447,7 @@ class MainActivity : FlutterActivity() {
             }
 
             override fun onLost(network: Network) {
-                emitNetworkStatus(currentNetworkStatus())
+                emitNetworkStatus(currentNetworkStatus(lostNetwork = network))
             }
 
             override fun onCapabilitiesChanged(

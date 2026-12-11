@@ -43,9 +43,15 @@ bool shouldReconnectOnResume({
   required SyncConnectionState currentState,
   required bool isOnline,
   bool isMobile = true,
+  Duration? lastSyncedAge,
 }) {
   if (!isOnline) return false;
   if (currentState != SyncConnectionState.connected) return true;
+  if (isMobile &&
+      lastSyncedAge != null &&
+      lastSyncedAge >= const Duration(seconds: 40)) {
+    return true;
+  }
   if (pausedDuration == null) return false;
   final threshold = isMobile
       ? const Duration(seconds: 5)
@@ -53,8 +59,9 @@ bool shouldReconnectOnResume({
   return pausedDuration >= threshold;
 }
 
-/// Pure decision helper: did an OS network callback represent a recovery or
-/// interface handoff (e.g. WiFi ↔ 5G) that warrants resetting sockets?
+/// Pure decision helper: did an OS network callback represent a recovery,
+/// validation completion (DNS/route ready), or interface handoff (WiFi ↔ 5G)
+/// that warrants resetting sockets?
 bool shouldReconnectOnNetworkChange({
   required bool wasOnline,
   required bool isOnline,
@@ -62,9 +69,12 @@ bool shouldReconnectOnNetworkChange({
   required String? nextNetworkId,
   required String? previousTransport,
   required String? nextTransport,
+  bool wasValidated = true,
+  bool isValidated = true,
 }) {
   if (!isOnline) return false;
   if (!wasOnline) return true;
+  if (!wasValidated && isValidated) return true;
   if (previousNetworkId != null &&
       previousNetworkId.isNotEmpty &&
       nextNetworkId != null &&
@@ -107,6 +117,7 @@ class DetNetworkController extends ChangeNotifier {
   bool _channelReady = false;
 
   bool _isOnline = true;
+  bool _isValidated = true;
   String? _networkId;
   String? _transport;
   DateTime? _pausedAt;
@@ -186,21 +197,29 @@ class DetNetworkController extends ChangeNotifier {
 
   void _handleNativeNetworkPayload(Map<String, dynamic> payload) {
     final nextOnline = payload['online'] != false;
+    final nextValidated = payload['validated'] != false;
     final nextTransport = (payload['transport'] as String?) ?? '';
     final nextNetworkId = (payload['networkId'] as String?) ?? '';
 
     final wasOnline = _isOnline;
+    final wasValidated = _isValidated;
     final prevId = _networkId;
     final prevTransport = _transport;
 
     _isOnline = nextOnline;
+    _isValidated = nextValidated;
     if (nextTransport.isNotEmpty) _transport = nextTransport;
     if (nextNetworkId.isNotEmpty) _networkId = nextNetworkId;
 
     if (!nextOnline) {
       _retryTimer?.cancel();
+      _retryTimer = null;
       _hadSyncInterruption = true;
       _setState(SyncConnectionState.offline);
+      final client = _client;
+      if (client != null) {
+        client.backgroundSync = false;
+      }
       DetProxy.resetConnections();
       return;
     }
@@ -208,16 +227,18 @@ class DetNetworkController extends ChangeNotifier {
     final shouldBounce = shouldReconnectOnNetworkChange(
       wasOnline: wasOnline,
       isOnline: nextOnline,
+      wasValidated: wasValidated,
+      isValidated: nextValidated,
       previousNetworkId: prevId,
       nextNetworkId: nextNetworkId,
       previousTransport: prevTransport,
       nextTransport: nextTransport,
     );
-    if (shouldBounce && _client != null) {
+    if ((shouldBounce ||
+            _state == SyncConnectionState.offline ||
+            _state == SyncConnectionState.error) &&
+        _client != null) {
       unawaited(reconnectNow(_client));
-    } else if (_state == SyncConnectionState.offline) {
-      _setState(SyncConnectionState.reconnecting);
-      if (_client != null) unawaited(reconnectNow(_client));
     }
   }
 
@@ -243,11 +264,15 @@ class DetNetworkController extends ChangeNotifier {
     await _pollAndroidStatus();
     final client = _client;
     if (client == null || !client.isLogged()) return;
+    final lastSyncedAge = _lastSyncedAt == null
+        ? null
+        : DateTime.now().difference(_lastSyncedAt!);
     if (shouldReconnectOnResume(
       pausedDuration: pausedFor,
       currentState: _state,
       isOnline: _isOnline,
       isMobile: _isMobile,
+      lastSyncedAge: lastSyncedAge,
     )) {
       final silent = _state == SyncConnectionState.connected;
       await reconnectNow(client, silent);
@@ -274,8 +299,7 @@ class DetNetworkController extends ChangeNotifier {
         if (!_isOnline) {
           _setState(SyncConnectionState.offline);
         } else if (_reconnectingFuture == null &&
-            (_state == SyncConnectionState.error ||
-                _state == SyncConnectionState.offline)) {
+            _state == SyncConnectionState.offline) {
           _setState(SyncConnectionState.reconnecting);
         }
       case SyncStatus.error:
@@ -320,10 +344,12 @@ class DetNetworkController extends ChangeNotifier {
       _ => 15,
     };
     _retryTimer = Timer(Duration(seconds: seconds), () {
+      _retryTimer = null;
       if (_isOnline &&
           _client != null &&
           _reconnectingFuture == null &&
-          _state == SyncConnectionState.error) {
+          (_state == SyncConnectionState.error ||
+              _state == SyncConnectionState.reconnecting)) {
         unawaited(reconnectNow(_client));
       }
     });
@@ -367,8 +393,9 @@ class DetNetworkController extends ChangeNotifier {
         }
       });
     }
+    var succeeded = false;
     try {
-      // 1. Stop the old sync loop first, then flush dead keep-alive sockets.
+      // 1. Stop the old sync loop first, then force-close dead keep-alive sockets.
       await client.abortSync();
       DetProxy.resetConnections();
       if (!client.isLogged()) return;
@@ -378,6 +405,7 @@ class DetNetworkController extends ChangeNotifier {
       await client
           .oneShotSync(timeout: Duration.zero)
           .timeout(const Duration(seconds: 12));
+      succeeded = true;
       _consecutiveErrors = 0;
       _lastError = null;
       _lastSyncedAt = DateTime.now();
@@ -400,7 +428,11 @@ class DetNetworkController extends ChangeNotifier {
       }
     } finally {
       revealTimer?.cancel();
-      if (client.isLogged() && _isOnline) {
+      // Only resume the 30s background long-poll loop once the fast probe
+      // succeeded; on failure keep backgroundSync paused so our fast retry
+      // timer and Android NetworkCallback drive clean retries without fighting
+      // a hung 30s SDK sync loop.
+      if (succeeded && client.isLogged() && _isOnline) {
         client.backgroundSync = true;
       }
     }
