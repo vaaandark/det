@@ -17,6 +17,7 @@ class AppSettings extends ChangeNotifier {
     required this.themeMode,
     required this.locale,
     this.chatLayout = ChatLayout.bubble,
+    this.fontScale = 1.0,
     this.sendTypingIndicators = true,
     this.sendPublicReceipts = true,
     this.hideMembershipEvents = false,
@@ -33,6 +34,7 @@ class AppSettings extends ChangeNotifier {
   DetThemeId themeId;
   ThemeMode themeMode;
   ChatLayout chatLayout;
+  double fontScale;
   bool sendTypingIndicators;
   bool sendPublicReceipts;
   bool hideMembershipEvents;
@@ -50,6 +52,7 @@ class AppSettings extends ChangeNotifier {
   static const String _modeKey = 'appearance.mode';
   static const String _localeKey = 'appearance.locale';
   static const String _layoutKey = 'appearance.chatLayout';
+  static const String _fontScaleKey = 'appearance.fontScale';
   static const String _typingKey = 'privacy.typing';
   static const String _publicReceiptsKey = 'privacy.publicReceipts';
   static const String _hideMembershipKey = 'privacy.hideMembership';
@@ -65,6 +68,7 @@ class AppSettings extends ChangeNotifier {
     var themeId = DetThemeId.lime;
     var themeMode = ThemeMode.system;
     var chatLayout = ChatLayout.bubble;
+    var fontScale = 1.0;
     var sendTyping = true;
     var sendPublicReceipts = true;
     var hideMembership = false;
@@ -90,6 +94,7 @@ class AppSettings extends ChangeNotifier {
         'stream' => ChatLayout.stream,
         _ => ChatLayout.bubble,
       };
+      fontScale = (prefs.getDouble(_fontScaleKey) ?? 1.0).clamp(0.85, 1.35);
       sendTyping = prefs.getBool(_typingKey) ?? true;
       sendPublicReceipts = prefs.getBool(_publicReceiptsKey) ?? true;
       hideMembership = prefs.getBool(_hideMembershipKey) ?? false;
@@ -118,6 +123,7 @@ class AppSettings extends ChangeNotifier {
       themeMode: themeMode,
       locale: locale,
       chatLayout: chatLayout,
+      fontScale: fontScale,
       sendTypingIndicators: sendTyping,
       sendPublicReceipts: sendPublicReceipts,
       hideMembershipEvents: hideMembership,
@@ -149,6 +155,19 @@ class AppSettings extends ChangeNotifier {
     chatLayout = value;
     notifyListeners();
     await _write(_layoutKey, value.name);
+  }
+
+  Future<void> setFontScale(double value) async {
+    final clamped = value.clamp(0.85, 1.35).toDouble();
+    if ((fontScale - clamped).abs() < 0.005) return;
+    fontScale = clamped;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_fontScaleKey, clamped);
+    } catch (_) {
+      // In-memory value still applies.
+    }
   }
 
   Future<void> setSendTypingIndicators(bool value) async {

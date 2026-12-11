@@ -1058,5 +1058,20 @@
   "voiceReleaseToCancel": "Release to cancel",
   "voiceSlideUpToLock": "Slide up to lock",
   "voiceStopToPreview": "Stop & preview",
-  "voicePreviewReady": "Voice note ready"
+  "voicePreviewReady": "Voice note ready",
+  "fontSize": "Font size",
+  "fontSizeSmall": "Small",
+  "fontSizeNormal": "Normal",
+  "fontSizeLarge": "Large",
+  "fontSizeExtraLarge": "XL",
+  "formatToolbar": "Formatting",
+  "formatBold": "Bold",
+  "formatItalic": "Italic",
+  "formatStrike": "Strikethrough",
+  "formatCode": "Inline code",
+  "formatCodeBlock": "Code block",
+  "formatQuote": "Quote",
+  "formatBulletList": "Bullet list",
+  "formatSpoiler": "Spoiler",
+  "formatLink": "Link"
 }

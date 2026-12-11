@@ -257,16 +257,18 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
           unawaited(
             DetDesktopPlatform.syncWindowBrightness(effectiveBrightness),
           );
+          final baseScale = media.textScaler.scale(1.0);
+          final effectiveScale = (baseScale * settings.fontScale).clamp(
+            0.85,
+            1.5,
+          );
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: overlayStyle,
             child: AppSettingsScope(
               settings: settings,
               child: MediaQuery(
                 data: media.copyWith(
-                  textScaler: media.textScaler.clamp(
-                    minScaleFactor: 0.9,
-                    maxScaleFactor: 1.4,
-                  ),
+                  textScaler: TextScaler.linear(effectiveScale),
                 ),
                 child: AppLockGate(child: child ?? const SizedBox.shrink()),
               ),
