@@ -1091,5 +1091,7 @@
     }
   },
   "sendQueueRetryAll": "Retry all",
-  "sendQueueDiscardAll": "Discard"
+  "sendQueueDiscardAll": "Discard",
+  "scanQrCode": "Scan QR code",
+  "invalidQrCode": "Not a valid Matrix verification QR code"
 }

@@ -60,9 +60,12 @@ class MainActivity : FlutterActivity() {
         private const val ACTION_OPEN_ROOM = "top.vaaandark.det.ACTION_OPEN_ROOM"
         private const val EXTRA_ROOM_ID = "room_id"
         private const val SHARE_TARGET_CATEGORY = "top.vaaandark.det.category.SHARE_TARGET"
+        private const val QR_CHANNEL = "top.vaaandark.det/qr_scanner"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val REQUEST_CALL_PERMISSIONS = 0x4447
+        private const val REQUEST_QR_CAMERA = 0x4448
+        private const val REQUEST_SCAN_QR = 0x4449
         private const val MAX_PICK_IMAGES = 20
         private const val MAX_WAVEFORM_SAMPLES = 64
     }
@@ -70,6 +73,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingVoiceStartResult: MethodChannel.Result? = null
     private var pendingCallPermResult: MethodChannel.Result? = null
+    private var pendingQrResult: MethodChannel.Result? = null
     private var shareChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
     private var shortcutsChannel: MethodChannel? = null
@@ -276,6 +280,14 @@ class MainActivity : FlutterActivity() {
             }
         }
         registerNetworkMonitor()
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, QR_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "scan" -> handleQrScanRequest(result)
+                    else -> result.notImplemented()
+                }
+            }
 
         shortcutsChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -771,6 +783,18 @@ class MainActivity : FlutterActivity() {
             callback?.success(allGranted)
             return
         }
+        if (requestCode == REQUEST_QR_CAMERA) {
+            val callback = pendingQrResult
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted && callback != null) {
+                launchQrScannerActivity()
+            } else {
+                pendingQrResult = null
+                callback?.error("PERMISSION_DENIED", "Camera permission denied", null)
+            }
+            return
+        }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
@@ -916,7 +940,46 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
+    private fun handleQrScanRequest(result: MethodChannel.Result) {
+        if (pendingQrResult != null) {
+            result.error("BUSY", "QR scan already in progress", null)
+            return
+        }
+        pendingQrResult = result
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchQrScannerActivity()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_QR_CAMERA)
+        }
+    }
+
+    private fun launchQrScannerActivity() {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this, QrScannerActivity::class.java), REQUEST_SCAN_QR)
+        } catch (error: Throwable) {
+            val callback = pendingQrResult
+            pendingQrResult = null
+            callback?.error("QR_LAUNCH_FAILED", error.message, null)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_SCAN_QR) {
+            val callback = pendingQrResult
+            pendingQrResult = null
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                callback?.success(null)
+                return
+            }
+            callback?.success(
+                mapOf<String, Any?>(
+                    "text" to data.getStringExtra(QrScannerActivity.EXTRA_QR_TEXT),
+                    "rawBytes" to data.getByteArrayExtra(QrScannerActivity.EXTRA_QR_RAW_BYTES),
+                ),
+            )
+            return
+        }
         if (requestCode != REQUEST_PICK_IMAGES) {
             super.onActivityResult(requestCode, resultCode, data)
             return

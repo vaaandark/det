@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
@@ -43,6 +44,10 @@ abstract final class DetClient {
       verificationMethods: {
         KeyVerificationMethod.emoji,
         KeyVerificationMethod.numbers,
+        KeyVerificationMethod.qrShow,
+        KeyVerificationMethod.reciprocate,
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          KeyVerificationMethod.qrScan,
       },
       // Release builds keep the SDK quiet: its logs include server addresses
       // and room ids.
