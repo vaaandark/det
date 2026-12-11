@@ -2,11 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:det/core/proxy_config.dart';
+import 'package:det/core/settings.dart';
 import 'package:det/core/sliding_sync.dart';
 import 'package:det/core/sliding_sync_translator.dart';
+import 'package:det/features/settings/dev_tools_page.dart';
+import 'package:det/l10n/l10n.dart';
+import 'package:det/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -526,4 +531,212 @@ void main() {
     expect(controller.serverSupportsSlidingSync, isFalse);
     expect(controller.isSlidingSyncActive, isFalse);
   });
+
+  test(
+    'SlidingSyncController degrades gracefully on runtime 404 M_UNRECOGNIZED',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      SlidingSyncController.clearCapabilityCache();
+
+      final controller = SlidingSyncController.instance;
+      controller.pollTimeout = const Duration(milliseconds: 200);
+      final fellBack = Completer<void>();
+
+      http.Client makeBrokenMscHttp() => MockClient((request) async {
+        if (request.url.path.contains('/filter')) {
+          return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+        }
+        if (request.url.path == '/_matrix/client/versions') {
+          return http.Response(
+            jsonEncode({
+              'versions': ['v1.11'],
+              'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+            }),
+            200,
+          );
+        }
+        if (request.url.path == kSimplifiedSlidingSyncPath) {
+          return http.Response(
+            jsonEncode({
+              'errcode': 'M_UNRECOGNIZED',
+              'error': 'Unrecognized request',
+            }),
+            404,
+          );
+        }
+        return http.Response(
+          jsonEncode({'next_batch': 'fallback_ok', 'rooms': {}}),
+          200,
+        );
+      });
+
+      void onChange() {
+        if (controller.activeTransport == ActiveSyncTransport.standard &&
+            controller.serverSupportsSlidingSync == false &&
+            !fellBack.isCompleted) {
+          fellBack.complete();
+        }
+      }
+
+      controller.addListener(onChange);
+      controller.httpClientFactory = makeBrokenMscHttp;
+      final client = await _makeLoggedInTestClient(
+        'det_ss_ctrl_404',
+        makeBrokenMscHttp(),
+      );
+      addTearDown(() async {
+        controller.removeListener(onChange);
+        controller.httpClientFactory = DetProxy.createHttpClient;
+        await controller.detach();
+        client.backgroundSync = false;
+        await client.dispose();
+        SlidingSyncController.clearCapabilityCache();
+      });
+
+      await controller.attach(
+        client,
+        accountId: 'acc_404',
+        mode: SyncTransportMode.auto,
+      );
+      await fellBack.future.timeout(const Duration(seconds: 5));
+
+      expect(controller.activeTransport, ActiveSyncTransport.standard);
+      expect(controller.serverSupportsSlidingSync, isFalse);
+      expect(controller.lastFallbackReason, contains('404'));
+    },
+  );
+
+  test('SlidingSyncController auto-expands room window and supports live setMode switching', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+
+    final controller = SlidingSyncController.instance;
+    controller.pollTimeout = const Duration(milliseconds: 200);
+    final expandedPollSeen = Completer<void>();
+
+    http.Client makeLargeAccountHttp() => MockClient((request) async {
+      if (request.url.path.contains('/filter')) {
+        return http.Response(jsonEncode({'filter_id': 'f1'}), 200);
+      }
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == kSimplifiedSlidingSyncPath) {
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        final lists = body['lists'] as Map?;
+        final rooms = lists?['rooms'] as Map?;
+        final ranges = rooms?['ranges'] as List?;
+        if (ranges != null &&
+            ranges.isNotEmpty &&
+            (ranges.first as List)[1] == 99 &&
+            !expandedPollSeen.isCompleted) {
+          expandedPollSeen.complete();
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        return http.Response(
+          jsonEncode({
+            'pos': 'pos_large',
+            'lists': {
+              'rooms': {'count': 150},
+              'invites': {'count': 0},
+            },
+            'rooms': {},
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({'next_batch': 'std_1', 'rooms': {}}),
+        200,
+      );
+    });
+
+    controller.httpClientFactory = makeLargeAccountHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_expand',
+      makeLargeAccountHttp(),
+    );
+    addTearDown(() async {
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      await controller.detach();
+      client.backgroundSync = false;
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc_large',
+      mode: SyncTransportMode.auto,
+    );
+    await expandedPollSeen.future.timeout(const Duration(seconds: 5));
+
+    expect(controller.roomRangeEnd, 99);
+    expect(controller.totalRoomsCount, 150);
+
+    controller.ensureRoomWindow(120);
+    expect(controller.roomRangeEnd, 140);
+
+    await controller.setMode(SyncTransportMode.standardOnly);
+    expect(controller.activeTransport, ActiveSyncTransport.standard);
+    expect(controller.isSlidingSyncActive, isFalse);
+
+    await controller.setMode(SyncTransportMode.auto);
+    expect(controller.activeTransport, ActiveSyncTransport.slidingSync);
+    expect(controller.isSlidingSyncActive, isTrue);
+  });
+
+  testWidgets(
+    'DevToolsPage renders Sync Engine card and toggles SyncTransportMode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = (await tester.runAsync(AppSettings.load))!;
+      expect(settings.syncTransportMode, SyncTransportMode.auto);
+
+      final client = (await tester.runAsync(
+        () => _makeLoggedInTestClient(
+          'det_ss_devtools_ui',
+          MockClient((_) async => http.Response('{}', 200)),
+        ),
+      ))!;
+
+      await tester.pumpWidget(
+        AppSettingsScope(
+          settings: settings,
+          child: MaterialApp(
+            theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+            locale: const Locale('zh'),
+            supportedLocales: const [Locale('en'), Locale('zh')],
+            localizationsDelegates: detLocalizationsDelegates,
+            home: DevToolsPage(client: client),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('同步引擎'), findsOneWidget);
+      expect(find.text('自动（优先 Sliding Sync）'), findsOneWidget);
+
+      await tester.tap(find.text('自动（优先 Sliding Sync）'));
+      await tester.pumpAndSettle();
+      expect(settings.syncTransportMode, SyncTransportMode.standardOnly);
+
+      final reloaded = (await tester.runAsync(AppSettings.load))!;
+      expect(reloaded.syncTransportMode, SyncTransportMode.standardOnly);
+      expect(tester.takeException(), isNull);
+
+      await tester.runAsync(() async {
+        client.backgroundSync = false;
+        await client.dispose();
+      });
+    },
+  );
 }
