@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
@@ -3946,6 +3947,26 @@ void main() {
         r'$b_other',
       ]);
       await client.dispose();
+    },
+  );
+
+  test(
+    'Android release build keeps notification icon and ActionBroadcastReceiver',
+    () {
+      final keepXml = File('android/app/src/main/res/raw/keep.xml');
+      expect(keepXml.existsSync(), isTrue);
+      final keepContent = keepXml.readAsStringSync();
+      expect(keepContent, contains('@drawable/ic_stat_det'));
+
+      final manifest = File('android/app/src/main/AndroidManifest.xml');
+      expect(manifest.existsSync(), isTrue);
+      final manifestContent = manifest.readAsStringSync();
+      expect(
+        manifestContent,
+        contains(
+          'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver',
+        ),
+      );
     },
   );
 }

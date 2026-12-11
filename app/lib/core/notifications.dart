@@ -141,8 +141,24 @@ abstract final class DetNotifications {
 
   static const int maxHistoryPerRoom = 6;
 
+  static const String _defaultAndroidIcon = 'ic_stat_det';
+  static const String _fallbackAndroidIcon = '@mipmap/ic_launcher';
+  static String _androidIcon = _defaultAndroidIcon;
+
   static bool _initialized = false;
   static bool _enabled = false;
+  static bool _pendingEnableAfterSettings = false;
+
+  /// Reactive mirror of [isEnabled] so open settings sheets reflect changes
+  /// immediately (e.g. when returning from Android system notification settings).
+  static final ValueNotifier<bool> enabledNotifier = ValueNotifier<bool>(false);
+
+  static void _syncEnabledNotifier() {
+    final effective = _enabled && _initialized;
+    if (enabledNotifier.value != effective) {
+      enabledNotifier.value = effective;
+    }
+  }
 
   /// Active per-room stacked message history shown in Android `MessagingStyle`
   /// notifications and the group summary.
@@ -170,6 +186,17 @@ abstract final class DetNotifications {
       if (active != null && active.isNotEmpty) {
         cancelRoom(active);
       }
+      if (_pendingEnableAfterSettings) {
+        _pendingEnableAfterSettings = false;
+        unawaited(_tryEnableAfterSystemSettings());
+      }
+    }
+  }
+
+  static Future<void> _tryEnableAfterSystemSettings() async {
+    if (isEnabled) return;
+    if (await areSystemNotificationsEnabled()) {
+      await setEnabled(true);
     }
   }
 
@@ -247,32 +274,47 @@ abstract final class DetNotifications {
   static bool get _isZh =>
       PlatformDispatcher.instance.locale.languageCode == 'zh';
 
+  static Future<bool> _initializeWithAndroidIcon(String androidIcon) async {
+    final settings = InitializationSettings(
+      android: AndroidInitializationSettings(androidIcon),
+      iOS: const DarwinInitializationSettings(),
+      macOS: const DarwinInitializationSettings(),
+      linux: const LinuxInitializationSettings(defaultActionName: 'Open'),
+      windows: const WindowsInitializationSettings(
+        appName: 'det',
+        appUserModelId: 'top.vaaandark.det',
+        guid: '2b6a3f4c-6f0e-4d3e-9c3a-1f6d2b7e8a90',
+      ),
+      web: const WebInitializationSettings(),
+    );
+    final result = await _plugin.initialize(
+      settings: settings,
+      onDidReceiveNotificationResponse: _handleResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          detNotificationBackgroundHandler,
+    );
+    return result ?? false;
+  }
+
   static Future<void> init() async {
     final canInitPlugin =
         kIsWeb ||
         defaultTargetPlatform != TargetPlatform.linux ||
         hasLinuxSessionDbus();
     if (canInitPlugin) {
-      const settings = InitializationSettings(
-        android: AndroidInitializationSettings('ic_stat_det'),
-        iOS: DarwinInitializationSettings(),
-        macOS: DarwinInitializationSettings(),
-        linux: LinuxInitializationSettings(defaultActionName: 'Open'),
-        windows: WindowsInitializationSettings(
-          appName: 'det',
-          appUserModelId: 'top.vaaandark.det',
-          guid: '2b6a3f4c-6f0e-4d3e-9c3a-1f6d2b7e8a90',
-        ),
-        web: WebInitializationSettings(),
-      );
       try {
-        final result = await _plugin.initialize(
-          settings: settings,
-          onDidReceiveNotificationResponse: _handleResponse,
-          onDidReceiveBackgroundNotificationResponse:
-              detNotificationBackgroundHandler,
-        );
-        _initialized = result ?? false;
+        var ok = false;
+        try {
+          ok = await _initializeWithAndroidIcon(_defaultAndroidIcon);
+          if (ok) _androidIcon = _defaultAndroidIcon;
+        } catch (_) {
+          ok = false;
+        }
+        if (!ok && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          ok = await _initializeWithAndroidIcon(_fallbackAndroidIcon);
+          if (ok) _androidIcon = _fallbackAndroidIcon;
+        }
+        _initialized = ok;
         if (_initialized) {
           await _ensureAndroidChannels();
           final launch = await _plugin.getNotificationAppLaunchDetails();
@@ -297,6 +339,7 @@ abstract final class DetNotifications {
     } catch (_) {
       _enabled = false;
     }
+    _syncEnabledNotifier();
   }
 
   static Future<void> _ensureAndroidChannels() async {
@@ -413,10 +456,33 @@ abstract final class DetNotifications {
   static Future<bool> openSystemNotificationSettings() async {
     if (!canOpenSystemNotificationSettings) return false;
     try {
-      return await _nativeChannel.invokeMethod<bool>(
-            'openNotificationSettings',
-          ) ??
+      final opened =
+          await _nativeChannel.invokeMethod<bool>('openNotificationSettings') ??
           false;
+      if (opened) {
+        _pendingEnableAfterSettings = true;
+      }
+      return opened;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns whether the host OS currently allows notifications for this app.
+  static Future<bool> areSystemNotificationsEnabled() async {
+    if (!_initialized) {
+      await init();
+    }
+    if (!_initialized) return false;
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      if (android != null) {
+        return await android.areNotificationsEnabled() ?? false;
+      }
+      return true;
     } catch (_) {
       return false;
     }
@@ -425,9 +491,14 @@ abstract final class DetNotifications {
   static Future<bool> setEnabled(bool enabled) async {
     if (enabled) {
       final granted = await requestPermission();
-      if (!granted) return false;
+      if (!granted) {
+        _syncEnabledNotifier();
+        return false;
+      }
     }
     _enabled = enabled;
+    _pendingEnableAfterSettings = false;
+    _syncEnabledNotifier();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefKey, enabled);
@@ -448,7 +519,12 @@ abstract final class DetNotifications {
             AndroidFlutterLocalNotificationsPlugin
           >();
       if (android != null) {
-        return await android.requestNotificationsPermission() ?? false;
+        if (await android.areNotificationsEnabled() == true) {
+          return true;
+        }
+        final granted = await android.requestNotificationsPermission() ?? false;
+        if (granted) return true;
+        return await android.areNotificationsEnabled() ?? false;
       }
       final ios = _plugin
           .resolvePlatformSpecificImplementation<
@@ -659,7 +735,7 @@ abstract final class DetNotifications {
         channelId,
         channelName,
         channelDescription: channelDesc,
-        icon: 'ic_stat_det',
+        icon: _androidIcon,
         color: _brandColor,
         largeIcon:
             state.roomAvatarBytes != null && state.roomAvatarBytes!.isNotEmpty
@@ -733,7 +809,7 @@ abstract final class DetNotifications {
         messagesChannelId,
         zh ? '聊天消息' : 'Messages',
         channelDescription: zh ? '新聊天消息通知' : 'New chat message notifications',
-        icon: 'ic_stat_det',
+        icon: _androidIcon,
         color: _brandColor,
         importance: Importance.high,
         priority: Priority.high,
@@ -786,7 +862,7 @@ abstract final class DetNotifications {
         callsChannelId,
         zh ? '来电提醒' : 'Incoming calls',
         channelDescription: zh ? '语音与视频来电通知' : 'Incoming voice and video calls',
-        icon: 'ic_stat_det',
+        icon: _androidIcon,
         color: _brandColor,
         importance: Importance.max,
         priority: Priority.max,
