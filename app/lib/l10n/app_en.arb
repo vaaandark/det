@@ -1050,5 +1050,6 @@
   "reconnectNow": "Reconnect",
   "loadingHistory": "Loading message history…",
   "loadHistory": "Load history",
-  "sendFailedTapRetry": "Failed · tap to retry"
+  "sendFailedTapRetry": "Failed · tap to retry",
+  "unreadMessagesDivider": "New messages"
 }

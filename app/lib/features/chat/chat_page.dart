@@ -64,6 +64,31 @@ bool shouldAutoLoadHistory({
   return visibleCount < minVisible;
 }
 
+/// Returns the event ID of the first unread message when opening a room whose
+/// `m.fully_read` marker sits at [fullyReadEventId] inside [visibleNewestFirst]
+/// (newest event at index `0`). Returns `null` if there are no unread messages
+/// from other users.
+String? firstUnreadEventId(
+  List<Event> visibleNewestFirst,
+  String? fullyReadEventId, {
+  String? myUserId,
+}) {
+  if (fullyReadEventId == null || fullyReadEventId.isEmpty) return null;
+  final readIdx = visibleNewestFirst.indexWhere(
+    (event) => event.eventId == fullyReadEventId,
+  );
+  if (readIdx <= 0) return null;
+  var hasOtherUnread = false;
+  for (var i = readIdx - 1; i >= 0; i--) {
+    if (myUserId == null || visibleNewestFirst[i].senderId != myUserId) {
+      hasOtherUnread = true;
+      break;
+    }
+  }
+  if (!hasOtherUnread) return null;
+  return visibleNewestFirst[readIdx - 1].eventId;
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -106,6 +131,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _typingSent = false;
   StreamSubscription<SyncUpdate>? _syncSub;
   EventId? _lastReceipt;
+  String? _unreadAnchorEventId;
   final Set<String> _threadProbed = {};
   ImagePacks _packs = const ImagePacks();
   bool _loadingPacks = false;
@@ -175,6 +201,12 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     DetNotifications.activeRoomId.value = widget.room.id;
     unawaited(DetNotifications.cancelRoom(widget.room.id));
+    if (widget.room.notificationCount > 0 || widget.room.markedUnread) {
+      final anchor = widget.room.fullyRead;
+      if (anchor.isNotEmpty) {
+        _unreadAnchorEventId = anchor;
+      }
+    }
     _scroll.addListener(_onScroll);
     _syncSub = _client.onSync.stream.listen((_) {
       if (mounted) setState(() {});
@@ -1179,6 +1211,7 @@ class _ChatPageState extends State<ChatPage> {
       _sending = true;
       _replyTo = null;
       _editing = null;
+      _unreadAnchorEventId = null;
       _pendingAttachments.clear();
       _autocompleteTrigger = null;
     });
@@ -2677,6 +2710,11 @@ class _ChatPageState extends State<ChatPage> {
     final maxBubbleWidth = math.min(width * 0.72, 620.0);
     final locale = Localizations.localeOf(context).toString();
 
+    final unreadStartId = firstUnreadEventId(
+      visibleEvents,
+      _unreadAnchorEventId,
+      myUserId: _client.userID,
+    );
     final galleryImages = visibleEvents.reversed
         .where(
           (e) =>
@@ -2764,18 +2802,23 @@ class _ChatPageState extends State<ChatPage> {
           ),
         );
 
-        if (!showDayDivider) return row;
+        final showUnreadDivider =
+            unreadStartId != null && event.eventId == unreadStartId;
+        if (!showDayDivider && !showUnreadDivider) return row;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _DayDivider(
-              label: formatDayDivider(
-                event.originServerTs,
-                locale,
-                context.l10n,
+            if (showDayDivider)
+              _DayDivider(
+                label: formatDayDivider(
+                  event.originServerTs,
+                  locale,
+                  context.l10n,
+                ),
               ),
-            ),
+            if (showUnreadDivider)
+              _UnreadDivider(label: context.l10n.unreadMessagesDivider),
             row,
           ],
         );
@@ -2833,6 +2876,53 @@ class _DayDivider extends StatelessWidget {
             ),
           ),
           Expanded(child: Divider(height: 1, color: palette.line)),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnreadDivider extends StatelessWidget {
+  const _UnreadDivider({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.det;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Divider(
+              height: 1,
+              color: palette.accent.withValues(alpha: 0.45),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2.5),
+            decoration: BoxDecoration(
+              color: palette.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: palette.accent,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Divider(
+              height: 1,
+              color: palette.accent.withValues(alpha: 0.45),
+            ),
+          ),
         ],
       ),
     );
@@ -5303,12 +5393,21 @@ class _ComposerState extends State<_Composer> {
                               tooltip: (canSend || desktopSendOnly)
                                   ? context.l10n.send
                                   : context.l10n.recordVoice,
-                              icon: Icon(
-                                (canSend || desktopSendOnly)
-                                    ? Icons.arrow_upward
-                                    : Icons.mic_none_outlined,
-                                size: 19,
-                              ),
+                              icon: !widget.enabled
+                                  ? SizedBox(
+                                      width: 17,
+                                      height: 17,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: palette.accent,
+                                      ),
+                                    )
+                                  : Icon(
+                                      (canSend || desktopSendOnly)
+                                          ? Icons.arrow_upward
+                                          : Icons.mic_none_outlined,
+                                      size: 19,
+                                    ),
                               style: IconButton.styleFrom(
                                 backgroundColor: canSend
                                     ? palette.accent
