@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_lock.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
+import '../../ui/controllers.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/theme.dart';
 
@@ -109,15 +110,18 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
 
   void _addDigit(String digit) {
     if (_pin.length >= 6) return;
+    HapticFeedback.selectionClick();
     final next = '$_pin$digit';
     setState(() {
       _pin = next;
       _error = false;
     });
     if (next.length >= 4 && AppLockService.instance.unlockWithPin(next)) {
+      HapticFeedback.lightImpact();
       return;
     }
     if (next.length == 6) {
+      HapticFeedback.heavyImpact();
       setState(() {
         _error = true;
         _pin = '';
@@ -127,6 +131,7 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
 
   void _backspace() {
     if (_pin.isEmpty) return;
+    HapticFeedback.selectionClick();
     setState(() {
       _pin = _pin.substring(0, _pin.length - 1);
       _error = false;
@@ -136,10 +141,13 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
   void _submit() {
     if (_pin.length < 4) return;
     if (!AppLockService.instance.unlockWithPin(_pin)) {
+      HapticFeedback.heavyImpact();
       setState(() {
         _error = true;
         _pin = '';
       });
+    } else {
+      HapticFeedback.lightImpact();
     }
   }
 
@@ -166,13 +174,10 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
         },
         child: SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 20,
-                ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -213,13 +218,17 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
                             )
                           : null,
                     ),
-                    if (_pin.length >= 4) ...[
-                      const SizedBox(height: 14),
-                      FilledButton(
-                        onPressed: _submit,
+                    const SizedBox(height: 14),
+                    Visibility(
+                      visible: _pin.length >= 4,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: FilledButton(
+                        onPressed: _pin.length >= 4 ? _submit : null,
                         child: Text(context.l10n.ok),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -422,9 +431,9 @@ class _AppLockSettingsSheetState extends State<_AppLockSettingsSheet> {
 Future<String?> _promptPinDialog(
   BuildContext context, {
   required String title,
-}) {
+}) async {
   final controller = TextEditingController();
-  return showDialog<String>(
+  final result = await showDialog<String>(
     context: context,
     builder: (dialog) => AlertDialog(
       title: Text(title),
@@ -457,6 +466,8 @@ Future<String?> _promptPinDialog(
       ],
     ),
   );
+  disposeControllerLater(controller);
+  return result;
 }
 
 class _PinDots extends StatelessWidget {
@@ -562,6 +573,7 @@ class _NumericPad extends StatelessWidget {
               height: 64,
               child: Center(
                 child: IconButton(
+                  tooltip: context.l10n.backspace,
                   onPressed: onBackspace,
                   icon: Icon(
                     Icons.backspace_outlined,

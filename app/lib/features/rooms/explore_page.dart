@@ -217,11 +217,24 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
                         color: palette.danger.withValues(alpha: 0.3),
                       ),
                     ),
-                    child: Text(
-                      context.l10n.searchFailed('$_error'),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: palette.danger,
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.l10n.searchFailed('$_error'),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: palette.danger,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _loading
+                              ? null
+                              : () => _fetch(reset: true),
+                          child: Text(context.l10n.retry),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -235,10 +248,21 @@ class _ExploreRoomsPageState extends State<ExploreRoomsPage> {
                         ),
                       )
                     : _rooms.isEmpty
-                    ? Center(
-                        child: Text(
-                          context.l10n.noPublicRooms,
-                          style: textTheme.bodySmall,
+                    ? RefreshIndicator(
+                        onRefresh: () => _fetch(reset: true),
+                        child: CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Center(
+                                child: Text(
+                                  context.l10n.noPublicRooms,
+                                  style: textTheme.bodySmall,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     : RefreshIndicator(

@@ -4,8 +4,70 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
+import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
+
+/// Matches decrypted message events in a local [Timeline] against a lowercase
+/// [needle]. Exposed for testing so both single-room and global E2EE search
+/// share identical filtering and reply-fallback stripping.
+List<SearchHit> searchTimelineLocally(Timeline timeline, String needle) {
+  final query = needle.trim().toLowerCase();
+  if (query.isEmpty) return const [];
+  final seen = <String>{};
+  final hits = <SearchHit>[];
+  for (var i = 0; i < timeline.events.length; i++) {
+    final event = timeline.events[i];
+    if (event.type != EventTypes.Message ||
+        event.redacted ||
+        event.isUnableToDecrypt ||
+        event.relationshipType == RelationshipTypes.edit) {
+      continue;
+    }
+    final display = event.getDisplayEvent(timeline);
+    final body = cleanSearchBody(display.body);
+    if (body.isEmpty || !body.toLowerCase().contains(query)) continue;
+    if (!seen.add(event.eventId)) continue;
+    String? previous;
+    if (i + 1 < timeline.events.length) {
+      final prev = timeline.events[i + 1];
+      if (prev.type == EventTypes.Message &&
+          !prev.redacted &&
+          !prev.isUnableToDecrypt) {
+        final text = cleanSearchBody(prev.getDisplayEvent(timeline).body);
+        if (text.isNotEmpty) previous = text;
+      }
+    }
+    hits.add(SearchHit(event: event, body: body, contextBefore: previous));
+  }
+  return hits;
+}
+
+/// Cleans Matrix reply fallbacks and edit `* ` prefixes for search matching.
+String cleanSearchBody(Object? raw) {
+  if (raw is! String) return '';
+  var text = stripReplyFallback(raw);
+  text = text.replaceFirst(RegExp(r'^\* '), '');
+  return text.trim();
+}
+
+/// Merges local decrypted hits and server hits, deduplicating by `eventId` and
+/// ordering newest-first.
+List<SearchHit> mergeSearchHits(
+  Iterable<SearchHit> primary,
+  Iterable<SearchHit> secondary,
+) {
+  final byId = <String, SearchHit>{};
+  for (final hit in primary) {
+    byId.putIfAbsent(hit.event.eventId, () => hit);
+  }
+  for (final hit in secondary) {
+    byId.putIfAbsent(hit.event.eventId, () => hit);
+  }
+  final merged = byId.values.toList()
+    ..sort((a, b) => b.event.originServerTs.compareTo(a.event.originServerTs));
+  return merged;
+}
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key, required this.client, this.room});
@@ -23,13 +85,18 @@ class _SearchPageState extends State<SearchPage> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
 
-  final List<_Hit> _hits = [];
+  final List<SearchHit> _hits = [];
   bool _loading = false;
   bool _loadingMore = false;
   Object? _error;
   String _query = '';
   String? _nextBatch;
   Categories? _categories;
+
+  bool get _hasEncryptedRooms => widget.client.rooms.any(
+    (room) =>
+        !room.isSpace && room.membership == Membership.join && room.encrypted,
+  );
 
   @override
   void initState() {
@@ -95,33 +162,7 @@ class _SearchPageState extends State<SearchPage> {
           }
           await timeline.requestHistory(historyCount: 80).catchError((_) {});
         }
-        final needle = _query.toLowerCase();
-        final seen = <String>{};
-        final localHits = <_Hit>[];
-        for (var i = 0; i < timeline.events.length; i++) {
-          final event = timeline.events[i];
-          if (event.type != EventTypes.Message ||
-              event.redacted ||
-              event.isUnableToDecrypt ||
-              event.relationshipType == RelationshipTypes.edit) {
-            continue;
-          }
-          final display = event.getDisplayEvent(timeline);
-          final body = _cleanBody(display.body);
-          if (body.isEmpty || !body.toLowerCase().contains(needle)) continue;
-          if (!seen.add(event.eventId)) continue;
-          String? previous;
-          if (i + 1 < timeline.events.length) {
-            final prev = timeline.events[i + 1];
-            if (prev.type == EventTypes.Message && !prev.redacted) {
-              final text = _cleanBody(prev.getDisplayEvent(timeline).body);
-              if (text.isNotEmpty) previous = text;
-            }
-          }
-          localHits.add(
-            _Hit(event: event, body: body, contextBefore: previous),
-          );
-        }
+        final localHits = searchTimelineLocally(timeline, _query);
         if (!mounted) return;
         setState(() {
           _hits.addAll(localHits);
@@ -138,6 +179,34 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
+    // For global search (widget.room == null), homeservers cannot index E2EE
+    // rooms, so also scan cached decrypted timelines of joined encrypted rooms.
+    final localEncryptedHits = <SearchHit>[];
+    if (targetRoom == null && !more) {
+      final encryptedRooms =
+          widget.client.rooms
+              .where(
+                (r) =>
+                    !r.isSpace &&
+                    r.membership == Membership.join &&
+                    r.encrypted,
+              )
+              .toList()
+            ..sort(
+              (a, b) => b.latestEventReceivedTime.compareTo(
+                a.latestEventReceivedTime,
+              ),
+            );
+      for (final room in encryptedRooms.take(30)) {
+        try {
+          final timeline = await room.getTimeline();
+          localEncryptedHits.addAll(searchTimelineLocally(timeline, _query));
+        } catch (_) {
+          // Skip rooms whose local cache cannot be read yet.
+        }
+      }
+    }
+
     final categories = _categories ??= _buildCategories();
     try {
       final response = await widget.client.search(
@@ -146,24 +215,47 @@ class _SearchPageState extends State<SearchPage> {
       );
       final roomEvents = response.searchCategories.roomEvents;
       if (!mounted) return;
+      final serverHits = <SearchHit>[];
+      for (final result in roomEvents?.results ?? const <Result>[]) {
+        final event = result.result;
+        if (event == null || _isEdit(event)) continue;
+        final body = cleanSearchBody(event.content['body']);
+        final before = result.context?.eventsBefore;
+        String? previous;
+        if (before != null && before.isNotEmpty) {
+          final text = cleanSearchBody(before.last.content['body']);
+          if (text.isNotEmpty) previous = text;
+        }
+        serverHits.add(
+          SearchHit(event: event, body: body, contextBefore: previous),
+        );
+      }
       setState(() {
         _nextBatch = roomEvents?.nextBatch;
-        for (final result in roomEvents?.results ?? const <Result>[]) {
-          final event = result.result;
-          if (event == null || _isEdit(event)) continue;
-          final body = _cleanBody(event.content['body']);
-          final before = result.context?.eventsBefore;
-          String? previous;
-          if (before != null && before.isNotEmpty) {
-            final text = _cleanBody(before.last.content['body']);
-            if (text.isNotEmpty) previous = text;
+        if (more) {
+          final existingIds = _hits.map((h) => h.event.eventId).toSet();
+          for (final hit in serverHits) {
+            if (existingIds.add(hit.event.eventId)) {
+              _hits.add(hit);
+            }
           }
-          _hits.add(_Hit(event: event, body: body, contextBefore: previous));
+        } else {
+          _hits
+            ..clear()
+            ..addAll(mergeSearchHits(localEncryptedHits, serverHits));
         }
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error);
+      if (!more && localEncryptedHits.isNotEmpty) {
+        setState(() {
+          _hits
+            ..clear()
+            ..addAll(mergeSearchHits(localEncryptedHits, const []));
+        });
+      } else {
+        setState(() => _error = error);
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -172,13 +264,6 @@ class _SearchPageState extends State<SearchPage> {
         });
       }
     }
-  }
-
-  String _cleanBody(Object? raw) {
-    if (raw is! String) return '';
-    var text = stripReplyFallback(raw);
-    text = text.replaceFirst(RegExp(r'^\* '), '');
-    return text.trim();
   }
 
   bool _isEdit(MatrixEvent event) {
@@ -276,7 +361,8 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                   ),
                 ),
-                if (widget.room?.encrypted == true)
+                if (widget.room?.encrypted == true ||
+                    (widget.room == null && _hasEncryptedRooms))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
                     child: Row(
@@ -374,9 +460,14 @@ class _SearchPageState extends State<SearchPage> {
                               );
                             }
                             final hit = _hits[index];
+                            final hitRoomId = hit.event.roomId;
+                            final hitRoom = hitRoomId == null
+                                ? null
+                                : widget.client.getRoomById(RoomId(hitRoomId));
                             return _HitTile(
                               hit: hit,
                               query: _query,
+                              room: hitRoom,
                               roomName: _roomNameOf(hit.event),
                               sender: _senderOf(hit.event),
                               showRoom: widget.room == null,
@@ -394,8 +485,12 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-class _Hit {
-  const _Hit({required this.event, required this.body, this.contextBefore});
+class SearchHit {
+  const SearchHit({
+    required this.event,
+    required this.body,
+    this.contextBefore,
+  });
 
   final MatrixEvent event;
   final String body;
@@ -406,14 +501,16 @@ class _HitTile extends StatelessWidget {
   const _HitTile({
     required this.hit,
     required this.query,
+    this.room,
     required this.roomName,
     required this.sender,
     required this.showRoom,
     required this.onTap,
   });
 
-  final _Hit hit;
+  final SearchHit hit;
   final String query;
+  final Room? room;
   final String roomName;
   final String sender;
   final bool showRoom;
@@ -441,12 +538,15 @@ class _HitTile extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    InitialAvatar(
-                      id: hit.event.roomId ?? '',
-                      label: roomName,
-                      size: 20,
-                      radius: 6,
-                    ),
+                    if (room != null)
+                      RoomAvatar(room: room!, size: 20, radius: 6)
+                    else
+                      InitialAvatar(
+                        id: hit.event.roomId ?? '',
+                        label: roomName,
+                        size: 20,
+                        radius: 6,
+                      ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
