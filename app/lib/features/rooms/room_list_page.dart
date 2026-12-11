@@ -25,10 +25,12 @@ import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/connection_banner.dart';
 import '../../ui/det_mark.dart';
+import '../../ui/det_switch.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../chat/call_page.dart';
 import '../chat/chat_page.dart';
 import '../chat/emoji_picker.dart';
@@ -83,6 +85,7 @@ class _RoomListPageState extends State<RoomListPage> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _query = '';
+  bool _togglingNotifications = false;
   _RoomFilter? _filter;
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
@@ -233,9 +236,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -256,9 +257,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -303,9 +302,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -316,9 +313,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -805,25 +800,38 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   Future<void> _toggleNotifications() async {
-    if (DetNotifications.isEnabled) {
-      await DetNotifications.setEnabled(false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.notificationsOff)));
-    } else {
-      final ok = await DetNotifications.setEnabled(true);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? context.l10n.notificationsOn
-                : context.l10n.notificationsDenied,
-          ),
-        ),
-      );
+    if (_togglingNotifications) return;
+    _togglingNotifications = true;
+    try {
+      if (DetNotifications.isEnabled) {
+        await DetNotifications.setEnabled(false);
+        if (!mounted) return;
+        DetToast.show(context, context.l10n.notificationsOff);
+      } else {
+        final ok = await DetNotifications.setEnabled(true);
+        if (!mounted) return;
+        if (ok) {
+          DetToast.show(context, context.l10n.notificationsOn);
+        } else {
+          DetToast.show(
+            context,
+            context.l10n.notificationsDenied,
+            isError: true,
+            actionLabel: DetNotifications.canOpenSystemNotificationSettings
+                ? context.l10n.openSystemSettings
+                : null,
+            onAction: DetNotifications.canOpenSystemNotificationSettings
+                ? () => unawaited(
+                    DetNotifications.openSystemNotificationSettings(),
+                  )
+                : null,
+          );
+        }
+      }
+      if (mounted) setState(() {});
+    } finally {
+      _togglingNotifications = false;
     }
-    setState(() {});
   }
 
   String _themeName(BuildContext context, DetThemeId id) => switch (id) {
@@ -1312,8 +1320,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (!mounted || result == null) return;
       final target = parseMatrixToQrTarget(result.text ?? '');
       if (target == null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.invalidQrCode)));
+        DetToast.show(context, context.l10n.invalidQrCode);
         return;
       }
       if (target.startsWith('@')) {
@@ -1327,9 +1334,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -1421,9 +1426,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.createFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.createFailed('$error'));
     }
   }
 
@@ -1468,9 +1471,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.joinFailed('$error'));
     }
   }
 
@@ -1483,9 +1484,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (room != null) _openRoom(room);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.joinFailed('$error'));
     }
   }
 
@@ -1727,9 +1726,7 @@ class _RoomListPageState extends State<RoomListPage> {
       setState(() => _selectedSpaceId = id);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.createFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.createFailed('$error'));
     }
   }
 
@@ -1775,9 +1772,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.joinFailed('$error'));
     }
   }
 
@@ -1800,8 +1795,7 @@ class _RoomListPageState extends State<RoomListPage> {
                 roomName(a).toLowerCase().compareTo(roomName(b).toLowerCase()),
           );
     if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.noRoomsToAdd)));
+      DetToast.show(context, context.l10n.noRoomsToAdd);
       return;
     }
 
@@ -1846,15 +1840,12 @@ class _RoomListPageState extends State<RoomListPage> {
       await widget.client.oneShotSync();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.spaceChildAdded)));
+      DetToast.show(context, context.l10n.spaceChildAdded);
     } catch (error) {
       await widget.client.oneShotSync();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.spaceManageFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.spaceManageFailed('$error'));
     }
   }
 
@@ -1864,14 +1855,10 @@ class _RoomListPageState extends State<RoomListPage> {
       await widget.client.oneShotSync();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.spaceChildRemoved)));
+      DetToast.show(context, context.l10n.spaceChildRemoved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.spaceManageFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.spaceManageFailed('$error'));
     }
   }
 
@@ -2354,9 +2341,7 @@ class _RoomListPageState extends State<RoomListPage> {
       await widget.client.logout();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.logoutFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.logoutFailed('$error'));
     }
   }
 
@@ -2386,18 +2371,15 @@ class _RoomListPageState extends State<RoomListPage> {
   Future<void> _checkUpdatesManually() async {
     if (_checkingUpdates) return;
     setState(() => _checkingUpdates = true);
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.checkingUpdates),
-        duration: const Duration(seconds: 2),
-      ),
+    DetToast.show(
+      context,
+      context.l10n.checkingUpdates,
+      duration: const Duration(seconds: 2),
     );
     try {
       final info = await AppUpdater.checkForUpdate(widget.client);
       if (!mounted) return;
-      messenger.hideCurrentSnackBar();
+      DetToast.dismiss();
       if (info.hasUpdate) {
         setState(() => _availableUpdate = info);
         await AppUpdateDialog.show(
@@ -2406,15 +2388,14 @@ class _RoomListPageState extends State<RoomListPage> {
           settings: widget.settings,
         );
       } else {
-        messenger.showSnackBar(
-          SnackBar(content: Text(context.l10n.upToDate(detVersion))),
-        );
+        DetToast.show(context, context.l10n.upToDate(detVersion));
       }
     } catch (error) {
       if (!mounted) return;
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(content: Text(context.l10n.updateCheckFailed('$error'))),
+      DetToast.show(
+        context,
+        context.l10n.updateCheckFailed('$error'),
+        isError: true,
       );
     } finally {
       if (mounted) setState(() => _checkingUpdates = false);
@@ -2489,9 +2470,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -2809,18 +2788,13 @@ class _RoomListPageState extends State<RoomListPage> {
                               ? sheetContext.l10n.turnOffNotifications
                               : sheetContext.l10n.turnOnNotifications,
                           onTap: () async {
+                            HapticFeedback.selectionClick();
                             await _toggleNotifications();
                             setSheetState(() {});
                           },
-                          trailing: SizedBox(
-                            height: 28,
-                            child: Switch(
-                              value: notificationsOn,
-                              onChanged: (_) async {
-                                await _toggleNotifications();
-                                setSheetState(() {});
-                              },
-                            ),
+                          trailing: DetSwitch(
+                            value: notificationsOn,
+                            interactive: false,
                           ),
                         ),
                         menuRow(

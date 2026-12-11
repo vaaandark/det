@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Color, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -397,6 +398,27 @@ abstract final class DetNotifications {
     } catch (_) {
       // Best effort inline reply; avoid leaving a stuck RemoteInput spinner.
       await cancelRoom(roomId);
+    }
+  }
+
+  static bool get canOpenSystemNotificationSettings =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'top.vaaandark.det/notifications',
+  );
+
+  /// Opens the Android system notification settings screen for this app so the
+  /// user can re-enable notification permission after denying it.
+  static Future<bool> openSystemNotificationSettings() async {
+    if (!canOpenSystemNotificationSettings) return false;
+    try {
+      return await _nativeChannel.invokeMethod<bool>(
+            'openNotificationSettings',
+          ) ??
+          false;
+    } catch (_) {
+      return false;
     }
   }
 

@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// Returns `true` only for the loopback callback path (`/sso-callback`),
+/// ignoring browser side-requests such as `/favicon.ico`.
+bool isSsoCallbackPath(Uri uri) => uri.path == '/sso-callback';
+
 /// Waits for the homeserver or OIDC provider to redirect the browser back to a
 /// loopback URL after SSO / OIDC login. This avoids registering a custom URL
 /// scheme on every platform.
@@ -21,7 +25,7 @@ class SsoSession {
         final uri = request.uri;
         request.response.persistentConnection = false;
         request.response.headers.set(HttpHeaders.connectionHeader, 'close');
-        if (uri.path != '/sso-callback') {
+        if (!isSsoCallbackPath(uri)) {
           request.response.statusCode = HttpStatus.notFound;
           request.response.contentLength = 0;
           await request.response.close();

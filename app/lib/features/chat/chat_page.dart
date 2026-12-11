@@ -23,6 +23,7 @@ import '../../ui/format.dart';
 import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../rooms/room_info_page.dart';
 import '../rooms/room_media_page.dart';
 import '../search/search_page.dart';
@@ -354,9 +355,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     final count = lines.length;
     _clearSelection();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.copiedCountToast(count))),
-    );
+    DetToast.show(context, context.l10n.copiedCountToast(count));
   }
 
   Future<void> _forwardSelectedEvents() async {
@@ -408,9 +407,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -529,9 +526,7 @@ class _ChatPageState extends State<ChatPage> {
       await ImagePacks.sendSticker(widget.room, sticker);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.sendFailed('$error'));
     }
   }
 
@@ -845,9 +840,7 @@ class _ChatPageState extends State<ChatPage> {
 
     if (index < 0) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.messageNotFound)));
+        DetToast.show(context, context.l10n.messageNotFound);
       }
       return;
     }
@@ -1052,9 +1045,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (mounted) {
         setState(() => _historyError = error);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.historyLoadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.historyLoadFailed('$error'));
       }
     } finally {
       if (mounted) setState(() => _loadingHistory = false);
@@ -1099,21 +1090,14 @@ class _ChatPageState extends State<ChatPage> {
     try {
       await widget.room.setPinnedEvents(current);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            wasPinned
-                ? context.l10n.messageUnpinned
-                : context.l10n.messagePinned,
-          ),
-        ),
+      DetToast.show(
+        context,
+        wasPinned ? context.l10n.messageUnpinned : context.l10n.messagePinned,
       );
       setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -1300,8 +1284,7 @@ class _ChatPageState extends State<ChatPage> {
         textSent = true;
         if (!mounted) return;
         if (outcome.message != null) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(outcome.message!)));
+          DetToast.show(context, outcome.message!);
         }
         if (outcome.leftRoom && !widget.embedded) {
           Navigator.of(context).pop();
@@ -1353,9 +1336,7 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
       final message = '$error'.replaceFirst('Exception: ', '');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.sendFailed(message))));
+      DetToast.show(context, context.l10n.sendFailed(message));
     } finally {
       _stopTyping();
       if (mounted) {
@@ -1427,19 +1408,13 @@ class _ChatPageState extends State<ChatPage> {
       }
     } on CallPermissionDeniedException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callPermissionDenied)),
-      );
+      DetToast.show(context, context.l10n.callPermissionDenied);
     } on CallAlreadyActiveException {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.callAlreadyActive)));
+      DetToast.show(context, context.l10n.callAlreadyActive);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.callFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.callFailed('$error'));
     }
   }
 
@@ -1458,9 +1433,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -1490,19 +1463,13 @@ class _ChatPageState extends State<ChatPage> {
       });
     } on MicPermissionDeniedException {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.micPermissionDenied)));
+      DetToast.show(context, context.l10n.micPermissionDenied);
     } on VoiceRecorderUnavailableException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.voiceRecorderUnavailable)),
-      );
+      DetToast.show(context, context.l10n.voiceRecorderUnavailable);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.voiceRecordingFailed('$error'));
     }
   }
 
@@ -1552,9 +1519,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.voiceRecordingFailed('$error'));
     }
   }
 
@@ -1577,9 +1542,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _pendingVoice = voice);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.voiceRecordingFailed('$error'));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -1618,9 +1581,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.voiceRecordingFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.voiceRecordingFailed('$error'));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -1781,9 +1742,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.sendFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.sendFailed('$error'));
     }
   }
 
@@ -1869,9 +1828,7 @@ class _ChatPageState extends State<ChatPage> {
       await widget.room.redactEvent(event.eventId);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 
@@ -1886,8 +1843,7 @@ class _ChatPageState extends State<ChatPage> {
     await Clipboard.setData(ClipboardData(text: body));
     HapticFeedback.selectionClick();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    DetToast.show(context, context.l10n.copied);
   }
 
   Future<void> _pickImages() async {
@@ -1900,9 +1856,7 @@ class _ChatPageState extends State<ChatPage> {
       picked = await pickPhotos();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.uploadFailed('$error'));
       }
       return;
     }
@@ -1928,9 +1882,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (mounted) {
         setState(() => _replyTo ??= replyTo);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.uploadFailed('$error'));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1947,9 +1899,7 @@ class _ChatPageState extends State<ChatPage> {
       picked = await openFiles();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.uploadFailed('$error'));
       }
       return;
     }
@@ -1978,9 +1928,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (mounted) {
         setState(() => _replyTo ??= replyTo);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-        );
+        DetToast.show(context, context.l10n.uploadFailed('$error'));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -4474,8 +4422,7 @@ class _EventRowState extends State<_EventRow> {
             onPressed: () {
               Clipboard.setData(ClipboardData(text: raw));
               Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+              DetToast.show(context, context.l10n.copied);
             },
             child: Text(dialogContext.l10n.copyMessage),
           ),
@@ -4496,8 +4443,7 @@ class _EventRowState extends State<_EventRow> {
         'https://matrix.to/#/${Uri.encodeComponent(target)}/${Uri.encodeComponent(event.eventId)}';
     await Clipboard.setData(ClipboardData(text: link));
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+      DetToast.show(context, context.l10n.copied);
     }
   }
 
@@ -4910,9 +4856,7 @@ class _EventRowState extends State<_EventRow> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: pretty));
               if (dialogContext.mounted) {
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  SnackBar(content: Text(dialogContext.l10n.copied)),
-                );
+                DetToast.show(dialogContext, dialogContext.l10n.copied);
               }
             },
             icon: const Icon(Icons.copy, size: 16),
