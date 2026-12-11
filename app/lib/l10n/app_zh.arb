@@ -728,5 +728,12 @@
   "liveLocation1h": "实时 1 小时",
   "liveLocationSharingBanner": "正在共享实时位置（剩余 {minutes} 分钟）",
   "liveLocationStop": "停止",
-  "openSystemSettings": "打开系统设置"
+  "openSystemSettings": "打开系统设置",
+  "syncEngineTitle": "同步引擎",
+  "syncEngineSlidingSync": "MSC4186 Sliding Sync",
+  "syncEngineStandard": "标准 /sync",
+  "syncEngineAutoPrefer": "自动（优先 Sliding Sync）",
+  "syncEngineAutoHint": "服务端支持 MSC4186 时自动启用，不支持或异常时无感回退标准同步。",
+  "syncEngineWindow": "窗口 0–{end}",
+  "syncEngineSubscriptions": "{count} 个活跃订阅"
 }

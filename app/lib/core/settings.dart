@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/theme.dart';
+import 'sliding_sync.dart' show SyncTransportMode;
 
 /// How messages are arranged inside a room timeline.
 enum ChatLayout { bubble, stream }
@@ -26,6 +27,7 @@ class AppSettings extends ChangeNotifier {
     this.proxyMode = ProxyMode.system,
     this.proxyAddress = '',
     this.proxyBypass = defaultProxyBypass,
+    this.syncTransportMode = SyncTransportMode.auto,
     Set<String>? dismissedMissingKeysDevices,
   }) : dismissedMissingKeysDevices = {...?dismissedMissingKeysDevices};
 
@@ -43,6 +45,7 @@ class AppSettings extends ChangeNotifier {
   ProxyMode proxyMode;
   String proxyAddress;
   String proxyBypass;
+  SyncTransportMode syncTransportMode;
   Set<String> dismissedMissingKeysDevices;
 
   /// `null` means "follow the system locale".
@@ -61,6 +64,7 @@ class AppSettings extends ChangeNotifier {
   static const String _proxyModeKey = 'network.proxyMode';
   static const String _proxyAddressKey = 'network.proxyAddress';
   static const String _proxyBypassKey = 'network.proxyBypass';
+  static const String _syncTransportModeKey = 'network.syncTransportMode';
   static const String _dismissedMissingKeysKey =
       'security.dismissedMissingKeysDevices';
 
@@ -77,6 +81,7 @@ class AppSettings extends ChangeNotifier {
     var proxyMode = ProxyMode.system;
     var proxyAddress = '';
     var proxyBypass = defaultProxyBypass;
+    var syncTransportMode = SyncTransportMode.auto;
     var dismissedMissingKeys = <String>{};
     Locale? locale;
     try {
@@ -107,6 +112,10 @@ class AppSettings extends ChangeNotifier {
       };
       proxyAddress = prefs.getString(_proxyAddressKey) ?? '';
       proxyBypass = prefs.getString(_proxyBypassKey) ?? defaultProxyBypass;
+      syncTransportMode = switch (prefs.getString(_syncTransportModeKey)) {
+        'standardOnly' => SyncTransportMode.standardOnly,
+        _ => SyncTransportMode.auto,
+      };
       dismissedMissingKeys =
           (prefs.getStringList(_dismissedMissingKeysKey) ?? const <String>[])
               .toSet();
@@ -132,6 +141,7 @@ class AppSettings extends ChangeNotifier {
       proxyMode: proxyMode,
       proxyAddress: proxyAddress,
       proxyBypass: proxyBypass,
+      syncTransportMode: syncTransportMode,
       dismissedMissingKeysDevices: dismissedMissingKeys,
     );
   }
@@ -238,6 +248,13 @@ class AppSettings extends ChangeNotifier {
     await _write(_proxyModeKey, mode.name);
     await _write(_proxyAddressKey, trimmedAddress);
     await _write(_proxyBypassKey, trimmedBypass);
+  }
+
+  Future<void> setSyncTransportMode(SyncTransportMode value) async {
+    if (syncTransportMode == value) return;
+    syncTransportMode = value;
+    notifyListeners();
+    await _write(_syncTransportModeKey, value.name);
   }
 
   bool isMissingKeysBannerDismissed(String deviceKey) =>

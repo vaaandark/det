@@ -15,6 +15,7 @@ import '../../core/drafts.dart';
 import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
 import '../../core/settings.dart';
+import '../../core/sliding_sync.dart';
 import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
@@ -303,6 +304,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     DetNotifications.activeRoomId.value = widget.room.id;
+    SlidingSyncController.instance.subscribeRoom(widget.room.id);
     unawaited(DetNotifications.cancelRoom(widget.room.id));
     if (widget.room.notificationCount > 0 || widget.room.markedUnread) {
       final anchor = widget.room.fullyRead;
@@ -379,6 +381,7 @@ class _ChatPageState extends State<ChatPage> {
     if (DetNotifications.activeRoomId.value == widget.room.id) {
       DetNotifications.activeRoomId.value = null;
     }
+    SlidingSyncController.instance.unsubscribeTyping(widget.room.id);
     _typingTimer?.cancel();
     _markReadTimer?.cancel();
     _highlightTimer?.cancel();

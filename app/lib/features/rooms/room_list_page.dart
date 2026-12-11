@@ -19,6 +19,7 @@ import '../../core/push_service.dart';
 import '../../core/qr_scanner.dart';
 import '../../core/settings.dart';
 import '../../core/share_receiver.dart';
+import '../../core/sliding_sync.dart';
 import '../../core/voip_manager.dart';
 import '../../core/web_title.dart';
 import '../../l10n/l10n.dart';
@@ -3213,12 +3214,22 @@ class _RoomListPageState extends State<RoomListPage> {
                         ),
                       ],
                     )
-                  : ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
-                      children: _roomListEntries(context, rooms, unjoined),
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.extentAfter < 300) {
+                          SlidingSyncController.instance.ensureRoomWindow(
+                            rooms.length + 25,
+                          );
+                        }
+                        return false;
+                      },
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
+                        children: _roomListEntries(context, rooms, unjoined),
+                      ),
                     ),
             ),
           ),
