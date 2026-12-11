@@ -2121,7 +2121,7 @@ class _ChatPageState extends State<ChatPage> {
               child: Column(
                 children: [
                   const ActiveNativeCallBar(),
-                  ConnectionStatusBanner(client: _client),
+                  if (!widget.embedded) ConnectionStatusBanner(client: _client),
                   if (room
                           .getState(EventTypes.RoomTombstone)
                           ?.content['replacement_room']

@@ -34,15 +34,23 @@ enum SyncConnectionState {
 
 /// Pure decision helper: should resuming the app trigger an immediate socket
 /// reset + sync restart?
+///
+/// Mobile OSes (Android/iOS) suspend sockets quickly in the background, whereas
+/// desktop windows and browser tabs routinely fire `hidden` → `resumed` on
+/// ordinary focus/tab switches while their HTTP/2 connections remain healthy.
 bool shouldReconnectOnResume({
   required Duration? pausedDuration,
   required SyncConnectionState currentState,
   required bool isOnline,
+  bool isMobile = true,
 }) {
   if (!isOnline) return false;
   if (currentState != SyncConnectionState.connected) return true;
   if (pausedDuration == null) return false;
-  return pausedDuration >= const Duration(seconds: 2);
+  final threshold = isMobile
+      ? const Duration(seconds: 5)
+      : const Duration(seconds: 60);
+  return pausedDuration >= threshold;
 }
 
 /// Pure decision helper: did an OS network callback represent a recovery or
@@ -115,6 +123,11 @@ class DetNetworkController extends ChangeNotifier {
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  bool get _isMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   /// Attaches monitoring to the active Matrix [client].
   void attach(Client client) {
@@ -234,8 +247,10 @@ class DetNetworkController extends ChangeNotifier {
       pausedDuration: pausedFor,
       currentState: _state,
       isOnline: _isOnline,
+      isMobile: _isMobile,
     )) {
-      await reconnectNow(client);
+      final silent = _state == SyncConnectionState.connected;
+      await reconnectNow(client, silent);
     }
   }
 
@@ -258,16 +273,33 @@ class DetNetworkController extends ChangeNotifier {
       case SyncStatus.cleaningUp:
         if (!_isOnline) {
           _setState(SyncConnectionState.offline);
-        } else if (_state == SyncConnectionState.error ||
-            _state == SyncConnectionState.offline) {
+        } else if (_reconnectingFuture == null &&
+            (_state == SyncConnectionState.error ||
+                _state == SyncConnectionState.offline)) {
           _setState(SyncConnectionState.reconnecting);
         }
       case SyncStatus.error:
+        // Ignore SyncConnectionException emitted by an old long-poll socket
+        // that we intentionally aborted during reconnectNow(), or a stale error
+        // arriving right after a fresh sync already succeeded.
+        if (_reconnectingFuture != null) return;
+        final syncedAt = _lastSyncedAt;
+        if (syncedAt != null &&
+            DateTime.now().difference(syncedAt) <
+                const Duration(milliseconds: 800)) {
+          return;
+        }
         _hadSyncInterruption = true;
         _consecutiveErrors++;
         _lastError = update.error?.exception.toString();
         if (!_isOnline) {
           _setState(SyncConnectionState.offline);
+        } else if (_consecutiveErrors == 1 &&
+            _state == SyncConnectionState.connected &&
+            _client != null) {
+          // A single idle long-poll drop (e.g. proxy/NAT timeout) recovers
+          // silently on a clean socket without flashing an error banner.
+          unawaited(reconnectNow(_client, true));
         } else {
           _setState(SyncConnectionState.error);
           _scheduleFastRetry();
@@ -290,8 +322,8 @@ class DetNetworkController extends ChangeNotifier {
     _retryTimer = Timer(Duration(seconds: seconds), () {
       if (_isOnline &&
           _client != null &&
-          (_state == SyncConnectionState.error ||
-              _state == SyncConnectionState.reconnecting)) {
+          _reconnectingFuture == null &&
+          _state == SyncConnectionState.error) {
         unawaited(reconnectNow(_client));
       }
     });
@@ -299,8 +331,12 @@ class DetNetworkController extends ChangeNotifier {
 
   /// Tears down stale sockets and restarts the Matrix sync loop immediately.
   ///
+  /// When [silent] is `true` (routine foreground resume or first transient
+  /// long-poll drop), the UI stays calm unless the fast `timeout=0` probe takes
+  /// longer than 700 ms or fails.
+  ///
   /// Single-flight: concurrent calls await the same reconnect attempt.
-  Future<void> reconnectNow([Client? target]) {
+  Future<void> reconnectNow([Client? target, bool silent = false]) {
     final client = target ?? _client;
     if (client == null || !client.isLogged()) return Future.value();
     if (!_isOnline) {
@@ -310,30 +346,63 @@ class DetNetworkController extends ChangeNotifier {
     final existing = _reconnectingFuture;
     if (existing != null) return existing;
 
-    final future = _doReconnect(client).whenComplete(() {
+    final future = _doReconnect(client, silent: silent).whenComplete(() {
       _reconnectingFuture = null;
     });
     _reconnectingFuture = future;
     return future;
   }
 
-  Future<void> _doReconnect(Client client) async {
+  Future<void> _doReconnect(Client client, {required bool silent}) async {
     _retryTimer?.cancel();
-    _hadSyncInterruption = true;
-    _setState(SyncConnectionState.reconnecting);
+    Timer? revealTimer;
+    if (!silent) {
+      _setState(SyncConnectionState.reconnecting);
+    } else {
+      revealTimer = Timer(const Duration(milliseconds: 700), () {
+        if (_reconnectingFuture != null &&
+            _isOnline &&
+            _state == SyncConnectionState.connected) {
+          _setState(SyncConnectionState.reconnecting);
+        }
+      });
+    }
     try {
-      // 1. Drop dead keep-alive / half-open TCP sockets immediately so any
-      //    hung long-poll fails right away instead of stalling for 40s.
-      DetProxy.resetConnections();
-      // 2. Abort the old sync loop and start a fresh one on a clean socket.
+      // 1. Stop the old sync loop first, then flush dead keep-alive sockets.
       await client.abortSync();
+      DetProxy.resetConnections();
       if (!client.isLogged()) return;
-      client.backgroundSync = true;
+      // 2. Probe with timeout=0 BEFORE re-enabling backgroundSync so the
+      //    homeserver answers immediately (~50-200 ms) instead of holding a
+      //    30-second long-poll open while the UI is stuck on "Reconnecting…".
       await client
-          .oneShotSync(timeout: const Duration(seconds: 8))
+          .oneShotSync(timeout: Duration.zero)
           .timeout(const Duration(seconds: 12));
-    } catch (_) {
-      // SyncStatus.error handler already transitions state and schedules retry.
+      _consecutiveErrors = 0;
+      _lastError = null;
+      _lastSyncedAt = DateTime.now();
+      final recovered =
+          _hadSyncInterruption || _state != SyncConnectionState.connected;
+      _hadSyncInterruption = false;
+      _setState(SyncConnectionState.connected);
+      if (recovered) {
+        reconnectEpoch.value++;
+      }
+    } catch (error) {
+      _hadSyncInterruption = true;
+      _consecutiveErrors++;
+      _lastError = error.toString();
+      if (!_isOnline) {
+        _setState(SyncConnectionState.offline);
+      } else {
+        _setState(SyncConnectionState.error);
+        _scheduleFastRetry();
+      }
+    } finally {
+      revealTimer?.cancel();
+      if (client.isLogged() && _isOnline) {
+        client.backgroundSync = true;
+      }
     }
   }
 

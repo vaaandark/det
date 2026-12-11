@@ -1888,6 +1888,34 @@ void main() {
           pausedDuration: const Duration(seconds: 3),
           currentState: SyncConnectionState.connected,
           isOnline: true,
+          isMobile: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(seconds: 6),
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+          isMobile: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(seconds: 20),
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+          isMobile: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldReconnectOnResume(
+          pausedDuration: const Duration(seconds: 65),
+          currentState: SyncConnectionState.connected,
+          isOnline: true,
+          isMobile: false,
         ),
         isTrue,
       );
@@ -1896,6 +1924,7 @@ void main() {
           pausedDuration: null,
           currentState: SyncConnectionState.error,
           isOnline: true,
+          isMobile: false,
         ),
         isTrue,
       );
