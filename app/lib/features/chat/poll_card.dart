@@ -1,6 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 
@@ -30,7 +32,18 @@ class _PollCardState extends State<PollCard> {
     } catch (_) {
       _poll = null;
     }
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _loadResponses();
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    super.dispose();
+  }
+
+  void _onReconnected() {
+    if (mounted) _loadResponses();
   }
 
   Future<void> _loadResponses() async {
@@ -45,6 +58,7 @@ class _PollCardState extends State<PollCard> {
   Future<void> _vote(Set<String> mine, String answerId) async {
     final poll = _poll;
     if (poll == null || _busy) return;
+    HapticFeedback.selectionClick();
     final max = poll.pollStartContent.maxSelections;
     final next = {...mine};
     if (max <= 1) {

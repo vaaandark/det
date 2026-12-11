@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,6 +15,18 @@ import '../../ui/theme.dart';
 import '../settings/proxy_dialog.dart';
 import 'sso_providers.dart';
 import 'sso_session.dart';
+
+/// Extracts the homeserver domain from a full Matrix ID (`@alice:example.org`
+/// -> `example.org`), or returns `null` if [input] is a bare localpart.
+String? extractHomeserverFromUserId(String input) {
+  final trimmed = input.trim();
+  if (!trimmed.startsWith('@')) return null;
+  final colon = trimmed.indexOf(':');
+  if (colon <= 1 || colon >= trimmed.length - 1) return null;
+  final host = trimmed.substring(colon + 1).trim();
+  if (host.isEmpty || host.contains(RegExp(r'\s'))) return null;
+  return host;
+}
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
@@ -234,8 +247,15 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _submit() async {
     if (_busy) return;
 
-    final server = _server.text.trim();
     final user = _user.text.trim();
+    var server = _server.text.trim();
+    if (server.isEmpty) {
+      final derived = extractHomeserverFromUserId(user);
+      if (derived != null) {
+        server = derived;
+        _server.text = derived;
+      }
+    }
     final password = _password.text;
 
     if (server.isEmpty) {
@@ -273,6 +293,7 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
       if (!mounted) return;
+      TextInput.finishAutofillContext();
       _password.clear();
       _confirm.clear();
       // The auth gate rebuilds on the login state change; nothing else to do.
@@ -453,58 +474,69 @@ class _LoginPageState extends State<LoginPage> {
           _Notice(message: widget.notice!),
         ],
         const SizedBox(height: 22),
-        TextField(
-          controller: _server,
-          enabled: !_busy,
-          autocorrect: false,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: context.l10n.homeserver,
-            hintText: 'your-homeserver.tld',
-            prefixIcon: const Icon(Icons.dns_outlined, size: 20),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _user,
-          enabled: !_busy,
-          autocorrect: false,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.username],
-          decoration: InputDecoration(
-            labelText: context.l10n.username,
-            hintText: context.l10n.usernameHint,
-            prefixIcon: const Icon(Icons.person_outline, size: 20),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _password,
-          enabled: !_busy,
-          obscureText: _obscure,
-          autofillHints: const [AutofillHints.password],
-          textInputAction: TextInputAction.go,
-          onSubmitted: (_) {
-            if (!_register) _submit();
-          },
-          decoration: InputDecoration(
-            labelText: context.l10n.password,
-            prefixIcon: const Icon(Icons.lock_outline, size: 20),
-            suffixIcon: IconButton(
-              tooltip: _obscure
-                  ? context.l10n.showPassword
-                  : context.l10n.hidePassword,
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _obscure = !_obscure),
-              icon: Icon(
-                _obscure
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-                size: 20,
+        AutofillGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _server,
+                enabled: !_busy,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: context.l10n.homeserver,
+                  hintText: 'your-homeserver.tld',
+                  prefixIcon: const Icon(Icons.dns_outlined, size: 20),
+                ),
               ),
-            ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _user,
+                enabled: !_busy,
+                autocorrect: false,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.username],
+                decoration: InputDecoration(
+                  labelText: context.l10n.username,
+                  hintText: context.l10n.usernameHint,
+                  prefixIcon: const Icon(Icons.person_outline, size: 20),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _password,
+                enabled: !_busy,
+                obscureText: _obscure,
+                autofillHints: _register
+                    ? const [AutofillHints.newPassword]
+                    : const [AutofillHints.password],
+                textInputAction: _register
+                    ? TextInputAction.next
+                    : TextInputAction.go,
+                onSubmitted: (_) {
+                  if (!_register) _submit();
+                },
+                decoration: InputDecoration(
+                  labelText: context.l10n.password,
+                  prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure
+                        ? context.l10n.showPassword
+                        : context.l10n.hidePassword,
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         if (_register) ...[
@@ -644,6 +676,7 @@ class _LoginPageState extends State<LoginPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),

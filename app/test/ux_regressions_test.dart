@@ -19,6 +19,7 @@ import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/url_preview.dart';
+import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/explore_page.dart';
 import 'package:det/features/rooms/room_info_page.dart';
@@ -2561,4 +2562,33 @@ void main() {
       );
     },
   );
+
+  test('extractHomeserverFromUserId derives server from full Matrix IDs', () {
+    expect(extractHomeserverFromUserId('@alice:example.org'), 'example.org');
+    expect(
+      extractHomeserverFromUserId('  @bob:matrix.example.org:8448  '),
+      'matrix.example.org:8448',
+    );
+    expect(extractHomeserverFromUserId('alice'), isNull);
+    expect(extractHomeserverFromUserId('@alice:'), isNull);
+    expect(extractHomeserverFromUserId('@:example.org'), isNull);
+  });
+
+  testWidgets('LoginPage wraps credential fields in AutofillGroup', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(() => _makeClient('det_ux_login')))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh')],
+        localizationsDelegates: detLocalizationsDelegates,
+        home: LoginPage(client: client),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(AutofillGroup), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
