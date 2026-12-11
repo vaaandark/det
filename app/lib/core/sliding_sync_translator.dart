@@ -219,9 +219,16 @@ Map<String, Object?> buildSlidingSyncRequestBody({
 /// Translates an MSC4186 Simplified Sliding Sync JSON response into a standard
 /// Matrix SDK [SyncUpdate] plus sliding-sync metadata (`pos`, list counts, and
 /// `to_device.next_batch`).
+///
+/// When [knownRoomLastEventIds] is supplied, an `initial: true` room payload
+/// that reports `limited: true` (common after `M_UNKNOWN_POS` or app restart)
+/// is downgraded to `limited: false` if the room's locally cached last event is
+/// still present in the incoming timeline — preventing unnecessary wipes of
+/// cached local SQLite history when no messages were actually missed.
 TranslatedSlidingSync translateSlidingSyncResponse(
   Map<String, Object?> json, {
   String? currentUserId,
+  Map<String, String> knownRoomLastEventIds = const <String, String>{},
 }) {
   final pos = (json['pos'] as String? ?? '').trim();
 
@@ -257,11 +264,22 @@ TranslatedSlidingSync translateSlidingSyncResponse(
         return;
       }
 
-      final stateEvents = _parseMatrixEvents(roomData['required_state']);
+      final stateEvents = List<MatrixEvent>.of(
+        _parseMatrixEvents(roomData['required_state']),
+      );
       final timelineEvents = _parseMatrixEvents(roomData['timeline']);
-      final limited = roomData['limited'] is bool
+      final isInitial = roomData['initial'] == true;
+      var limited = roomData['limited'] is bool
           ? roomData['limited'] as bool
           : null;
+      if (isInitial && limited == true) {
+        final knownLastId = knownRoomLastEventIds[rawRoomId];
+        if (knownLastId != null &&
+            knownLastId.isNotEmpty &&
+            timelineEvents.any((e) => e.eventId == knownLastId)) {
+          limited = false;
+        }
+      }
       final prevBatch = roomData['prev_batch'] as String?;
 
       final timeline =
@@ -287,6 +305,12 @@ TranslatedSlidingSync translateSlidingSyncResponse(
         );
         return;
       }
+
+      _hydrateHeroMemberProfiles(
+        roomId: rawRoomId,
+        roomData: roomData,
+        stateEvents: stateEvents,
+      );
 
       final summary = _parseRoomSummary(roomData);
       final notifCount = roomData['notification_count'] as num?;
@@ -459,6 +483,52 @@ void _mergeEphemeralExtension(
     final joined = joinRooms.putIfAbsent(roomId, () => JoinedRoomUpdate());
     joined.ephemeral = <BasicEvent>[...?joined.ephemeral, ...events];
   });
+}
+
+void _hydrateHeroMemberProfiles({
+  required String roomId,
+  required Map<String, Object?> roomData,
+  required List<MatrixEvent> stateEvents,
+}) {
+  final rawHeroes = roomData['heroes'];
+  if (rawHeroes is! List || rawHeroes.isEmpty) return;
+
+  final existingMembers = <String>{
+    for (final ev in stateEvents)
+      if (ev.type == EventTypes.RoomMember && ev.stateKey != null) ev.stateKey!,
+  };
+
+  for (final item in rawHeroes) {
+    if (item is! Map) continue;
+    final userId = item['user_id'];
+    if (userId is! String || userId.isEmpty) continue;
+    if (existingMembers.contains(userId)) continue;
+    final displayName = item['displayname'];
+    final avatarUrl = item['avatar_url'];
+    if ((displayName is! String || displayName.isEmpty) &&
+        (avatarUrl is! String || avatarUrl.isEmpty)) {
+      continue;
+    }
+    try {
+      stateEvents.add(
+        MatrixEvent.fromJson(<String, Object?>{
+          'type': EventTypes.RoomMember,
+          'state_key': userId,
+          'event_id': '\$ss_hero_${roomId}_$userId',
+          'sender': userId,
+          'origin_server_ts': 1,
+          'content': <String, Object?>{
+            'membership': 'join',
+            if (displayName is String && displayName.isNotEmpty)
+              'displayname': displayName,
+            if (avatarUrl is String && avatarUrl.isNotEmpty)
+              'avatar_url': avatarUrl,
+          },
+        }),
+      );
+      existingMembers.add(userId);
+    } catch (_) {}
+  }
 }
 
 RoomSummary? _parseRoomSummary(Map<String, Object?> roomData) {

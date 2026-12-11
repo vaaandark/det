@@ -514,9 +514,15 @@ class SlidingSyncController extends ChangeNotifier {
           if (decoded is! Map) {
             throw const FormatException('Unexpected Sliding Sync payload');
           }
+          final knownLastEventIds = <String, String>{
+            for (final room in client.rooms)
+              if (room.lastEvent != null && room.lastEvent!.eventId.isNotEmpty)
+                room.id: room.lastEvent!.eventId,
+          };
           final translated = translateSlidingSyncResponse(
             decoded.map((k, v) => MapEntry('$k', v)),
             currentUserId: client.userID,
+            knownRoomLastEventIds: knownLastEventIds,
           );
 
           // Consume flags that were delivered in this request.
