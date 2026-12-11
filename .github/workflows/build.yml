@@ -42,9 +42,23 @@ jobs:
       - name: Analyze
         working-directory: app
         run: flutter analyze
-      - name: Test
+      - name: Test with coverage
         working-directory: app
-        run: flutter test
+        run: flutter test --coverage
+      - name: Coverage report & gate
+        run: |
+          python3 scripts/check-coverage.py --self-test
+          python3 scripts/check-coverage.py \
+            --lcov app/coverage/lcov.info \
+            --min-overall 35 \
+            --min-core 45 \
+            --min-ui 50
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-lcov
+          path: app/coverage/lcov.info
+          retention-days: 14
       - name: Secret scan
         run: ./scripts/check-secrets.sh
 

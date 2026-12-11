@@ -336,9 +336,13 @@ class _CommandPaletteState extends State<_CommandPalette> {
                   ),
                   child: Row(
                     children: [
-                      Text(
-                        context.l10n.commandShortcuts,
-                        style: Theme.of(context).textTheme.labelSmall,
+                      Expanded(
+                        child: Text(
+                          context.l10n.commandShortcuts,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                       ),
                     ],
                   ),

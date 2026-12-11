@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := app
 
-.PHONY: help setup run run-web gen analyze format test check smoke smoke-crypto smoke-features seed-demo \
+.PHONY: help setup run run-web gen analyze format test test-core test-ui test-integration coverage check smoke smoke-crypto smoke-features seed-demo \
 	build-linux win-build win-run win-shot build-web apk verify-apk fonts check-secrets hooks clean
 
 help:
@@ -12,7 +12,11 @@ help:
 	@echo "  make gen           生成国际化代码"
 	@echo "  make check         格式、分析、测试、敏感串扫描"
 	@echo "  make analyze       静态检查"
-	@echo "  make test          单元测试"
+	@echo "  make test          全部单元/组件/集成测试"
+	@echo "  make test-core     L1 核心协议与状态机测试"
+	@echo "  make test-ui       L2 组件与页面交互测试"
+	@echo "  make test-integration L3 端到端 Mock Homeserver 集成测试"
+	@echo "  make coverage      采集 LCOV 覆盖率并运行分层覆盖率门禁"
 	@echo "  make smoke          用 .env.local 做一次无界面登录冒烟测试"
 	@echo "  make smoke-crypto   验证 E2EE 身份（先 make build-linux 前的 debug 构建）"
 	@echo "  make smoke-features 在线验证设备/目录/置顶/推送规则/加入规则/屏蔽等 Matrix API"
@@ -56,6 +60,19 @@ format:
 
 test:
 	cd $(APP) && flutter test
+
+test-core:
+	cd $(APP) && flutter test test/core/ test/sliding_sync_test.dart test/accounts_test.dart test/sso_session_test.dart test/slash_commands_test.dart test/desktop_updater_test.dart
+
+test-ui:
+	cd $(APP) && flutter test test/chat/ test/rooms/ test/settings/ test/markdown_text_test.dart test/theme_test.dart test/login_page_test.dart test/l10n_test.dart
+
+test-integration:
+	cd $(APP) && flutter test test/integration/
+
+coverage:
+	cd $(APP) && flutter test --coverage
+	python3 scripts/check-coverage.py --lcov $(APP)/coverage/lcov.info --min-overall 35 --min-core 45 --min-ui 50
 
 smoke:
 	@set -a && source .env.local && set +a && cd $(APP) && dart run tool/smoke_login.dart

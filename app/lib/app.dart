@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -28,10 +29,16 @@ const String detVersion = '0.2.19';
 
 /// Owns the active [Client] and swaps it when the user changes accounts.
 class DetRoot extends StatefulWidget {
-  const DetRoot({super.key, required this.manager, required this.settings});
+  const DetRoot({
+    super.key,
+    required this.manager,
+    required this.settings,
+    @visibleForTesting this.clientFactory,
+  });
 
   final AccountManager manager;
   final AppSettings settings;
+  final Future<DetMatrixClient> Function(String accountId)? clientFactory;
 
   @override
   State<DetRoot> createState() => _DetRootState();
@@ -118,7 +125,9 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
 
     DetMatrixClient? created;
     try {
-      created = await DetClient.create(accountId: account.id);
+      created = widget.clientFactory != null
+          ? await widget.clientFactory!(account.id)
+          : await DetClient.create(accountId: account.id);
       final client = created;
       if (widget.settings.syncTransportMode == SyncTransportMode.auto) {
         client.suppressStandardSync = true;

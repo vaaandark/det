@@ -101,16 +101,12 @@ class _StartDmDialogState extends State<_StartDmDialog> {
       _error = null;
     });
     try {
-      final roomId = await widget.client.startDirectChat(UserId(userId));
+      final roomId = await widget.client.startDirectChat(
+        UserId(userId),
+        waitForSync: false,
+      );
       if (widget.client.getRoomById(roomId) == null) {
-        try {
-          await widget.client
-              .waitForRoomInSync(roomId, join: true)
-              .timeout(const Duration(seconds: 6));
-        } catch (_) {
-          await SlidingSyncController.syncOnce(widget.client)
-              .catchError((_) {});
-        }
+        await SlidingSyncController.syncOnce(widget.client).catchError((_) {});
       }
       if (!mounted) return;
       Navigator.pop(context, roomId.toString());
