@@ -50,9 +50,9 @@ jobs:
           python3 scripts/check-coverage.py --self-test
           python3 scripts/check-coverage.py \
             --lcov app/coverage/lcov.info \
-            --min-overall 35 \
-            --min-core 45 \
-            --min-ui 50
+            --min-overall 52 \
+            --min-core 56 \
+            --min-ui 72
       - uses: actions/upload-artifact@v7
         if: always()
         with:

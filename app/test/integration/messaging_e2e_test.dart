@@ -141,6 +141,8 @@ void main() {
       expect(hs.slidingSyncBodies, isNotEmpty);
       expect(tester.takeException(), isNull);
 
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 5));
       await clearTestToasts(tester);
       await tester.runAsync(() async {
         DetNetworkController.instance.detach(client);

@@ -115,6 +115,9 @@ class MockMatrixHomeserver {
   ];
   final List<Map<String, Object?>> pushKeywordRules = [];
 
+  /// Optional LiveKit SFU URL advertised in `/.well-known/matrix/client`.
+  String? livekitServiceUrl;
+
   /// Custom Space hierarchy chunks returned by `GET /_matrix/client/v1/rooms/{id}/hierarchy`.
   final Map<String, List<Map<String, Object?>>> spaceHierarchies = {};
   bool failSpaceHierarchy = false;
@@ -258,7 +261,22 @@ class MockMatrixHomeserver {
     if (path == '/.well-known/matrix/client') {
       return _json({
         'm.homeserver': {'base_url': homeserverUri},
+        if (livekitServiceUrl != null)
+          'org.matrix.msc4143.rtc_foci': [
+            {'type': 'livekit', 'livekit_service_url': livekitServiceUrl},
+          ],
       });
+    }
+    if (path.endsWith('/openid/request_token') && request.method == 'POST') {
+      return _json({
+        'access_token': 'oid_tok_1',
+        'token_type': 'Bearer',
+        'matrix_server_name': 'hs.test',
+        'expires_in': 3600,
+      });
+    }
+    if (path.endsWith('/sfu/get') && request.method == 'POST') {
+      return _json({'url': 'wss://livekit.hs.test', 'jwt': 'eyJ.mock.jwt'});
     }
 
     // 1. /_matrix/client/versions

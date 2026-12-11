@@ -3,14 +3,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:det/core/app_updater_io.dart';
+import 'package:det/core/matrix_rtc_livekit.dart';
 import 'package:det/core/network_monitor.dart';
 import 'package:det/core/notifications.dart';
 import 'package:det/core/push_service_io.dart';
 import 'package:det/core/sliding_sync.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/mock_homeserver.dart';
 import '../helpers/test_app.dart';
@@ -547,5 +550,107 @@ void main() {
         await expectLater(PushService.enable(), throwsUnsupportedError);
       },
     );
+  });
+
+  group('matrix_rtc_livekit.dart', () {
+    test('parseRtcFociFromWellKnown, discoverLiveKitFocus, requestLiveKitSfuCredentials, and Element Call URL', () async {
+      expect(parseRtcFociFromWellKnown({}), isEmpty);
+      final parsed = parseRtcFociFromWellKnown({
+        'org.matrix.msc4143.rtc_foci': [
+          {'type': 'other', 'livekit_service_url': 'https://ignore.test'},
+          {'type': 'livekit', 'livekit_service_url': 'ftp://bad.test'},
+          {'type': 'livekit', 'livekit_service_url': 'https://lk.hs.test/'},
+        ],
+      });
+      expect(parsed.length, 1);
+      expect(parsed.first.serviceUrl.toString(), 'https://lk.hs.test/');
+
+      final callUrl = buildElementCallLaunchUrl(
+        roomId: '!call:hs.test',
+        livekitServiceUrl: 'https://lk.hs.test/',
+      );
+      expect(callUrl.host, 'call.element.io');
+      expect(callUrl.fragment, contains('livekit_service_url'));
+
+      final hs = MockMatrixHomeserver()..livekitServiceUrl = 'https://hs.test/';
+      final client = await createTestClient(
+        name: 'det_lk_test',
+        homeserver: hs,
+      );
+      final focus = await discoverLiveKitFocus(client);
+      expect(focus, isNotNull);
+      expect(focus!.serviceUrl.toString(), 'https://hs.test/');
+
+      final creds = await requestLiveKitSfuCredentials(
+        client,
+        roomId: '!call:hs.test',
+        focus: focus,
+      );
+      expect(creds.url.toString(), 'wss://livekit.hs.test');
+      expect(creds.jwt, 'eyJ.mock.jwt');
+
+      await disposeTestClient(client);
+    });
+  });
+
+  group('DetNotifications lifecycle & background handler guards', () {
+    test('init, setEnabled(false), show, incoming call, cancel, clearAll, and background handler guards behave safely', () async {
+      SharedPreferences.setMockInitialValues({'notifications.enabled': false});
+      await DetNotifications.init();
+      await DetNotifications.areSystemNotificationsEnabled();
+      await DetNotifications.openSystemNotificationSettings();
+      expect(await DetNotifications.setEnabled(false), isTrue);
+
+      await DetNotifications.show(
+        roomId: '!n1:hs.test',
+        title: 'Bob',
+        body: 'First DM',
+        senderName: 'Bob',
+        isGroup: false,
+        imagePreviewBytes: Uint8List.fromList([1, 2, 3, 4]),
+        avatarBytes: Uint8List.fromList([5, 6, 7]),
+        force: true,
+      );
+      await DetNotifications.showIncomingCall(callerName: 'Bob', isVideo: true);
+      await DetNotifications.cancelIncomingCall();
+      await DetNotifications.cancelRoom('!n1:hs.test');
+      await DetNotifications.clearAll();
+
+      // Background handler early-exit guards (empty payload, call payload,
+      // unknown action, empty reply input) must return cleanly without IO.
+      await detNotificationBackgroundHandler(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          payload: '',
+          actionId: DetNotifications.actionMarkRead,
+        ),
+      );
+      await detNotificationBackgroundHandler(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          payload: DetNotifications.callPayload,
+          actionId: DetNotifications.actionMarkRead,
+        ),
+      );
+      await detNotificationBackgroundHandler(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          payload: '!r:hs.test',
+          actionId: 'unknown_action',
+        ),
+      );
+      await detNotificationBackgroundHandler(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          payload: '!r:hs.test',
+          actionId: DetNotifications.actionReply,
+          input: '   ',
+        ),
+      );
+    });
   });
 }

@@ -183,6 +183,34 @@ void main() {
       await tester.enterText(find.byType(TextField).first, '');
       await tester.pumpAndSettle();
 
+      // Long-press a room tile to open context menu & toggle Mark unread / dismiss
+      await tester.longPress(find.text('Urgent Alerts').first);
+      await tester.pumpAndSettle();
+      final markReadItem = find.textContaining('Mark as');
+      if (markReadItem.evaluate().isNotEmpty) {
+        await tester.tap(markReadItem.last);
+        await flushMatrixAsync(tester);
+      } else {
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
+
+      // Open New Chat / Create Room menu
+      final addIcon = find.byIcon(Icons.add);
+      if (addIcon.evaluate().isNotEmpty) {
+        await tester.tap(addIcon.first);
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
+
+      // Tap Space icon in desktop rail to switch to HQ Space & back to Home
+      final spaceItem = find.text('H');
+      if (spaceItem.evaluate().isNotEmpty) {
+        await tester.tap(spaceItem.first);
+        await flushMatrixAsync(tester);
+      }
+
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
