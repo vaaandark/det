@@ -13,10 +13,38 @@ abstract final class DetNotifications {
   static bool _initialized = false;
   static bool _enabled = false;
 
-  /// The room currently on screen, so we do not notify about it.
+  /// The room currently on screen, so we do not notify about it while the app
+  /// is visible in the foreground.
   static final ValueNotifier<String?> activeRoomId = ValueNotifier<String?>(
     null,
   );
+
+  /// Whether the app window / browser tab is currently visible in the
+  /// foreground. When `false` (minimized desktop window, hidden browser tab,
+  /// or backgrounded mobile app), messages in [activeRoomId] are neither
+  /// silently marked read nor suppressed from system notifications.
+  static final ValueNotifier<bool> appInForeground = ValueNotifier<bool>(true);
+
+  /// Updates [appInForeground] from `WidgetsBindingObserver`. When returning
+  /// to the foreground, clears any pending notification for [activeRoomId].
+  static void setAppInForeground(bool foreground) {
+    if (appInForeground.value == foreground) return;
+    appInForeground.value = foreground;
+    if (foreground) {
+      final active = activeRoomId.value;
+      if (active != null && active.isNotEmpty) {
+        cancelRoom(active);
+      }
+    }
+  }
+
+  /// Returns `true` if a new message in [roomId] should trigger a system
+  /// notification (suppressed only when the user is actively viewing [roomId]
+  /// in the foreground).
+  static bool shouldNotifyRoom(String roomId) {
+    if (!appInForeground.value) return true;
+    return activeRoomId.value != roomId;
+  }
 
   /// Called when the user taps a notification.
   static void Function(String roomId)? onOpenRoom;

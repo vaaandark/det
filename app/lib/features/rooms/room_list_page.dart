@@ -578,7 +578,7 @@ class _RoomListPageState extends State<RoomListPage> {
       final current = room.notificationCount;
       if (current > previous &&
           room.pushRuleState != PushRuleState.dontNotify &&
-          DetNotifications.activeRoomId.value != room.id) {
+          DetNotifications.shouldNotifyRoom(room.id)) {
         DetNotifications.show(
           roomId: room.id,
           title: roomName(room),

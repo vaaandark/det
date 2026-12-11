@@ -392,6 +392,7 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
   late int _currentIndex;
   bool _showChrome = true;
   bool _pageZoomed = false;
+  bool _saving = false;
   double _dragDy = 0;
 
   bool get _isGallery =>
@@ -463,6 +464,9 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    HapticFeedback.selectionClick();
+    setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     final name = _activeFileName();
@@ -481,6 +485,8 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.downloadFailed('$error'))),
       );
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -638,11 +644,20 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
                                 ),
                                 IconButton(
                                   tooltip: context.l10n.download,
-                                  onPressed: _save,
-                                  icon: const Icon(
-                                    Icons.download_rounded,
-                                    color: Colors.white,
-                                  ),
+                                  onPressed: _saving ? null : _save,
+                                  icon: _saving
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.download_rounded,
+                                          color: Colors.white,
+                                        ),
                                 ),
                               ],
                             ),
@@ -652,6 +667,51 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
                     ),
                   ),
                 ),
+                if (_isGallery &&
+                    !_pageZoomed &&
+                    _showChrome &&
+                    MediaQuery.sizeOf(context).width >= 600) ...[
+                  if (_currentIndex > 0)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 14),
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: IconButton(
+                            onPressed: () => _stepPage(-1),
+                            icon: const Icon(
+                              Icons.chevron_left_rounded,
+                              color: Colors.white,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_currentIndex < _pageCount - 1)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 14),
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: IconButton(
+                            onPressed: () => _stepPage(1),
+                            icon: const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
@@ -930,9 +990,10 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     final l10n = context.l10n;
     try {
       final file = await _loadOriginal(widget.event);
-      final name = widget.event.body.isEmpty
-          ? l10n.attachment
-          : widget.event.body;
+      final rawFilename = (widget.event.content['filename'] as String?)?.trim();
+      final name = (rawFilename != null && rawFilename.isNotEmpty)
+          ? rawFilename
+          : (widget.event.body.isEmpty ? l10n.attachment : widget.event.body);
       final result = await saveAttachment(name, file.bytes);
       messenger.showSnackBar(
         SnackBar(

@@ -10,6 +10,7 @@ import 'core/database/database.dart';
 import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
 import 'core/network_monitor.dart';
+import 'core/notifications.dart';
 import 'core/settings.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
@@ -48,6 +49,12 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      DetNotifications.setAppInForeground(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      DetNotifications.setAppInForeground(false);
+    }
     DetNetworkController.instance.onAppLifecycleChanged(state);
   }
 

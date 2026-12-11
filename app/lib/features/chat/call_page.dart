@@ -781,15 +781,28 @@ class _ActiveNativeCallBarState extends State<ActiveNativeCallBar> {
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && DetVoip.instance.connectedAt != null) {
-        setState(() {});
-      }
-    });
+    DetVoip.instance.addListener(_syncTimer);
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final shouldTick =
+        DetVoip.instance.connectedAt != null &&
+        DetVoip.instance.activeCall != null &&
+        !DetVoip.instance.isCallUiOpen;
+    if (shouldTick && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!shouldTick && _tick != null) {
+      _tick?.cancel();
+      _tick = null;
+    }
   }
 
   @override
   void dispose() {
+    DetVoip.instance.removeListener(_syncTimer);
     _tick?.cancel();
     super.dispose();
   }

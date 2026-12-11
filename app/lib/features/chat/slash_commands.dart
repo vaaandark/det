@@ -37,6 +37,11 @@ const List<SlashCommandSpec> kSlashCommands = [
     summary: 'Append unflip emoticon',
   ),
   SlashCommandSpec(
+    name: 'spoiler',
+    usage: '/spoiler <text>',
+    summary: 'Send hidden spoiler text',
+  ),
+  SlashCommandSpec(
     name: 'nick',
     usage: '/nick <name>',
     summary: 'Change your display name',
@@ -65,6 +70,11 @@ const List<SlashCommandSpec> kSlashCommands = [
     name: 'ban',
     usage: '/ban <@user:server> [reason]',
     summary: 'Ban a member from this room',
+  ),
+  SlashCommandSpec(
+    name: 'unban',
+    usage: '/unban <@user:server>',
+    summary: 'Unban a member from this room',
   ),
   SlashCommandSpec(
     name: 'ignore',
@@ -177,6 +187,17 @@ Future<SlashCommandOutcome> executeSlashCommand({
       await room.sendTextEvent(body, inReplyTo: replyTo, parseCommands: false);
       return const SlashCommandOutcome();
 
+    case 'spoiler':
+      if (args.isEmpty) {
+        throw Exception(l10n.commandUsage('/spoiler <text>'));
+      }
+      await room.sendTextEvent(
+        '||$args||',
+        inReplyTo: replyTo,
+        parseCommands: false,
+      );
+      return const SlashCommandOutcome();
+
     case 'nick':
       if (args.isEmpty) {
         throw Exception(l10n.commandUsage('/nick <name>'));
@@ -223,6 +244,14 @@ Future<SlashCommandOutcome> executeSlashCommand({
       final parsed = _splitTargetAndReason(args);
       final userId = _resolveUserId(client, parsed.target);
       await client.ban(room.id, UserId(userId), reason: parsed.reason);
+      return SlashCommandOutcome(message: l10n.commandDone);
+
+    case 'unban':
+      if (args.isEmpty) {
+        throw Exception(l10n.commandUsage('/unban <@user:server>'));
+      }
+      final userId = _resolveUserId(client, args.split(RegExp(r'\s')).first);
+      await client.unban(room.id, UserId(userId));
       return SlashCommandOutcome(message: l10n.commandDone);
 
     case 'ignore':
