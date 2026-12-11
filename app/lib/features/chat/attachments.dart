@@ -11,6 +11,24 @@ import '../../l10n/l10n.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
 
+/// Computes a bounded physical-pixel decode width for inline chat thumbnails so
+/// multi-megapixel original photos don't consume tens of megabytes of GPU RAM
+/// while scrolling on mobile. Returns `null` for animated GIFs so animation
+/// frames remain intact.
+int? imageDecodeCacheWidth({
+  required double logicalWidth,
+  required double devicePixelRatio,
+  String? mimeType,
+}) {
+  final lower = mimeType?.toLowerCase() ?? '';
+  if (lower == 'image/gif' || lower == 'image/webp') return null;
+  if (!logicalWidth.isFinite || logicalWidth <= 0) return null;
+  final dpr = devicePixelRatio.isFinite && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 1.0;
+  return (logicalWidth * dpr).round().clamp(64, 1600);
+}
+
 /// Full-resolution attachments cached in memory across rebuilds so scrolling
 /// does not re-download, and newly sent images render instantaneously without
 /// waiting for the server round-trip.
@@ -230,6 +248,13 @@ class _AttachmentImageState extends State<AttachmentImage> {
                     ),
                   );
                 }
+                final dpr = MediaQuery.devicePixelRatioOf(context);
+                final mime = (info['mimetype'] as String?) ?? file.mimeType;
+                final cacheW = imageDecodeCacheWidth(
+                  logicalWidth: boxWidth ?? effectiveMaxWidth,
+                  devicePixelRatio: dpr,
+                  mimeType: mime,
+                );
                 return Stack(
                   children: [
                     MouseRegion(
@@ -240,6 +265,7 @@ class _AttachmentImageState extends State<AttachmentImage> {
                           file.bytes,
                           width: boxWidth,
                           height: boxHeight,
+                          cacheWidth: cacheW,
                           fit: (hasDimensions && !cropped)
                               ? BoxFit.cover
                               : BoxFit.contain,
@@ -295,8 +321,8 @@ class _AttachmentImageState extends State<AttachmentImage> {
 
     Navigator.of(context).push(
       PageRouteBuilder<void>(
-        opaque: true,
-        barrierColor: Colors.black,
+        opaque: false,
+        barrierColor: Colors.transparent,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 160),
         pageBuilder: (_, _, _) => ImageLightboxPage(
@@ -402,132 +428,148 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
 
   @override
   Widget build(BuildContext context) {
-    final opacity = (1.0 - (_dragDy.abs() / 320.0)).clamp(0.35, 1.0);
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(context).pop(),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: Colors.black.withValues(alpha: opacity),
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              GestureDetector(
-                onTap: () => setState(() => _showChrome = !_showChrome),
-                onDoubleTapDown: (details) =>
-                    _doubleTapPos = details.localPosition,
-                onDoubleTap: _handleDoubleTap,
-                onVerticalDragUpdate: (details) {
-                  if (_isZoomed) return;
-                  setState(() => _dragDy += details.delta.dy);
-                },
-                onVerticalDragEnd: (details) {
-                  if (_isZoomed) return;
-                  final velocity = details.primaryVelocity ?? 0;
-                  if (_dragDy.abs() > 110 || velocity.abs() > 750) {
-                    Navigator.of(context).pop();
-                  } else {
-                    setState(() => _dragDy = 0);
-                  }
-                },
-                child: Transform.translate(
-                  offset: Offset(0, _dragDy),
-                  child: InteractiveViewer(
-                    transformationController: _transform,
-                    minScale: 1.0,
-                    maxScale: 6.0,
-                    child: Center(
-                      child: Image.memory(
-                        widget.bytes,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        gaplessPlayback: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              IgnorePointer(
-                ignoring: !_showChrome,
-                child: AnimatedOpacity(
-                  opacity: _showChrome ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 160),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.black.withValues(alpha: 0.72),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                      child: SafeArea(
-                        bottom: false,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
-                          child: Row(
-                            children: [
-                              IconButton(
-                                tooltip: context.l10n.close,
-                                onPressed: () => Navigator.of(context).pop(),
-                                icon: const Icon(
-                                  Icons.arrow_back,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      widget.fileName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    if (widget.dimensions != null)
-                                      Text(
-                                        widget.dimensions!,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.72,
-                                          ),
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: context.l10n.download,
-                                onPressed: _save,
-                                icon: const Icon(
-                                  Icons.download_rounded,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
+    final opacity = (1.0 - (_dragDy.abs() / 320.0)).clamp(0.0, 1.0);
+    final dragScale = (1.0 - (_dragDy.abs() / 1400.0)).clamp(0.84, 1.0);
+    const lightboxBars = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.black,
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarDividerColor: Colors.transparent,
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: lightboxBars,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).pop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: Colors.black.withValues(alpha: opacity),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  onTap: () => setState(() => _showChrome = !_showChrome),
+                  onDoubleTapDown: (details) =>
+                      _doubleTapPos = details.localPosition,
+                  onDoubleTap: _handleDoubleTap,
+                  onVerticalDragUpdate: (details) {
+                    if (_isZoomed) return;
+                    setState(() => _dragDy += details.delta.dy);
+                  },
+                  onVerticalDragEnd: (details) {
+                    if (_isZoomed) return;
+                    final velocity = details.primaryVelocity ?? 0;
+                    if (_dragDy.abs() > 110 || velocity.abs() > 750) {
+                      Navigator.of(context).pop();
+                    } else {
+                      setState(() => _dragDy = 0);
+                    }
+                  },
+                  child: Transform.translate(
+                    offset: Offset(0, _dragDy),
+                    child: Transform.scale(
+                      scale: dragScale,
+                      child: InteractiveViewer(
+                        transformationController: _transform,
+                        minScale: 1.0,
+                        maxScale: 6.0,
+                        child: Center(
+                          child: Image.memory(
+                            widget.bytes,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                            gaplessPlayback: true,
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                IgnorePointer(
+                  ignoring: !_showChrome,
+                  child: AnimatedOpacity(
+                    opacity: _showChrome ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.72),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  tooltip: context.l10n.close,
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  icon: const Icon(
+                                    Icons.arrow_back,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        widget.fileName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      if (widget.dimensions != null)
+                                        Text(
+                                          widget.dimensions!,
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: context.l10n.download,
+                                  onPressed: _save,
+                                  icon: const Icon(
+                                    Icons.download_rounded,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -586,10 +628,16 @@ class _ReplyImageThumbState extends State<ReplyImageThumb> {
                 ),
               );
             }
+            final cacheW = imageDecodeCacheWidth(
+              logicalWidth: widget.size,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              mimeType: file.mimeType,
+            );
             return Image.memory(
               file.bytes,
               width: widget.size,
               height: widget.size,
+              cacheWidth: cacheW,
               fit: BoxFit.cover,
               filterQuality: FilterQuality.medium,
               gaplessPlayback: true,
