@@ -707,5 +707,9 @@
   "formatQuote": "引用",
   "formatBulletList": "列表",
   "formatSpoiler": "剧透隐藏",
-  "formatLink": "链接"
+  "formatLink": "链接",
+  "sendQueuePending": "{count} 条消息等待发送…",
+  "sendQueueFailed": "{count} 条消息发送失败",
+  "sendQueueRetryAll": "全部重试",
+  "sendQueueDiscardAll": "清除"
 }
