@@ -9,6 +9,7 @@ import 'package:det/core/network_monitor.dart';
 import 'package:det/core/notifications.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/push_service_io.dart';
+import 'package:det/core/qr_scanner.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
 import 'package:det/core/voip_manager.dart';
@@ -3387,6 +3388,28 @@ void main() {
       expect(retried, isTrue);
       await tester.tap(find.text('清除'));
       expect(discarded, isTrue);
+    },
+  );
+
+  test(
+    'parseMatrixToQrTarget extracts user, room alias, and room ID links',
+    () {
+      expect(
+        parseMatrixToQrTarget('https://matrix.to/#/@alice:example.org'),
+        '@alice:example.org',
+      );
+      expect(
+        parseMatrixToQrTarget(
+          'https://matrix.to/#/%23det:example.org?via=example.org',
+        ),
+        '#det:example.org',
+      );
+      expect(
+        parseMatrixToQrTarget('https://matrix.to/#/!room1:example.org'),
+        '!room1:example.org',
+      );
+      expect(parseMatrixToQrTarget('@bob:example.org'), '@bob:example.org');
+      expect(parseMatrixToQrTarget('https://example.org/not-matrix'), isNull);
     },
   );
 }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/qr_scanner.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_mark.dart';
 import '../../ui/qr_code.dart';
@@ -92,6 +93,26 @@ class _VerificationPageState extends State<VerificationPage> {
   Future<void> _reject() => _runAction(_request.rejectVerification);
   Future<void> _chooseSas() =>
       _runAction(() => _request.continueVerification(EventTypes.Sas));
+
+  Future<void> _scanQrToVerify() async {
+    if (_busy || !QrScanner.isSupported) return;
+    await _runAction(() async {
+      final result = await QrScanner.scan();
+      if (result == null) return;
+      final bytes = result.rawBytes;
+      if (bytes == null || bytes.isEmpty) {
+        if (mounted) {
+          setState(() => _inlineError = context.l10n.invalidQrCode);
+        }
+        return;
+      }
+      await _request.continueVerification(
+        EventTypes.Reciprocate,
+        qrDataRawBytes: bytes,
+      );
+    });
+  }
+
   Future<void> _confirmSas() => _runAction(_request.acceptSas);
   Future<void> _mismatch() => _runAction(_request.rejectSas);
   Future<void> _cancel() => _runAction(() => _request.cancel('m.user'));
@@ -290,6 +311,9 @@ class _VerificationPageState extends State<VerificationPage> {
 
       case KeyVerificationState.askChoice:
         final qrBytes = _safeQrBytes();
+        final canScanQr =
+            QrScanner.isSupported &&
+            _request.possibleMethods.contains(EventTypes.Reciprocate);
         return [
           Text(
             qrBytes != null
@@ -303,10 +327,22 @@ class _VerificationPageState extends State<VerificationPage> {
             Center(child: QrCodeView.bytes(bytes: qrBytes, size: 220)),
           ],
           const SizedBox(height: 22),
-          FilledButton(
-            onPressed: _busy ? null : _chooseSas,
-            child: Text(context.l10n.compareEmoji),
-          ),
+          if (canScanQr) ...[
+            FilledButton.icon(
+              onPressed: _busy ? null : _scanQrToVerify,
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: Text(context.l10n.scanQrCode),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: _busy ? null : _chooseSas,
+              child: Text(context.l10n.compareEmoji),
+            ),
+          ] else
+            FilledButton(
+              onPressed: _busy ? null : _chooseSas,
+              child: Text(context.l10n.compareEmoji),
+            ),
           const SizedBox(height: 10),
           TextButton(
             onPressed: _busy ? null : _cancel,

@@ -711,5 +711,7 @@
   "sendQueuePending": "{count} 条消息等待发送…",
   "sendQueueFailed": "{count} 条消息发送失败",
   "sendQueueRetryAll": "全部重试",
-  "sendQueueDiscardAll": "清除"
+  "sendQueueDiscardAll": "清除",
+  "scanQrCode": "扫描二维码",
+  "invalidQrCode": "不是有效的 Matrix 验证二维码"
 }
