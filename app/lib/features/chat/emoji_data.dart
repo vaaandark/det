@@ -5,25 +5,28 @@ import 'package:flutter/services.dart';
 /// Emoji catalog derived from emojibase-data (Unicode CLDR annotations),
 /// merged with Chinese labels and keywords so search works in both languages.
 class EmojiEntry {
-  const EmojiEntry({
+  EmojiEntry({
     required this.emoji,
     required this.label,
     required this.zhLabel,
     required this.keywords,
-  });
+  }) : labelLower = label.toLowerCase(),
+       keywordsLower = keywords.toLowerCase();
 
   final String emoji;
   final String label;
   final String zhLabel;
   final String keywords;
+  final String labelLower;
+  final String keywordsLower;
 
   bool matches(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     return emoji == q ||
-        label.toLowerCase().contains(q) ||
+        labelLower.contains(q) ||
         zhLabel.contains(q) ||
-        keywords.toLowerCase().contains(q);
+        keywordsLower.contains(q);
   }
 }
 
@@ -69,15 +72,34 @@ class EmojiCatalog {
     return scored.map((item) => item.$3);
   }
 
+  /// Zero-allocation check for whether any space-delimited word in [haystack]
+  /// begins with [q] (equivalent to `haystack.split(' ').any((w) => w.startsWith(q))`).
+  static bool _hasWordPrefix(String haystack, String q) {
+    if (haystack.startsWith(q)) return true;
+    final spaceIdx = haystack.indexOf(' ');
+    if (spaceIdx < 0) return false;
+    var pos = spaceIdx;
+    final qLen = q.length;
+    final hLen = haystack.length;
+    while (pos >= 0) {
+      final start = pos + 1;
+      if (start + qLen <= hLen && haystack.startsWith(q, start)) {
+        return true;
+      }
+      pos = haystack.indexOf(' ', start);
+    }
+    return false;
+  }
+
   static int? _matchScore(EmojiEntry entry, String q) {
     if (entry.emoji == q) return 0;
-    final label = entry.label.toLowerCase();
+    final label = entry.labelLower;
     if (label == q || entry.zhLabel == q) return 1;
     if (label.startsWith(q) || entry.zhLabel.startsWith(q)) return 2;
-    if (label.split(' ').any((w) => w.startsWith(q))) return 3;
+    if (_hasWordPrefix(label, q)) return 3;
     if (label.contains(q) || entry.zhLabel.contains(q)) return 4;
-    final kw = entry.keywords.toLowerCase();
-    if (kw.split(' ').any((w) => w.startsWith(q))) return 5;
+    final kw = entry.keywordsLower;
+    if (_hasWordPrefix(kw, q)) return 5;
     if (kw.contains(q)) return 6;
     return null;
   }

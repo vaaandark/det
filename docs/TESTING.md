@@ -49,7 +49,7 @@ CI executes both benchmark suites on every push/PR, publishes Markdown tables in
   - MSC4186 cold translate (100 rooms × 15 events): **~1.08 ms p95** (budget `25.0 ms`, ~1.2k ops/s)
   - MSC4186 UTF-8 JSON decode + translate (100 × 15): **~4.06 ms p95** (budget `60.0 ms`, ~348 ops/s)
 - **Engine & UI Scale Benchmarks** (`app/test/perf/benchmarks_test.dart`):
-  - `EmojiCatalog.search` (4 EN/ZH queries over full Twemoji catalog): **~9.9 ms p95** (budget `60 ms`)
+  - `EmojiCatalog.search` (4 EN/ZH queries over full Twemoji catalog): **~3.0 ms p95** (budget `30 ms`)
   - `parseHtmlLinkPreview` (~150 KB HTML head): **~0.14 ms p95** (budget `50 ms`)
   - `searchTimelineLocally` (1,000 events): **~2.13 ms p95** (budget `80 ms`)
   - `summarizeReactions` (200 reactions / 1,000 events): **~0.52 ms p95** (budget `40 ms`)

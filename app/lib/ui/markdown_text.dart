@@ -38,17 +38,31 @@ class MarkdownText extends StatelessWidget {
   static final RegExp _mentionPattern = RegExp(
     r'(?<![\w@])(@room|@[A-Za-z0-9._=/+-]+:[A-Za-z0-9.-]+|#[A-Za-z0-9._=/+-]+:[A-Za-z0-9.-]+)',
   );
+  static final RegExp _headingDetectRe = RegExp(r'^#{1,3}\s+\S');
+  static final RegExp _bulletDetectRe = RegExp(r'^[-*]\s+\S');
+  static final RegExp _orderedDetectRe = RegExp(r'^\d+\.\s+\S');
+  static final RegExp _ruleRe = RegExp(r'^(---|\*\*\*)$');
+  static final RegExp _headingRe = RegExp(r'^(#{1,3})\s+(.+)$');
+  static final RegExp _bulletRe = RegExp(r'^[-*]\s+(.+)$');
+  static final RegExp _orderedRe = RegExp(r'^(\d+\.)\s+(.+)$');
+  static final RegExp _trailingUrlPunctRe = RegExp(r'[.,!?;:]+$');
 
   static bool _hasBlockStructure(String source) {
     if (source.contains('```') || source.contains(r'$$')) return true;
     for (final line in source.split('\n')) {
       final trimmed = line.trimLeft();
-      if (trimmed.startsWith('> ') ||
-          trimmed == '>' ||
-          RegExp(r'^#{1,3}\s+\S').hasMatch(trimmed) ||
-          RegExp(r'^[-*]\s+\S').hasMatch(trimmed) ||
-          RegExp(r'^\d+\.\s+\S').hasMatch(trimmed) ||
-          RegExp(r'^(---|\*\*\*)$').hasMatch(trimmed.trim())) {
+      if (trimmed.isEmpty) continue;
+      final c = trimmed.codeUnitAt(0);
+      if (c == 0x3E /* > */ && (trimmed == '>' || trimmed.startsWith('> '))) {
+        return true;
+      }
+      if (c == 0x23 /* # */ && _headingDetectRe.hasMatch(trimmed)) return true;
+      if ((c == 0x2D /* - */ || c == 0x2A /* * */ ) &&
+          (_bulletDetectRe.hasMatch(trimmed) ||
+              _ruleRe.hasMatch(trimmed.trim()))) {
+        return true;
+      }
+      if (c >= 0x30 && c <= 0x39 && _orderedDetectRe.hasMatch(trimmed)) {
         return true;
       }
     }
@@ -233,7 +247,7 @@ class MarkdownText extends StatelessWidget {
       }
 
       // Heading: # / ## / ###
-      final heading = RegExp(r'^(#{1,3})\s+(.+)$').firstMatch(trimmed);
+      final heading = _headingRe.firstMatch(trimmed);
       if (heading != null) {
         flushPara();
         blocks.add(
@@ -247,7 +261,7 @@ class MarkdownText extends StatelessWidget {
       }
 
       // Horizontal rule
-      if (RegExp(r'^(---|\*\*\*)$').hasMatch(trimmed.trim())) {
+      if (_ruleRe.hasMatch(trimmed.trim())) {
         flushPara();
         blocks.add(const _RuleBlock());
         i++;
@@ -255,7 +269,7 @@ class MarkdownText extends StatelessWidget {
       }
 
       // Unordered list item
-      final bullet = RegExp(r'^[-*]\s+(.+)$').firstMatch(trimmed);
+      final bullet = _bulletRe.firstMatch(trimmed);
       if (bullet != null) {
         flushPara();
         blocks.add(_ListItemBlock(marker: '•', text: bullet.group(1)!));
@@ -264,7 +278,7 @@ class MarkdownText extends StatelessWidget {
       }
 
       // Ordered list item
-      final ordered = RegExp(r'^(\d+\.)\s+(.+)$').firstMatch(trimmed);
+      final ordered = _orderedRe.firstMatch(trimmed);
       if (ordered != null) {
         flushPara();
         blocks.add(
@@ -495,7 +509,7 @@ class MarkdownText extends StatelessWidget {
           ),
         );
       } else if (bareUrl != null) {
-        final cleaned = bareUrl.replaceFirst(RegExp(r'[.,!?;:]+$'), '');
+        final cleaned = bareUrl.replaceFirst(_trailingUrlPunctRe, '');
         final trailing = bareUrl.substring(cleaned.length);
         spans.add(
           TextSpan(
@@ -753,12 +767,23 @@ class _SpoilerTextState extends State<SpoilerText> {
 }
 
 final RegExp _customEmoteTokenRe = RegExp(r'^:([A-Za-z0-9_+-]+):$');
+final RegExp _whitespaceSplitRe = RegExp(r'\s+');
 
 /// Returns the number of emojis if [text] consists exclusively of Unicode
 /// emoji grapheme clusters (ignoring whitespace), or `0` otherwise.
 int countEmojiOnly(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return 0;
+  // Fast reject for ordinary ASCII prose before iterating grapheme clusters
+  // (keep `#`, `*`, `0`-`9` eligible for keycap emoji sequences like `1️⃣`).
+  final first = trimmed.codeUnitAt(0);
+  if (first >= 0x21 &&
+      first <= 0x7E &&
+      first != 0x23 &&
+      first != 0x2A &&
+      (first < 0x30 || first > 0x39)) {
+    return 0;
+  }
   var count = 0;
   for (final grapheme in trimmed.characters) {
     if (grapheme.trim().isEmpty) continue;
@@ -774,7 +799,7 @@ int countCustomEmoteOnly(String text, Map<String, EmoteImage>? emotes) {
   if (emotes == null || emotes.isEmpty) return 0;
   final trimmed = text.trim();
   if (trimmed.isEmpty) return 0;
-  final parts = trimmed.split(RegExp(r'\s+'));
+  final parts = trimmed.split(_whitespaceSplitRe);
   for (final part in parts) {
     final m = _customEmoteTokenRe.firstMatch(part);
     if (m == null || !emotes.containsKey(m.group(1))) return 0;
