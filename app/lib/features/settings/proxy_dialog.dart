@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/network_monitor.dart';
 import '../../core/proxy_config.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
@@ -115,6 +118,7 @@ class _ProxySettingsDialogState extends State<_ProxySettingsDialog> {
       bypass: _bypass.text.trim(),
     );
     await DetProxy.apply(widget.settings);
+    unawaited(DetNetworkController.instance.reconnectNow());
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final savedText = context.l10n.proxySaved;

@@ -102,108 +102,123 @@ class _PermissionsPageState extends State<PermissionsPage> {
     }
   }
 
+  Future<void> _refresh() async {
+    await room.client.oneShotSync().catchError((_) {});
+    if (!mounted) return;
+    setState(_reload);
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.permissions)),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-        children: [
-          if (!_canEdit)
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: context.det.surfaceHigh,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.det.line),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.lock_outline,
-                    size: 18,
-                    color: context.det.textDim,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.l10n.permissionsReadOnly,
-                      style: textTheme.bodySmall,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                if (!_canEdit)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: context.det.surfaceHigh,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: context.det.line),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_outline,
+                          size: 18,
+                          color: context.det.textDim,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.l10n.permissionsReadOnly,
+                            style: textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                _sectionHeader(context, context.l10n.permissionActions),
+                _card(context, [
+                  _row(
+                    context,
+                    context.l10n.permissionSendMessages,
+                    _actionLevel('events_default', fallback: 0),
+                    (level) => _saveAction('events_default', level),
+                    hint: context.l10n.permissionDefaultEvent,
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionRoomSettings,
+                    _actionLevel('state_default', fallback: 50),
+                    (level) => _saveAction('state_default', level),
+                    hint: context.l10n.permissionDefaultState,
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionInvite,
+                    _actionLevel('invite', fallback: 50),
+                    (level) => _saveAction('invite', level),
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionKick,
+                    _actionLevel('kick', fallback: 50),
+                    (level) => _saveAction('kick', level),
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionBan,
+                    _actionLevel('ban', fallback: 50),
+                    (level) => _saveAction('ban', level),
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionRedact,
+                    _actionLevel('redact', fallback: 50),
+                    (level) => _saveAction('redact', level),
+                  ),
+                  _row(
+                    context,
+                    context.l10n.permissionNotifyEveryone,
+                    _notifyLevel(),
+                    _saveNotify,
+                  ),
+                ]),
+                _sectionHeader(context, context.l10n.permissionEvents),
+                _card(context, [
+                  for (final entry in const [
+                    (EventTypes.RoomName, 'permissionRoomName'),
+                    (EventTypes.RoomTopic, 'permissionRoomTopic'),
+                    (EventTypes.RoomAvatar, 'permissionRoomAvatar'),
+                    (EventTypes.RoomCanonicalAlias, 'permissionRoomAlias'),
+                    (EventTypes.Encryption, 'permissionEncryption'),
+                    (EventTypes.RoomTombstone, 'permissionRoomUpgrade'),
+                    (EventTypes.SpaceChild, 'permissionSpaceChild'),
+                  ])
+                    _row(
+                      context,
+                      _eventLabel(context, entry.$2),
+                      _eventLevel(entry.$1),
+                      (level) => _saveEvent(entry.$1, level),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                Text(context.l10n.permissionsHint, style: textTheme.labelSmall),
+              ],
             ),
-          _sectionHeader(context, context.l10n.permissionActions),
-          _card(context, [
-            _row(
-              context,
-              context.l10n.permissionSendMessages,
-              _actionLevel('events_default', fallback: 0),
-              (level) => _saveAction('events_default', level),
-              hint: context.l10n.permissionDefaultEvent,
-            ),
-            _row(
-              context,
-              context.l10n.permissionRoomSettings,
-              _actionLevel('state_default', fallback: 50),
-              (level) => _saveAction('state_default', level),
-              hint: context.l10n.permissionDefaultState,
-            ),
-            _row(
-              context,
-              context.l10n.permissionInvite,
-              _actionLevel('invite', fallback: 50),
-              (level) => _saveAction('invite', level),
-            ),
-            _row(
-              context,
-              context.l10n.permissionKick,
-              _actionLevel('kick', fallback: 50),
-              (level) => _saveAction('kick', level),
-            ),
-            _row(
-              context,
-              context.l10n.permissionBan,
-              _actionLevel('ban', fallback: 50),
-              (level) => _saveAction('ban', level),
-            ),
-            _row(
-              context,
-              context.l10n.permissionRedact,
-              _actionLevel('redact', fallback: 50),
-              (level) => _saveAction('redact', level),
-            ),
-            _row(
-              context,
-              context.l10n.permissionNotifyEveryone,
-              _notifyLevel(),
-              _saveNotify,
-            ),
-          ]),
-          _sectionHeader(context, context.l10n.permissionEvents),
-          _card(context, [
-            for (final entry in const [
-              (EventTypes.RoomName, 'permissionRoomName'),
-              (EventTypes.RoomTopic, 'permissionRoomTopic'),
-              (EventTypes.RoomAvatar, 'permissionRoomAvatar'),
-              (EventTypes.RoomCanonicalAlias, 'permissionRoomAlias'),
-              (EventTypes.Encryption, 'permissionEncryption'),
-              (EventTypes.RoomTombstone, 'permissionRoomUpgrade'),
-              (EventTypes.SpaceChild, 'permissionSpaceChild'),
-            ])
-              _row(
-                context,
-                _eventLabel(context, entry.$2),
-                _eventLevel(entry.$1),
-                (level) => _saveEvent(entry.$1, level),
-              ),
-          ]),
-          const SizedBox(height: 12),
-          Text(context.l10n.permissionsHint, style: textTheme.labelSmall),
-        ],
+          ),
+        ),
       ),
     );
   }

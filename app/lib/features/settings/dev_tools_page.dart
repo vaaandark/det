@@ -160,6 +160,7 @@ class _DevToolsPageState extends State<DevToolsPage> {
         actions: [
           TextButton.icon(
             onPressed: () async {
+              HapticFeedback.selectionClick();
               await Clipboard.setData(ClipboardData(text: pretty));
               if (!dialogContext.mounted) return;
               Navigator.pop(dialogContext);
@@ -170,7 +171,7 @@ class _DevToolsPageState extends State<DevToolsPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: Text(dialogContext.l10n.cancel),
+            child: Text(dialogContext.l10n.close),
           ),
         ],
       ),
@@ -322,48 +323,53 @@ class _DevToolsPageState extends State<DevToolsPage> {
         if (_loadingState && _remoteState == null)
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return Material(
-                color: palette.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: palette.line),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  dense: true,
-                  title: Text(
-                    item.type,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontFamily: 'monospace', fontSize: 13),
+          child: RefreshIndicator(
+            onRefresh: _loadRemoteState,
+            child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return Material(
+                  color: palette.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: palette.line),
                   ),
-                  subtitle: item.stateKey.isEmpty
-                      ? null
-                      : Text(
-                          item.stateKey,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                  trailing: Icon(
-                    Icons.data_object,
-                    size: 18,
-                    color: palette.textDim,
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    dense: true,
+                    title: Text(
+                      item.type,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontFamily: 'monospace', fontSize: 13),
+                    ),
+                    subtitle: item.stateKey.isEmpty
+                        ? null
+                        : Text(
+                            item.stateKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                    trailing: Icon(
+                      Icons.data_object,
+                      size: 18,
+                      color: palette.textDim,
+                    ),
+                    onTap: () => _inspectJson(
+                      item.stateKey.isEmpty
+                          ? item.type
+                          : '${item.type} (${item.stateKey})',
+                      item.json,
+                    ),
                   ),
-                  onTap: () => _inspectJson(
-                    item.stateKey.isEmpty
-                        ? item.type
-                        : '${item.type} (${item.stateKey})',
-                    item.json,
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -380,6 +386,7 @@ class _DevToolsPageState extends State<DevToolsPage> {
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView.separated(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
             itemCount: items.length,
             separatorBuilder: (_, _) => const SizedBox(height: 6),
