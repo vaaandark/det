@@ -103,7 +103,11 @@ String formatPushPreview({
     };
     if (mediaLabel != null) return mediaLabel;
   }
-  final trimmed = body?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+  final spoilerMasked = (body ?? '').replaceAll(
+    RegExp(r'\|\|.+?\|\|', dotAll: true),
+    zh ? '[剧透隐藏]' : '[Spoiler]',
+  );
+  final trimmed = spoilerMasked.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (trimmed.isNotEmpty) return trimmed;
   return zh ? '新消息' : 'New message';
 }

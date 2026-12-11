@@ -5,6 +5,7 @@ import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/sliding_sync.dart';
 import 'package:det/core/sliding_sync_translator.dart';
+import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/theme.dart';
@@ -810,6 +811,46 @@ void main() {
           ?.timeline
           ?.limited,
       isTrue,
+    );
+  });
+
+  test('shouldFireSyncRoomNotification suppresses stale unread rooms discovered by window expansion', () {
+    final now = DateTime.utc(2026, 12, 12, 4, 10);
+    expect(
+      shouldFireSyncRoomNotification(
+        previousCount: null,
+        currentCount: 5,
+        lastEventTs: now.subtract(const Duration(hours: 2)),
+        now: now,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldFireSyncRoomNotification(
+        previousCount: null,
+        currentCount: 1,
+        lastEventTs: now.subtract(const Duration(seconds: 10)),
+        now: now,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldFireSyncRoomNotification(
+        previousCount: 1,
+        currentCount: 2,
+        lastEventTs: now.subtract(const Duration(hours: 1)),
+        now: now,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldFireSyncRoomNotification(
+        previousCount: 2,
+        currentCount: 2,
+        lastEventTs: now,
+        now: now,
+      ),
+      isFalse,
     );
   });
 }

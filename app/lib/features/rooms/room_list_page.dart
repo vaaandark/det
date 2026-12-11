@@ -74,6 +74,29 @@ bool syncUpdateHasRoomListChanges(SyncUpdate update) {
   return false;
 }
 
+/// Returns `true` when an unread count update during a sync tick should fire a
+/// system notification.
+///
+/// Rooms appearing for the first time after the initial seed (for example,
+/// when the MSC4186 Sliding Sync window expands from 0–29 to 0–99+) only notify
+/// when their latest event arrived within [freshnessWindow], preventing a
+/// notification storm for old historical unread rooms.
+bool shouldFireSyncRoomNotification({
+  required int? previousCount,
+  required int currentCount,
+  DateTime? lastEventTs,
+  DateTime? now,
+  Duration freshnessWindow = const Duration(minutes: 2),
+}) {
+  if (currentCount <= 0) return false;
+  if (previousCount != null) {
+    return currentCount > previousCount;
+  }
+  if (lastEventTs == null) return false;
+  final currentNow = now ?? DateTime.now();
+  return currentNow.difference(lastEventTs) <= freshnessWindow;
+}
+
 class RoomListPage extends StatefulWidget {
   const RoomListPage({
     super.key,
@@ -673,9 +696,13 @@ class _RoomListPageState extends State<RoomListPage> {
     }
 
     for (final room in rooms) {
-      final previous = _lastCounts[room.id] ?? 0;
+      final previous = _lastCounts[room.id];
       final current = room.notificationCount;
-      if (current > previous &&
+      if (shouldFireSyncRoomNotification(
+            previousCount: previous,
+            currentCount: current,
+            lastEventTs: room.lastEvent?.originServerTs,
+          ) &&
           room.pushRuleState != PushRuleState.dontNotify &&
           DetNotifications.shouldNotifyRoom(room.id)) {
         unawaited(_notifyRoomMessage(room));
