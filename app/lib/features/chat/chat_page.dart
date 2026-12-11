@@ -216,6 +216,7 @@ class _ChatPageState extends State<ChatPage> {
       _loadPacks();
     });
     DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
+    DetNotifications.appInForeground.addListener(_onForegroundChanged);
     _disposeWebPaste = listenWebPaste(_stageAttachments);
     HardwareKeyboard.instance.addHandler(_handlePageKey);
     _input.addListener(_updateAutocomplete);
@@ -281,6 +282,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     _syncSub?.cancel();
     DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    DetNotifications.appInForeground.removeListener(_onForegroundChanged);
     if (_editing == null) {
       RoomDrafts.instance.set(
         widget.room.id,
@@ -854,11 +856,20 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _onForegroundChanged() {
+    if (!mounted || !DetNotifications.appInForeground.value) return;
+    unawaited(DetNotifications.cancelRoom(widget.room.id));
+    _markRead();
+  }
+
   Future<void> _markRead({bool force = false}) async {
     if (_markingRead) return;
-    // Keep unread count / scroll-down badge intact while the user is scrolled
-    // up reading older history; mark read as soon as they return to bottom.
-    if (!force && _showScrollDown) return;
+    // Never silently mark messages read while the window / browser tab / mobile
+    // app is backgrounded or while the user is scrolled up reading old history.
+    if (!force &&
+        (_showScrollDown || !DetNotifications.appInForeground.value)) {
+      return;
+    }
     final timeline = _timeline;
     Event? latest;
     if (timeline != null) {

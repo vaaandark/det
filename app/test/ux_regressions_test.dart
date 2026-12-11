@@ -5,6 +5,7 @@ import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/network_monitor.dart';
+import 'package:det/core/notifications.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/push_service_io.dart';
 import 'package:det/core/settings.dart';
@@ -21,6 +22,7 @@ import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/reaction_picker.dart';
+import 'package:det/features/chat/slash_commands.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/sso_providers.dart';
@@ -2946,5 +2948,34 @@ void main() {
       '(5!) Dev · det',
     );
     expect(formatBrowserTabTitle(totalUnread: 150), '(99+) det');
+  });
+
+  test('DetNotifications.shouldNotifyRoom suppresses active room only while app is in foreground', () {
+    DetNotifications.activeRoomId.value = '!roomA:example.org';
+    DetNotifications.appInForeground.value = true;
+    addTearDown(() {
+      DetNotifications.activeRoomId.value = null;
+      DetNotifications.appInForeground.value = true;
+    });
+
+    expect(DetNotifications.shouldNotifyRoom('!roomA:example.org'), isFalse);
+    expect(DetNotifications.shouldNotifyRoom('!roomB:example.org'), isTrue);
+
+    DetNotifications.appInForeground.value = false;
+    expect(DetNotifications.shouldNotifyRoom('!roomA:example.org'), isTrue);
+    expect(DetNotifications.shouldNotifyRoom('!roomB:example.org'), isTrue);
+  });
+
+  test('parseSlashCommand parses /unban and /spoiler commands cleanly', () {
+    final unban = parseSlashCommand('/unban @alice:example.org');
+    expect(unban?.name, 'unban');
+    expect(unban?.args, '@alice:example.org');
+
+    final spoiler = parseSlashCommand('/spoiler secret ending');
+    expect(spoiler?.name, 'spoiler');
+    expect(spoiler?.args, 'secret ending');
+
+    expect(kSlashCommands.any((c) => c.name == 'unban'), isTrue);
+    expect(kSlashCommands.any((c) => c.name == 'spoiler'), isTrue);
   });
 }
