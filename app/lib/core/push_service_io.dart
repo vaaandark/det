@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,52 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
 import 'notifications.dart';
+
+/// Parsed fields extracted from a Matrix UnifiedPush / Sygnal HTTP payload.
+class UnifiedPushPayload {
+  const UnifiedPushPayload({
+    required this.roomId,
+    this.eventId,
+    this.roomName,
+    this.senderName,
+    this.body,
+  });
+
+  final String roomId;
+  final String? eventId;
+  final String? roomName;
+  final String? senderName;
+  final String? body;
+}
+
+/// Parses a raw UnifiedPush JSON payload safely, returning `null` for malformed
+/// or non-Matrix payloads.
+UnifiedPushPayload? parseUnifiedPushPayload(Uint8List content) {
+  try {
+    final decoded = jsonDecode(utf8.decode(content));
+    if (decoded is! Map) return null;
+    final notification = decoded['notification'];
+    if (notification is! Map) return null;
+    final roomId = notification['room_id'];
+    if (roomId is! String || roomId.isEmpty) return null;
+    final eventId = notification['event_id'] as String?;
+    final roomName = notification['room_name'] as String?;
+    final senderName = notification['sender_display_name'] as String?;
+    final contentMap = notification['content'];
+    final body = contentMap is Map ? contentMap['body'] as String? : null;
+    return UnifiedPushPayload(
+      roomId: roomId,
+      eventId: eventId,
+      roomName: roomName?.trim().isEmpty == true ? null : roomName?.trim(),
+      senderName: senderName?.trim().isEmpty == true
+          ? null
+          : senderName?.trim(),
+      body: body?.trim().isEmpty == true ? null : body?.trim(),
+    );
+  } catch (_) {
+    return null;
+  }
+}
 
 enum PushStatus {
   unsupported,
@@ -162,20 +209,52 @@ abstract final class PushService {
   }
 
   static void _onMessage(Uint8List content, String instance) {
-    try {
-      final data = jsonDecode(utf8.decode(content));
-      final notification = data is Map ? data['notification'] : null;
-      final roomId = notification is Map ? notification['room_id'] : null;
-      final room = roomId is String
-          ? _client?.getRoomById(RoomId(roomId))
-          : null;
-      DetNotifications.show(
-        roomId: roomId is String ? roomId : '',
-        title: room?.getLocalizedDisplayname() ?? 'det',
-        body: 'New message',
-      );
-    } catch (_) {
-      // Malformed push payloads are ignored.
+    unawaited(_handleMessage(content));
+  }
+
+  static Future<void> _handleMessage(Uint8List content) async {
+    final payload = parseUnifiedPushPayload(content);
+    if (payload == null) return;
+    final roomId = payload.roomId;
+
+    // Never buzz the user for the room they already have open on screen.
+    if (DetNotifications.activeRoomId.value == roomId) return;
+
+    final client = _client;
+    if (client != null && client.isLogged()) {
+      try {
+        await client
+            .oneShotSync(timeout: const Duration(seconds: 2))
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Fall back to cached room metadata or payload fields.
+      }
     }
+
+    final room = client?.getRoomById(RoomId(roomId));
+    if (room != null && room.pushRuleState == PushRuleState.dontNotify) {
+      return;
+    }
+
+    final title = room?.getLocalizedDisplayname() ?? payload.roomName ?? 'det';
+
+    String? preview = payload.body;
+    final last = room?.lastEvent;
+    if (last != null && !last.redacted && !last.isUnableToDecrypt) {
+      final candidate = last.body.trim();
+      if (candidate.isNotEmpty) {
+        preview = room!.isDirectChat
+            ? candidate
+            : '${last.senderFromMemoryOrFallback.calcDisplayname()}: $candidate';
+      }
+    } else if (preview != null && payload.senderName != null) {
+      preview = '${payload.senderName}: $preview';
+    }
+
+    await DetNotifications.show(
+      roomId: roomId,
+      title: title,
+      body: preview ?? 'New message',
+    );
   }
 }

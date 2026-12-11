@@ -2677,6 +2677,16 @@ class _ChatPageState extends State<ChatPage> {
     final maxBubbleWidth = math.min(width * 0.72, 620.0);
     final locale = Localizations.localeOf(context).toString();
 
+    final galleryImages = visibleEvents.reversed
+        .where(
+          (e) =>
+              e.type == EventTypes.Message &&
+              e.messageType == MessageTypes.Image &&
+              !e.redacted &&
+              !e.isUnableToDecrypt,
+        )
+        .toList();
+
     return ListView.builder(
       controller: _scroll,
       reverse: true,
@@ -2742,6 +2752,7 @@ class _ChatPageState extends State<ChatPage> {
             selected: _selectedEvents.contains(event.eventId),
             maxBubbleWidth: maxBubbleWidth,
             packs: _packs,
+            galleryImages: galleryImages,
             onReply: _startReply,
             onEdit: _startEdit,
             onDelete: _deleteEvent,
@@ -2854,6 +2865,7 @@ class _EventRow extends StatefulWidget {
     this.selected = false,
     required this.maxBubbleWidth,
     required this.packs,
+    this.galleryImages,
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
@@ -2876,6 +2888,7 @@ class _EventRow extends StatefulWidget {
   final bool selected;
   final double maxBubbleWidth;
   final ImagePacks packs;
+  final List<Event>? galleryImages;
   final void Function(Event event) onReply;
   final void Function(Event event) onEdit;
   final void Function(Event event) onDelete;
@@ -3509,7 +3522,7 @@ class _EventRowState extends State<_EventRow> {
       return AttachmentImage(event: event, maxWidth: 180, maxHeight: 180);
     }
     if (event.messageType == MessageTypes.Image) {
-      return AttachmentImage(event: event);
+      return AttachmentImage(event: event, galleryEvents: widget.galleryImages);
     }
     if (event.messageType == MessageTypes.Location) {
       return LocationCard(event: event);

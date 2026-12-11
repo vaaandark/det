@@ -116,11 +116,16 @@ class AttachmentImage extends StatefulWidget {
     required this.event,
     this.maxWidth = 320,
     this.maxHeight = 360,
+    this.galleryEvents,
   });
 
   final Event event;
   final double maxWidth;
   final double maxHeight;
+
+  /// Optional chronological list of image events in the same room so opening
+  /// the lightbox allows swiping between adjacent photos.
+  final List<Event>? galleryEvents;
 
   @override
   State<AttachmentImage> createState() => _AttachmentImageState();
@@ -310,14 +315,32 @@ class _AttachmentImageState extends State<AttachmentImage> {
   }
 
   void _openViewer(BuildContext context, MatrixFile file) {
-    final info = widget.event.infoMap;
-    final w = (info['w'] as num?)?.toInt();
-    final h = (info['h'] as num?)?.toInt();
-    final rawName = widget.event.body.trim();
-    final name = rawName.isEmpty ? 'image.png' : rawName;
-    final dimensions = (w != null && h != null && w > 0 && h > 0)
-        ? '$w × $h'
-        : null;
+    final gallery = widget.galleryEvents;
+    final galleryIndex = gallery == null
+        ? -1
+        : gallery.indexWhere((e) => e.eventId == widget.event.eventId);
+
+    final Widget page;
+    if (gallery != null && gallery.length > 1 && galleryIndex >= 0) {
+      page = ImageLightboxPage.gallery(
+        events: gallery,
+        initialIndex: galleryIndex,
+      );
+    } else {
+      final info = widget.event.infoMap;
+      final w = (info['w'] as num?)?.toInt();
+      final h = (info['h'] as num?)?.toInt();
+      final rawName = widget.event.body.trim();
+      final name = rawName.isEmpty ? 'image.png' : rawName;
+      final dimensions = (w != null && h != null && w > 0 && h > 0)
+          ? '$w × $h'
+          : null;
+      page = ImageLightboxPage(
+        bytes: file.bytes,
+        fileName: name,
+        dimensions: dimensions,
+      );
+    }
 
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -325,11 +348,7 @@ class _AttachmentImageState extends State<AttachmentImage> {
         barrierColor: Colors.transparent,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 160),
-        pageBuilder: (_, _, _) => ImageLightboxPage(
-          bytes: file.bytes,
-          fileName: name,
-          dimensions: dimensions,
-        ),
+        pageBuilder: (_, _, _) => page,
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
@@ -337,85 +356,124 @@ class _AttachmentImageState extends State<AttachmentImage> {
   }
 }
 
-/// Full-screen opaque black image viewer with pinch-to-zoom, double-tap zoom,
-/// tap-to-toggle chrome, swipe-down dismiss, and one-tap save.
+/// Full-screen black image viewer with pinch-to-zoom, double-tap zoom,
+/// tap-to-toggle chrome, swipe-down dismiss, one-tap save, and optional
+/// horizontal gallery swiping across multiple photos in the room.
 class ImageLightboxPage extends StatefulWidget {
   const ImageLightboxPage({
     super.key,
-    required this.bytes,
-    required this.fileName,
+    required Uint8List this.bytes,
+    required String this.fileName,
     this.dimensions,
-  });
+  }) : galleryEvents = null,
+       initialIndex = 0;
 
-  final Uint8List bytes;
-  final String fileName;
+  const ImageLightboxPage.gallery({
+    super.key,
+    required List<Event> events,
+    required this.initialIndex,
+  }) : galleryEvents = events,
+       bytes = null,
+       fileName = null,
+       dimensions = null;
+
+  final Uint8List? bytes;
+  final String? fileName;
   final String? dimensions;
+  final List<Event>? galleryEvents;
+  final int initialIndex;
 
   @override
   State<ImageLightboxPage> createState() => _ImageLightboxPageState();
 }
 
-class _ImageLightboxPageState extends State<ImageLightboxPage>
-    with SingleTickerProviderStateMixin {
-  final TransformationController _transform = TransformationController();
-  late final AnimationController _zoomAnim;
-  Animation<Matrix4>? _matrixTween;
+class _ImageLightboxPageState extends State<ImageLightboxPage> {
+  PageController? _pageController;
+  late int _currentIndex;
   bool _showChrome = true;
-  Offset? _doubleTapPos;
+  bool _pageZoomed = false;
   double _dragDy = 0;
+
+  bool get _isGallery =>
+      widget.galleryEvents != null && widget.galleryEvents!.isNotEmpty;
+
+  int get _pageCount => _isGallery ? widget.galleryEvents!.length : 1;
 
   @override
   void initState() {
     super.initState();
-    _zoomAnim =
-        AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 220),
-        )..addListener(() {
-          final value = _matrixTween?.value;
-          if (value != null) _transform.value = value;
-        });
+    _currentIndex = widget.initialIndex.clamp(0, math.max(0, _pageCount - 1));
+    if (_isGallery) {
+      _pageController = PageController(initialPage: _currentIndex);
+    }
   }
 
   @override
   void dispose() {
-    _zoomAnim.dispose();
-    _transform.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 
-  bool get _isZoomed => _transform.value.getMaxScaleOnAxis() > 1.05;
-
-  void _handleDoubleTap() {
-    final target = Matrix4.identity();
-    if (!_isZoomed) {
-      final pos = _doubleTapPos;
-      const scale = 2.6;
-      if (pos != null) {
-        final dx = -pos.dx * (scale - 1);
-        final dy = -pos.dy * (scale - 1);
-        target.translateByDouble(dx, dy, 0, 1);
-      }
-      target.scaleByDouble(scale, scale, 1, 1);
+  String _activeFileName() {
+    if (_isGallery) {
+      final raw = widget.galleryEvents![_currentIndex].body.trim();
+      return raw.isEmpty ? 'image.png' : raw;
     }
-    _matrixTween = Matrix4Tween(
-      begin: _transform.value,
-      end: target,
-    ).animate(CurvedAnimation(parent: _zoomAnim, curve: Curves.easeOutCubic));
-    _zoomAnim.forward(from: 0);
+    return widget.fileName ?? 'image.png';
+  }
+
+  String? _activeSubtitle() {
+    String? dims;
+    if (_isGallery) {
+      final info = widget.galleryEvents![_currentIndex].infoMap;
+      final w = (info['w'] as num?)?.toInt();
+      final h = (info['h'] as num?)?.toInt();
+      if (w != null && h != null && w > 0 && h > 0) {
+        dims = '$w × $h';
+      }
+    } else {
+      dims = widget.dimensions;
+    }
+    if (_pageCount > 1) {
+      final counter = '${_currentIndex + 1} / $_pageCount';
+      return dims == null ? counter : '$counter · $dims';
+    }
+    return dims;
+  }
+
+  Future<Uint8List?> _activeBytes() async {
+    if (!_isGallery) return widget.bytes;
+    final event = widget.galleryEvents![_currentIndex];
+    final cached = _peekOriginal(event);
+    if (cached != null) return cached.bytes;
+    final loaded = await _loadOriginal(event);
+    return loaded.bytes;
+  }
+
+  void _stepPage(int delta) {
+    final controller = _pageController;
+    if (controller == null || _pageZoomed) return;
+    final target = (_currentIndex + delta).clamp(0, _pageCount - 1);
+    if (target == _currentIndex) return;
+    controller.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
+    final name = _activeFileName();
     try {
-      final result = await saveAttachment(widget.fileName, widget.bytes);
+      final bytes = await _activeBytes();
+      if (bytes == null || bytes.isEmpty) return;
+      final result = await saveAttachment(name, bytes);
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            kIsWeb
-                ? l10n.downloadStarted(widget.fileName)
-                : l10n.savedTo(result),
+            kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
           ),
         ),
       );
@@ -438,12 +496,52 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
       systemNavigationBarIconBrightness: Brightness.light,
       systemNavigationBarDividerColor: Colors.transparent,
     );
+    final activeName = _activeFileName();
+    final subtitle = _activeSubtitle();
+
+    final Widget viewerContent = _isGallery
+        ? PageView.builder(
+            controller: _pageController,
+            physics: _pageZoomed
+                ? const NeverScrollableScrollPhysics()
+                : const PageScrollPhysics(),
+            itemCount: _pageCount,
+            onPageChanged: (index) {
+              setState(() {
+                _currentIndex = index;
+                _pageZoomed = false;
+              });
+            },
+            itemBuilder: (context, index) => _LightboxEventSlide(
+              event: widget.galleryEvents![index],
+              onTap: () => setState(() => _showChrome = !_showChrome),
+              onZoomChanged: (zoomed) {
+                if (index == _currentIndex && zoomed != _pageZoomed) {
+                  setState(() => _pageZoomed = zoomed);
+                }
+              },
+            ),
+          )
+        : _ZoomableLightboxImage(
+            bytes: widget.bytes!,
+            onTap: () => setState(() => _showChrome = !_showChrome),
+            onZoomChanged: (zoomed) {
+              if (zoomed != _pageZoomed) {
+                setState(() => _pageZoomed = zoomed);
+              }
+            },
+          );
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: lightboxBars,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               Navigator.of(context).pop(),
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+              _stepPage(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+              _stepPage(1),
         },
         child: Focus(
           autofocus: true,
@@ -453,40 +551,26 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
               fit: StackFit.expand,
               children: [
                 GestureDetector(
-                  onTap: () => setState(() => _showChrome = !_showChrome),
-                  onDoubleTapDown: (details) =>
-                      _doubleTapPos = details.localPosition,
-                  onDoubleTap: _handleDoubleTap,
-                  onVerticalDragUpdate: (details) {
-                    if (_isZoomed) return;
-                    setState(() => _dragDy += details.delta.dy);
-                  },
-                  onVerticalDragEnd: (details) {
-                    if (_isZoomed) return;
-                    final velocity = details.primaryVelocity ?? 0;
-                    if (_dragDy.abs() > 110 || velocity.abs() > 750) {
-                      Navigator.of(context).pop();
-                    } else {
-                      setState(() => _dragDy = 0);
-                    }
-                  },
+                  onVerticalDragUpdate: _pageZoomed
+                      ? null
+                      : (details) {
+                          setState(() => _dragDy += details.delta.dy);
+                        },
+                  onVerticalDragEnd: _pageZoomed
+                      ? null
+                      : (details) {
+                          final velocity = details.primaryVelocity ?? 0;
+                          if (_dragDy.abs() > 110 || velocity.abs() > 750) {
+                            Navigator.of(context).pop();
+                          } else {
+                            setState(() => _dragDy = 0);
+                          }
+                        },
                   child: Transform.translate(
                     offset: Offset(0, _dragDy),
                     child: Transform.scale(
                       scale: dragScale,
-                      child: InteractiveViewer(
-                        transformationController: _transform,
-                        minScale: 1.0,
-                        maxScale: 6.0,
-                        child: Center(
-                          child: Image.memory(
-                            widget.bytes,
-                            fit: BoxFit.contain,
-                            filterQuality: FilterQuality.high,
-                            gaplessPlayback: true,
-                          ),
-                        ),
-                      ),
+                      child: viewerContent,
                     ),
                   ),
                 ),
@@ -530,7 +614,7 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        widget.fileName,
+                                        activeName,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -539,9 +623,9 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
-                                      if (widget.dimensions != null)
+                                      if (subtitle != null)
                                         Text(
-                                          widget.dimensions!,
+                                          subtitle,
                                           style: TextStyle(
                                             color: Colors.white.withValues(
                                               alpha: 0.72,
@@ -570,6 +654,176 @@ class _ImageLightboxPageState extends State<ImageLightboxPage>
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LightboxEventSlide extends StatefulWidget {
+  const _LightboxEventSlide({
+    required this.event,
+    required this.onTap,
+    required this.onZoomChanged,
+  });
+
+  final Event event;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_LightboxEventSlide> createState() => _LightboxEventSlideState();
+}
+
+class _LightboxEventSlideState extends State<_LightboxEventSlide> {
+  Future<MatrixFile>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _loadOriginal(widget.event);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LightboxEventSlide oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.event.eventId != widget.event.eventId) {
+      _future = _loadOriginal(widget.event);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = _peekOriginal(widget.event);
+    return FutureBuilder<MatrixFile>(
+      future: _future,
+      initialData: initial,
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) {
+          if (snapshot.hasError) {
+            return Center(
+              child: IconButton(
+                onPressed: () {
+                  _forget(widget.event);
+                  setState(() => _future = _loadOriginal(widget.event));
+                },
+                icon: const Icon(
+                  Icons.refresh,
+                  color: Colors.white70,
+                  size: 32,
+                ),
+              ),
+            );
+          }
+          return const Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Colors.white70,
+            ),
+          );
+        }
+        return _ZoomableLightboxImage(
+          bytes: file.bytes,
+          onTap: widget.onTap,
+          onZoomChanged: widget.onZoomChanged,
+        );
+      },
+    );
+  }
+}
+
+class _ZoomableLightboxImage extends StatefulWidget {
+  const _ZoomableLightboxImage({
+    required this.bytes,
+    required this.onTap,
+    required this.onZoomChanged,
+  });
+
+  final Uint8List bytes;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_ZoomableLightboxImage> createState() => _ZoomableLightboxImageState();
+}
+
+class _ZoomableLightboxImageState extends State<_ZoomableLightboxImage>
+    with SingleTickerProviderStateMixin {
+  final TransformationController _transform = TransformationController();
+  late final AnimationController _zoomAnim;
+  Animation<Matrix4>? _matrixTween;
+  Offset? _doubleTapPos;
+  bool _lastZoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _transform.addListener(_notifyZoom);
+    _zoomAnim =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+        )..addListener(() {
+          final value = _matrixTween?.value;
+          if (value != null) _transform.value = value;
+        });
+  }
+
+  @override
+  void dispose() {
+    _transform.removeListener(_notifyZoom);
+    _zoomAnim.dispose();
+    _transform.dispose();
+    super.dispose();
+  }
+
+  bool get _isZoomed => _transform.value.getMaxScaleOnAxis() > 1.05;
+
+  void _notifyZoom() {
+    final zoomed = _isZoomed;
+    if (zoomed != _lastZoomed) {
+      _lastZoomed = zoomed;
+      widget.onZoomChanged(zoomed);
+    }
+  }
+
+  void _handleDoubleTap() {
+    final target = Matrix4.identity();
+    if (!_isZoomed) {
+      final pos = _doubleTapPos;
+      const scale = 2.6;
+      if (pos != null) {
+        final dx = -pos.dx * (scale - 1);
+        final dy = -pos.dy * (scale - 1);
+        target.translateByDouble(dx, dy, 0, 1);
+      }
+      target.scaleByDouble(scale, scale, 1, 1);
+    }
+    _matrixTween = Matrix4Tween(
+      begin: _transform.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: _zoomAnim, curve: Curves.easeOutCubic));
+    _zoomAnim.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      onDoubleTapDown: (details) => _doubleTapPos = details.localPosition,
+      onDoubleTap: _handleDoubleTap,
+      child: InteractiveViewer(
+        transformationController: _transform,
+        minScale: 1.0,
+        maxScale: 6.0,
+        child: Center(
+          child: Image.memory(
+            widget.bytes,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
           ),
         ),
       ),
