@@ -42,6 +42,7 @@ import 'package:det/ui/connection_banner.dart';
 import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/qr_code.dart';
+import 'package:det/ui/save_file_io.dart';
 import 'package:det/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2864,4 +2865,15 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('inferSaveMimeType maps images, videos, audio, and generic documents for public storage', () {
+    expect(inferSaveMimeType('IMG_001.JPG'), 'image/jpeg');
+    expect(inferSaveMimeType('screenshot.png'), 'image/png');
+    expect(inferSaveMimeType('anim.webp'), 'image/webp');
+    expect(inferSaveMimeType('clip.mp4'), 'video/mp4');
+    expect(inferSaveMimeType('voice.m4a'), 'audio/mp4');
+    expect(inferSaveMimeType('det-room-keys.txt'), 'text/plain');
+    expect(inferSaveMimeType('report.pdf'), 'application/pdf');
+    expect(inferSaveMimeType('blob.bin'), 'application/octet-stream');
+  });
 }

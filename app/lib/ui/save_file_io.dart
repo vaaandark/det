@@ -1,20 +1,110 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// Writes the attachment into `Downloads/det` (or the app documents dir when
-/// the platform has no downloads folder) and returns the final path.
+const _mediaChannel = MethodChannel('top.vaaandark.det/media_picker');
+
+/// Infers a MIME type from [name] for public Android MediaStore placement
+/// (`Pictures/det`, `Movies/det`, or `Download/det`).
+String inferSaveMimeType(String name) {
+  switch (p.extension(name).toLowerCase()) {
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.png':
+      return 'image/png';
+    case '.gif':
+      return 'image/gif';
+    case '.webp':
+      return 'image/webp';
+    case '.heic':
+      return 'image/heic';
+    case '.heif':
+      return 'image/heif';
+    case '.avif':
+      return 'image/avif';
+    case '.mp4':
+    case '.m4v':
+      return 'video/mp4';
+    case '.mov':
+      return 'video/quicktime';
+    case '.webm':
+      return 'video/webm';
+    case '.mkv':
+      return 'video/x-matroska';
+    case '.mp3':
+      return 'audio/mpeg';
+    case '.m4a':
+      return 'audio/mp4';
+    case '.ogg':
+    case '.opus':
+      return 'audio/ogg';
+    case '.wav':
+      return 'audio/wav';
+    case '.pdf':
+      return 'application/pdf';
+    case '.txt':
+      return 'text/plain';
+    case '.json':
+      return 'application/json';
+    case '.zip':
+      return 'application/zip';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+/// Writes the attachment into a user-visible location:
+/// - On Android 10+, streams through MediaStore into `Pictures/det`,
+///   `Movies/det`, or `Download/det` so saved photos appear immediately in the
+///   system Gallery and downloaded files appear in the Files app.
+/// - On desktop and older Android, writes into `Downloads/det` (or app docs).
 Future<String> saveAttachment(String name, Uint8List bytes) async {
+  final safeName = _sanitize(name);
+  if (Platform.isAndroid) {
+    final publicPath = await _trySaveAndroidPublic(safeName, bytes);
+    if (publicPath != null && publicPath.isNotEmpty) {
+      return publicPath;
+    }
+  }
+
   final base =
       await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
   final directory = Directory(p.join(base.path, 'det'));
   await directory.create(recursive: true);
 
-  final path = _uniquePath(directory, _sanitize(name));
+  final path = _uniquePath(directory, safeName);
   await File(path).writeAsBytes(bytes, flush: true);
   return path;
+}
+
+Future<String?> _trySaveAndroidPublic(String safeName, Uint8List bytes) async {
+  File? tempFile;
+  try {
+    final tempDir = await getTemporaryDirectory();
+    tempFile = File(
+      p.join(
+        tempDir.path,
+        'det_save_${DateTime.now().microsecondsSinceEpoch}_$safeName',
+      ),
+    );
+    await tempFile.writeAsBytes(bytes, flush: true);
+    return await _mediaChannel.invokeMethod<String>('saveToPublicStorage', {
+      'sourcePath': tempFile.path,
+      'name': safeName,
+      'mimeType': inferSaveMimeType(safeName),
+    });
+  } catch (_) {
+    return null;
+  } finally {
+    if (tempFile != null) {
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+    }
+  }
 }
 
 String _sanitize(String name) {

@@ -2,6 +2,7 @@ package top.vaaandark.det
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
@@ -14,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -97,6 +99,16 @@ class MainActivity : FlutterActivity() {
                         val allowMultiple = call.argument<Boolean>("allowMultiple") ?: true
                         pendingPickResult = result
                         launchPhotoPicker(allowMultiple)
+                    }
+                    "saveToPublicStorage" -> {
+                        val sourcePath = call.argument<String>("sourcePath")
+                        val name = call.argument<String>("name")
+                        val mimeType = call.argument<String>("mimeType")
+                        if (sourcePath.isNullOrBlank() || name.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "sourcePath and name are required", null)
+                            return@setMethodCallHandler
+                        }
+                        saveToPublicStorage(sourcePath, name, mimeType, result)
                     }
                     else -> result.notImplemented()
                 }
@@ -741,5 +753,78 @@ class MainActivity : FlutterActivity() {
             ?.takeIf { it.isNotBlank() }
             ?: "jpg"
         return "photo_${index + 1}.$ext"
+    }
+
+    private fun saveToPublicStorage(
+        sourcePath: String,
+        displayName: String,
+        rawMimeType: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.success(null)
+            return
+        }
+        Thread {
+            val sourceFile = File(sourcePath)
+            if (!sourceFile.exists()) {
+                mainHandler.post {
+                    result.error("NOT_FOUND", "Source file missing", null)
+                }
+                return@Thread
+            }
+            try {
+                val mime = rawMimeType?.takeIf { it.isNotBlank() }
+                    ?: "application/octet-stream"
+                val (collection, relativeDir, labelPrefix) = when {
+                    mime.startsWith("image/") -> Triple(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        "${Environment.DIRECTORY_PICTURES}/det",
+                        "Pictures/det",
+                    )
+                    mime.startsWith("video/") -> Triple(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        "${Environment.DIRECTORY_MOVIES}/det",
+                        "Movies/det",
+                    )
+                    else -> Triple(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        "${Environment.DIRECTORY_DOWNLOADS}/det",
+                        "Download/det",
+                    )
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(collection, values)
+                    ?: throw IllegalStateException("MediaStore insert returned null")
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        sourceFile.inputStream().use { input ->
+                            input.copyTo(out)
+                        }
+                    } ?: throw IllegalStateException("Failed to open MediaStore output stream")
+                    val ready = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    contentResolver.update(uri, ready, null, null)
+                } catch (copyError: Throwable) {
+                    try {
+                        contentResolver.delete(uri, null, null)
+                    } catch (_: Throwable) {}
+                    throw copyError
+                }
+                mainHandler.post {
+                    result.success("$labelPrefix/$displayName")
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    result.error("SAVE_FAILED", error.message, null)
+                }
+            }
+        }.start()
     }
 }
