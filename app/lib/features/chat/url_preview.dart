@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/network_monitor.dart';
 import '../../ui/theme.dart';
 import 'url_preview_fetch_stub.dart'
     if (dart.library.io) 'url_preview_fetch_io.dart';
@@ -299,6 +300,12 @@ class UrlPreviewService {
     _put(_keyFor(url), data);
   }
 
+  /// Drops cached negative (`null`) preview lookups so links encountered while
+  /// offline can immediately reload once network connectivity returns.
+  static void clearNegativeCache() {
+    _cache.removeWhere((_, entry) => entry.data == null);
+  }
+
   @visibleForTesting
   static void clearCache() {
     _cache.clear();
@@ -451,7 +458,14 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnect);
     _load();
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnect);
+    super.dispose();
   }
 
   @override
@@ -460,6 +474,12 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
     if (oldWidget.url != widget.url) {
       _load();
     }
+  }
+
+  void _onReconnect() {
+    if (!mounted || _data != null) return;
+    UrlPreviewService.clearNegativeCache();
+    _load();
   }
 
   void _load() {
@@ -554,6 +574,10 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
     final compactThumb = data.imageUrl != null && data.useCompactThumbnail;
     final wideBanner = data.imageUrl != null && !data.useCompactThumbnail;
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final compactCacheW = (54 * dpr).round().clamp(64, 256);
+    final bannerCacheW = (widget.maxWidth * dpr).round().clamp(240, 1200);
+
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: ConstrainedBox(
@@ -591,7 +615,9 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
                                 data.imageUrl.toString(),
                                 width: 54,
                                 height: 54,
+                                cacheWidth: compactCacheW,
                                 fit: BoxFit.cover,
+                                gaplessPlayback: true,
                                 headers: imageHeaders,
                                 errorBuilder: (ctx, err, st) =>
                                     const SizedBox.shrink(),
@@ -613,7 +639,9 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
                             child: Image.network(
                               data.imageUrl.toString(),
                               width: double.infinity,
+                              cacheWidth: bannerCacheW,
                               fit: BoxFit.cover,
+                              gaplessPlayback: true,
                               headers: imageHeaders,
                               errorBuilder: (ctx, err, st) =>
                                   const SizedBox.shrink(),

@@ -1338,6 +1338,11 @@ class _ChatPageState extends State<ChatPage> {
     try {
       await _voiceRecorder.start();
       if (!mounted) return;
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)) {
+        HapticFeedback.lightImpact();
+      }
       _voiceTimer?.cancel();
       setState(() {
         _recordingVoice = true;
@@ -2927,6 +2932,9 @@ class _EventRowState extends State<_EventRow> {
   }
 
   Future<void> _toggleReaction(ReactionSummary summary) async {
+    if (_isTouchPlatform) {
+      HapticFeedback.selectionClick();
+    }
     await _react(summary.key);
   }
 
@@ -3308,6 +3316,7 @@ class _EventRowState extends State<_EventRow> {
           ?quote,
           _SwipeReply(
             enabled: MediaQuery.sizeOf(context).width < 700,
+            fromRight: widget.own,
             onReply: () => widget.onReply(event),
             child: GestureDetector(
               onLongPress: () => _openActionsFromTouch(context),
@@ -4492,15 +4501,21 @@ class _HoverActionBar extends StatelessWidget {
   }
 }
 
-/// Swipe a message to the right to reply, like Telegram/WhatsApp.
+/// Swipe a message horizontally to reply, like Telegram/WhatsApp.
+///
+/// Set [fromRight] to `true` for right-aligned own bubbles so swiping left
+/// moves toward the center of the screen instead of clipping off the right
+/// edge.
 class _SwipeReply extends StatefulWidget {
   const _SwipeReply({
     required this.enabled,
     required this.onReply,
     required this.child,
+    this.fromRight = false,
   });
 
   final bool enabled;
+  final bool fromRight;
   final VoidCallback onReply;
   final Widget child;
 
@@ -4514,21 +4529,33 @@ class _SwipeReplyState extends State<_SwipeReply> {
 
   double _dx = 0;
   bool _dragging = false;
+  bool _crossedThreshold = false;
 
   void _start(DragStartDetails details) {
     if (!widget.enabled) return;
+    _crossedThreshold = false;
     setState(() => _dragging = true);
   }
 
   void _update(DragUpdateDetails details) {
     if (!widget.enabled) return;
-    final next = (_dx + details.delta.dx).clamp(0.0, _max);
+    final next = widget.fromRight
+        ? (_dx + details.delta.dx).clamp(-_max, 0.0)
+        : (_dx + details.delta.dx).clamp(0.0, _max);
+    final crossed = next.abs() >= _threshold;
+    if (crossed && !_crossedThreshold) {
+      _crossedThreshold = true;
+      HapticFeedback.selectionClick();
+    } else if (!crossed && _crossedThreshold) {
+      _crossedThreshold = false;
+    }
     if (next != _dx) setState(() => _dx = next);
   }
 
   void _end(DragEndDetails details) {
     if (!widget.enabled) return;
-    final trigger = _dx >= _threshold;
+    final trigger = _dx.abs() >= _threshold;
+    _crossedThreshold = false;
     setState(() {
       _dx = 0;
       _dragging = false;
@@ -4541,6 +4568,7 @@ class _SwipeReplyState extends State<_SwipeReply> {
 
   void _cancel() {
     if (!widget.enabled) return;
+    _crossedThreshold = false;
     setState(() {
       _dx = 0;
       _dragging = false;
@@ -4549,12 +4577,13 @@ class _SwipeReplyState extends State<_SwipeReply> {
 
   @override
   Widget build(BuildContext context) {
-    final progress = (_dx / _threshold).clamp(0.0, 1.0);
+    final progress = (_dx.abs() / _threshold).clamp(0.0, 1.0);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned(
-          left: 4,
+          left: widget.fromRight ? null : 4,
+          right: widget.fromRight ? 4 : null,
           top: 0,
           bottom: 0,
           child: Center(

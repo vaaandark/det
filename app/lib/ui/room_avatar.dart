@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../core/network_monitor.dart';
 import 'format.dart';
 
 /// Room avatar with a graceful initials fallback. Uses authenticated media.
@@ -87,27 +88,55 @@ class MatrixAvatar extends StatefulWidget {
 
 class _MatrixAvatarState extends State<MatrixAvatar> {
   Future<Uri>? _future;
+  Uri? _lastUri;
+  bool _failed = false;
+  int _retryAttempt = 0;
 
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnect);
     _update();
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnect);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant MatrixAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mxc != widget.mxc || oldWidget.size != widget.size) {
+      _failed = false;
       _update();
     }
+  }
+
+  void _onReconnect() {
+    if (!mounted || !_failed) return;
+    final uri = _lastUri;
+    if (uri != null) {
+      final token = widget.client.accessToken;
+      NetworkImage(
+        uri.toString(),
+        headers: token == null ? null : {'authorization': 'Bearer $token'},
+      ).evict();
+    }
+    setState(() {
+      _failed = false;
+      _retryAttempt++;
+      _update();
+    });
   }
 
   void _update() {
     final mxc = widget.mxc;
     _future = mxc?.getThumbnailUri(
       widget.client,
-      width: (widget.size * 2).round(),
-      height: (widget.size * 2).round(),
+      width: (widget.size * 3).round(),
+      height: (widget.size * 3).round(),
     );
   }
 
@@ -122,24 +151,38 @@ class _MatrixAvatarState extends State<MatrixAvatar> {
     final future = _future;
     if (future == null) return fallback;
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheW = (widget.size * dpr).round().clamp(48, 384);
+
     return FutureBuilder<Uri>(
       future: future,
       builder: (context, snapshot) {
         final uri = snapshot.data;
         if (uri == null) return fallback;
+        _lastUri = uri;
+        final token = widget.client.accessToken;
         return ClipRRect(
           borderRadius: BorderRadius.circular(widget.radius),
           child: Image.network(
             uri.toString(),
+            key: ValueKey('${uri.toString()}#$_retryAttempt'),
             width: widget.size,
             height: widget.size,
+            cacheWidth: cacheW,
             fit: BoxFit.cover,
-            headers: {'authorization': 'Bearer ${widget.client.accessToken}'},
+            gaplessPlayback: true,
+            headers: token == null ? null : {'authorization': 'Bearer $token'},
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-              if (wasSynchronouslyLoaded || frame != null) return child;
+              if (wasSynchronouslyLoaded || frame != null) {
+                _failed = false;
+                return child;
+              }
               return fallback;
             },
-            errorBuilder: (context, error, stack) => fallback,
+            errorBuilder: (context, error, stack) {
+              _failed = true;
+              return fallback;
+            },
           ),
         );
       },

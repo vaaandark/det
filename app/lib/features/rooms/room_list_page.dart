@@ -83,6 +83,7 @@ class _RoomListPageState extends State<RoomListPage> {
   bool _paletteOpen = false;
   bool _restoredLastRoom = false;
   bool _lowPriorityExpanded = false;
+  String? _deferredOpenRoomId;
   AppUpdateInfo? _availableUpdate;
   bool _checkingUpdates = false;
   static bool _startupUpdateChecked = false;
@@ -539,6 +540,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
       _seeded = true;
       setState(() {});
+      _tryOpenDeferredRoom();
       _restoreLastRoom();
       return;
     }
@@ -564,6 +566,7 @@ class _RoomListPageState extends State<RoomListPage> {
       }
     }
     setState(() {});
+    _tryOpenDeferredRoom();
     _restoreLastRoom();
   }
 
@@ -633,8 +636,25 @@ class _RoomListPageState extends State<RoomListPage> {
   void _openRoomById(String roomId) {
     if (!mounted) return;
     final room = widget.client.getRoomById(RoomId(roomId));
-    if (room == null) return;
+    if (room == null) {
+      // Cold-start notification tap may fire before initial sync populates the
+      // room list; keep it pending until _handleSync() sees the room.
+      _deferredOpenRoomId = roomId;
+      return;
+    }
+    _deferredOpenRoomId = null;
     _openRoom(room);
+  }
+
+  void _tryOpenDeferredRoom() {
+    final pendingId = _deferredOpenRoomId;
+    if (pendingId == null || !mounted) return;
+    final room = widget.client.getRoomById(RoomId(pendingId));
+    if (room == null) return;
+    _deferredOpenRoomId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openRoom(room);
+    });
   }
 
   Future<void> _toggleNotifications() async {
