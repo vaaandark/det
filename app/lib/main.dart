@@ -9,12 +9,14 @@ import 'core/notifications.dart';
 import 'core/proxy_config.dart';
 import 'core/push_service.dart';
 import 'core/settings.dart';
+import 'core/temp_cleanup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await DetNotifications.init();
   unawaited(PushService.init());
+  unawaited(pruneStaleTempFiles());
   final accounts = await AccountManager.load();
   final settings = await AppSettings.load();
   await DetProxy.apply(settings);

@@ -14,6 +14,7 @@ import 'core/notifications.dart';
 import 'core/settings.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
+import 'features/chat/attachments.dart' show clearAttachmentCache;
 import 'features/login/login_page.dart';
 import 'features/rooms/room_list_page.dart';
 import 'features/settings/app_lock_screen.dart';
@@ -96,6 +97,9 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
       _error = null;
     });
 
+    if (previous != null) {
+      clearAttachmentCache();
+    }
     // Reopening the same account would share the sqlite handle, so close it
     // first instead of opening a second client on top of it.
     if (previous != null && _account?.id == account.id) {
@@ -172,6 +176,7 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
   }
 
   Future<void> _afterLogout({String? loggedOutId}) async {
+    clearAttachmentCache();
     final manager = widget.manager;
     if (manager.accounts.isEmpty) {
       await _open(Account(id: 'default', userId: '', homeserver: ''));

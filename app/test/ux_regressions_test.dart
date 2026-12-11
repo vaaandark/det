@@ -15,6 +15,7 @@ import 'package:det/core/push_service_io.dart';
 import 'package:det/core/qr_scanner.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
+import 'package:det/core/temp_cleanup_io.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/core/web_title.dart';
 import 'package:det/features/chat/attachments.dart';
@@ -3967,6 +3968,190 @@ void main() {
           'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver',
         ),
       );
+    },
+  );
+
+  test('AppUpdater prefers matching Android ABI split APK and falls back to universal', () {
+    final splitRelease = <String, dynamic>{
+      'tag_name': 'v0.2.19',
+      'html_url': 'https://github.com/vaaandark/det/releases/tag/v0.2.19',
+      'body': 'Split ABI release',
+      'assets': [
+        {
+          'name': 'det-android.apk',
+          'browser_download_url': 'https://github.com/vaaandark/det/releases/download/v0.2.19/det-android.apk',
+          'size': 170000000,
+        },
+        {
+          'name': 'det-android-arm64.apk',
+          'browser_download_url': 'https://github.com/vaaandark/det/releases/download/v0.2.19/det-android-arm64.apk',
+          'size': 55000000,
+        },
+        {
+          'name': 'det-android-armeabi-v7a.apk',
+          'browser_download_url': 'https://github.com/vaaandark/det/releases/download/v0.2.19/det-android-armeabi-v7a.apk',
+          'size': 50000000,
+        },
+      ],
+    };
+
+    final arm64 = AppUpdater.parseReleaseJson(
+      splitRelease,
+      currentVersion: '0.2.18',
+      isWebOverride: false,
+      platformOverride: TargetPlatform.android,
+      androidAbis: const ['arm64-v8a', 'armeabi-v7a'],
+    );
+    expect(arm64.platformAsset?.name, 'det-android-arm64.apk');
+
+    final armv7 = AppUpdater.parseReleaseJson(
+      splitRelease,
+      currentVersion: '0.2.18',
+      isWebOverride: false,
+      platformOverride: TargetPlatform.android,
+      androidAbis: const ['armeabi-v7a'],
+    );
+    expect(armv7.platformAsset?.name, 'det-android-armeabi-v7a.apk');
+
+    final fallback = AppUpdater.parseReleaseJson(
+      splitRelease,
+      currentVersion: '0.2.18',
+      isWebOverride: false,
+      platformOverride: TargetPlatform.android,
+      androidAbis: const ['x86_64'],
+    );
+    expect(fallback.platformAsset?.name, 'det-android.apk');
+  });
+
+  test(
+    'Attachment cache enforces LRU byte and entry budgets and clears cleanly',
+    () {
+      clearAttachmentCache();
+      configureAttachmentCacheForTest(
+        maxEntries: 3,
+        maxBytes: 10,
+        maxSingleBytes: 10,
+      );
+      addTearDown(() {
+        configureAttachmentCacheForTest();
+        clearAttachmentCache();
+      });
+
+      MatrixFile fileOf(int size, String name) =>
+          MatrixFile(bytes: Uint8List(size), name: name);
+
+      primeAttachmentCache('a', fileOf(4, 'a.bin'));
+      primeAttachmentCache('b', fileOf(4, 'b.bin'));
+      expect(attachmentCacheEntryCount, 2);
+      expect(attachmentCacheByteSize, 8);
+
+      // Adding 4 more bytes exceeds maxBytes (10), evicting oldest ('a').
+      primeAttachmentCache('c', fileOf(4, 'c.bin'));
+      expect(attachmentCacheEntryCount, 2);
+      expect(attachmentCacheByteSize, 8);
+
+      // Clearing resets entries and byte accounting.
+      clearAttachmentCache();
+      expect(attachmentCacheEntryCount, 0);
+      expect(attachmentCacheByteSize, 0);
+    },
+  );
+
+  test(
+    'Sync update filters skip unrelated ticks and detect room/emote changes',
+    () {
+      final keepalive = SyncUpdate(nextBatch: 's1');
+      expect(syncUpdateHasRoomListChanges(keepalive), isFalse);
+      expect(syncUpdateTouchesRoom(keepalive, '!r1:example.org'), isFalse);
+      expect(
+        syncUpdateTouchesEmotePacks(keepalive, '!r1:example.org'),
+        isFalse,
+      );
+
+      final otherRoom = SyncUpdate(
+        nextBatch: 's2',
+        rooms: RoomsUpdate(join: {'!other:example.org': JoinedRoomUpdate()}),
+      );
+      expect(syncUpdateHasRoomListChanges(otherRoom), isTrue);
+      expect(syncUpdateTouchesRoom(otherRoom, '!r1:example.org'), isFalse);
+
+      final targetRoom = SyncUpdate(
+        nextBatch: 's3',
+        rooms: RoomsUpdate(
+          join: {
+            '!r1:example.org': JoinedRoomUpdate(
+              state: [
+                MatrixEvent(
+                  type: 'im.ponies.room_emotes',
+                  eventId: EventId(r'$e1'),
+                  senderId: UserId('@alice:example.org'),
+                  originServerTs: DateTime.utc(2026),
+                  content: const {},
+                ),
+              ],
+            ),
+          },
+        ),
+      );
+      expect(syncUpdateTouchesRoom(targetRoom, '!r1:example.org'), isTrue);
+      expect(
+        syncUpdateTouchesEmotePacks(targetRoom, '!r1:example.org'),
+        isTrue,
+      );
+
+      final userEmotes = SyncUpdate(
+        nextBatch: 's4',
+        accountData: [
+          BasicEvent(type: 'im.ponies.user_emotes', content: const {}),
+        ],
+      );
+      expect(syncUpdateHasRoomListChanges(userEmotes), isTrue);
+      expect(
+        syncUpdateTouchesEmotePacks(userEmotes, '!r1:example.org'),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'pruneStaleTempFilesInDir removes only stale det temp artifacts',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('det_cleanup_test_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+
+      final now = DateTime.utc(2026, 12, 12, 12, 0);
+      final oldTime = now.subtract(const Duration(hours: 30));
+      final freshTime = now.subtract(const Duration(hours: 2));
+
+      Future<File> touch(String relPath, DateTime mtime) async {
+        final f = File('${dir.path}/$relPath');
+        await f.parent.create(recursive: true);
+        await f.writeAsBytes(const [1, 2, 3]);
+        await f.setLastModified(mtime);
+        return f;
+      }
+
+      final oldPick = await touch('det_pick_old.jpg', oldTime);
+      final freshShare = await touch('det_share_fresh.png', freshTime);
+      final foreignOld = await touch('other_app_cache.tmp', oldTime);
+      final oldMedia = await touch('det_media/old_video.mp4', oldTime);
+      final freshMedia = await touch('det_media/fresh_voice.m4a', freshTime);
+      final oldApk = await touch('updates/det-android-arm64.apk', oldTime);
+
+      final removed = await pruneStaleTempFilesInDir(
+        dir,
+        maxAge: const Duration(hours: 24),
+        now: now,
+      );
+      expect(removed, 3);
+      expect(await oldPick.exists(), isFalse);
+      expect(await oldMedia.exists(), isFalse);
+      expect(await oldApk.exists(), isFalse);
+      expect(await freshShare.exists(), isTrue);
+      expect(await foreignOld.exists(), isTrue);
+      expect(await freshMedia.exists(), isTrue);
     },
   );
 }
