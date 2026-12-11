@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
@@ -44,6 +45,18 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    super.dispose();
+  }
+
+  void _onReconnected() {
+    if (!mounted || _loading || _error == null) return;
     _load();
   }
 
@@ -269,189 +282,206 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: palette.line),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MatrixAvatar(
-                      client: widget.client,
-                      id: widget.spaceId,
-                      label: title,
-                      mxc: avatarMxc,
-                      size: 62,
-                      radius: 16,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title, style: textTheme.titleLarge),
-                          if (root?.canonicalAlias != null) ...[
-                            const SizedBox(height: 3),
-                            Text(
-                              root!.canonicalAlias!,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                              ),
-                            ),
-                          ],
-                          if (topic.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              topic,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: palette.text,
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 6,
-                            children: [
-                              if (memberCount > 0)
-                                _StatPill(
-                                  icon: Icons.people_outline,
-                                  label: '$memberCount ${context.l10n.members}',
-                                ),
-                              _StatPill(
-                                icon: Icons.tag,
-                                label: '${rooms.length}',
-                              ),
-                              if (subSpaces.isNotEmpty)
-                                _StatPill(
-                                  icon: Icons.workspaces_outlined,
-                                  label: '${subSpaces.length}',
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Center(
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                )
-              else if (_error != null)
+          child: RefreshIndicator(
+            onRefresh: () => _load(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+              children: [
                 Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: palette.danger.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: palette.danger.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    '$_error',
-                    style: TextStyle(color: palette.danger, fontSize: 13),
-                  ),
-                )
-              else if (subSpaces.isEmpty && rooms.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(28),
+                  padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: palette.surface,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: palette.line),
                   ),
-                  child: Center(
-                    child: Text(
-                      context.l10n.emptySpaceLobby,
-                      style: textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else ...[
-                if (subSpaces.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4, bottom: 8),
-                    child: Text(
-                      '${context.l10n.subSpaces} · ${subSpaces.length}',
-                      style: textTheme.titleSmall,
-                    ),
-                  ),
-                  for (final sub in subSpaces) ...[
-                    _SpaceItemCard(
-                      client: widget.client,
-                      chunk: sub,
-                      meta: meta[sub.roomId],
-                      isSubSpace: true,
-                      joining: _joining.contains(sub.roomId),
-                      onOpen: () => _openSubSpace(sub),
-                      onJoin: () => _joinRoom(sub, meta[sub.roomId]?.via ?? []),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  const SizedBox(height: 12),
-                ],
-                if (rooms.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4, bottom: 8),
-                    child: Text(
-                      '${context.l10n.spaceRooms} · ${rooms.length}',
-                      style: textTheme.titleSmall,
-                    ),
-                  ),
-                  for (final item in rooms) ...[
-                    _SpaceItemCard(
-                      client: widget.client,
-                      chunk: item,
-                      meta: meta[item.roomId],
-                      isSubSpace: false,
-                      joining: _joining.contains(item.roomId),
-                      onOpen: () {
-                        final local = widget.client.getRoomById(
-                          RoomId(item.roomId),
-                        );
-                        if (local != null) _openJoinedRoom(local);
-                      },
-                      onJoin: () =>
-                          _joinRoom(item, meta[item.roomId]?.via ?? []),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ],
-                if (_nextBatch != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Center(
-                      child: _loadingMore
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : OutlinedButton(
-                              onPressed: () => _load(more: true),
-                              child: Text(context.l10n.loadMore),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MatrixAvatar(
+                        client: widget.client,
+                        id: widget.spaceId,
+                        label: title,
+                        mxc: avatarMxc,
+                        size: 62,
+                        radius: 16,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: textTheme.titleLarge),
+                            if (root?.canonicalAlias != null) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                root!.canonicalAlias!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ],
+                            if (topic.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                topic,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: palette.text,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 6,
+                              children: [
+                                if (memberCount > 0)
+                                  _StatPill(
+                                    icon: Icons.people_outline,
+                                    label:
+                                        '$memberCount ${context.l10n.members}',
+                                  ),
+                                _StatPill(
+                                  icon: Icons.tag,
+                                  label: '${rooms.length}',
+                                ),
+                                if (subSpaces.isNotEmpty)
+                                  _StatPill(
+                                    icon: Icons.workspaces_outlined,
+                                    label: '${subSpaces.length}',
+                                  ),
+                              ],
                             ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (_error != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: palette.danger.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: palette.danger.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      '$_error',
+                      style: TextStyle(color: palette.danger, fontSize: 13),
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _load(),
+                      icon: const Icon(Icons.refresh, size: 17),
+                      label: Text(context.l10n.retry),
+                    ),
+                  ),
+                ] else if (subSpaces.isEmpty && rooms.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(28),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: palette.line),
+                    ),
+                    child: Center(
+                      child: Text(
+                        context.l10n.emptySpaceLobby,
+                        style: textTheme.bodySmall,
+                      ),
+                    ),
+                  )
+                else ...[
+                  if (subSpaces.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 8),
+                      child: Text(
+                        '${context.l10n.subSpaces} · ${subSpaces.length}',
+                        style: textTheme.titleSmall,
+                      ),
+                    ),
+                    for (final sub in subSpaces) ...[
+                      _SpaceItemCard(
+                        client: widget.client,
+                        chunk: sub,
+                        meta: meta[sub.roomId],
+                        isSubSpace: true,
+                        joining: _joining.contains(sub.roomId),
+                        onOpen: () => _openSubSpace(sub),
+                        onJoin: () =>
+                            _joinRoom(sub, meta[sub.roomId]?.via ?? []),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                  if (rooms.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 8),
+                      child: Text(
+                        '${context.l10n.spaceRooms} · ${rooms.length}',
+                        style: textTheme.titleSmall,
+                      ),
+                    ),
+                    for (final item in rooms) ...[
+                      _SpaceItemCard(
+                        client: widget.client,
+                        chunk: item,
+                        meta: meta[item.roomId],
+                        isSubSpace: false,
+                        joining: _joining.contains(item.roomId),
+                        onOpen: () {
+                          final local = widget.client.getRoomById(
+                            RoomId(item.roomId),
+                          );
+                          if (local != null) _openJoinedRoom(local);
+                        },
+                        onJoin: () =>
+                            _joinRoom(item, meta[item.roomId]?.via ?? []),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ],
+                  if (_nextBatch != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Center(
+                        child: _loadingMore
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : OutlinedButton(
+                                onPressed: () => _load(more: true),
+                                child: Text(context.l10n.loadMore),
+                              ),
+                      ),
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

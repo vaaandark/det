@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
@@ -25,7 +26,12 @@ class _MembersDrawerState extends State<MembersDrawer> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _loadParticipants();
+  }
+
+  void _onReconnected() {
+    if (mounted) _loadParticipants();
   }
 
   @override
@@ -45,6 +51,7 @@ class _MembersDrawerState extends State<MembersDrawer> {
 
   @override
   void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     _search.dispose();
     super.dispose();
   }
@@ -163,13 +170,19 @@ class _MembersDrawerState extends State<MembersDrawer> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 16),
-              children: [
-                section(context.l10n.roleAdmin, admins),
-                section(context.l10n.roleModerator, mods),
-                section(context.l10n.roleMember, regular),
-              ],
+            child: RefreshIndicator(
+              onRefresh: _loadParticipants,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(bottom: 16),
+                children: [
+                  section(context.l10n.roleAdmin, admins),
+                  section(context.l10n.roleModerator, mods),
+                  section(context.l10n.roleMember, regular),
+                ],
+              ),
             ),
           ),
         ],

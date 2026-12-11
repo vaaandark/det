@@ -54,14 +54,17 @@ class AppUpdateDialog extends StatefulWidget {
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
 }
 
-class _AppUpdateDialogState extends State<AppUpdateDialog> {
+class _AppUpdateDialogState extends State<AppUpdateDialog>
+    with WidgetsBindingObserver {
   _UpdatePhase _phase = _UpdatePhase.idle;
   int _received = 0;
   int _total = 0;
   String? _savedPath;
+  String? _downloadedApkPath;
   String? _errorMessage;
   bool _cancelled = false;
   bool _canSelfUpdateDesktop = false;
+  bool _awaitingInstallPermission = false;
 
   AppUpdateInfo get _info => widget.info;
 
@@ -70,6 +73,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final override = widget.canSelfUpdateOverride;
     if (override != null) {
       _canSelfUpdateDesktop = override;
@@ -79,6 +83,16 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           setState(() => _canSelfUpdateDesktop = ok);
         }
       });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _awaitingInstallPermission &&
+        _downloadedApkPath != null) {
+      _awaitingInstallPermission = false;
+      unawaited(_installCachedApk());
     }
   }
 
@@ -93,13 +107,44 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _cancelled = true;
     super.dispose();
+  }
+
+  Future<void> _installCachedApk() async {
+    final path = _downloadedApkPath;
+    if (path == null || !mounted) return;
+    setState(() {
+      _phase = _UpdatePhase.installing;
+      _errorMessage = null;
+    });
+    try {
+      await AppUpdater.installAndroidApk(path);
+      if (mounted) {
+        setState(() => _phase = _UpdatePhase.idle);
+      }
+    } on InstallPermissionRequiredException {
+      if (!mounted) return;
+      setState(() => _phase = _UpdatePhase.needsPermission);
+    } catch (error) {
+      if (!mounted) return;
+      // Clear cached path if the file disappeared so the next tap re-downloads.
+      _downloadedApkPath = null;
+      setState(() {
+        _phase = _UpdatePhase.failed;
+        _errorMessage = '$error';
+      });
+    }
   }
 
   Future<void> _startDownload() async {
     if (!_canDirectDownload) {
       await _openReleasePage();
+      return;
+    }
+    if (AppUpdater.isAndroid && _downloadedApkPath != null) {
+      await _installCachedApk();
       return;
     }
     _cancelled = false;
@@ -132,11 +177,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       if (!mounted || _cancelled) return;
 
       if (AppUpdater.isAndroid) {
-        setState(() => _phase = _UpdatePhase.installing);
-        await AppUpdater.installAndroidApk(downloaded.filePath);
-        if (mounted) {
-          setState(() => _phase = _UpdatePhase.idle);
-        }
+        _downloadedApkPath = downloaded.filePath;
+        await _installCachedApk();
       } else if (selfUpdate) {
         await AppUpdater.installDesktopUpdateAndRestart(
           downloaded.filePath,
@@ -388,8 +430,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         else if (_phase == _UpdatePhase.needsPermission)
           FilledButton(
             onPressed: () async {
+              _awaitingInstallPermission = true;
               await AppUpdater.openInstallUnknownAppsSettings();
-              if (mounted) {
+              if (mounted && _phase == _UpdatePhase.needsPermission) {
                 setState(() => _phase = _UpdatePhase.idle);
               }
             },
