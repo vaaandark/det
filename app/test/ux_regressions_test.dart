@@ -2662,4 +2662,121 @@ void main() {
     const email = 'contact alice@example.org';
     expect(detectAutocompleteTrigger(email, email.length), isNull);
   });
+
+  test('deleteLastGraphemeAtSelection deletes complex emojis, flags, and ranges cleanly', () {
+    const family = 'hi 👨‍👩‍👧‍👦';
+    final afterFamily = deleteLastGraphemeAtSelection(
+      const TextEditingValue(
+        text: family,
+        selection: TextSelection.collapsed(offset: family.length),
+      ),
+    );
+    expect(afterFamily.text, 'hi ');
+    expect(afterFamily.selection.baseOffset, 3);
+
+    const flagMiddle = 'a🇨🇳b';
+    final afterFlag = deleteLastGraphemeAtSelection(
+      TextEditingValue(
+        text: flagMiddle,
+        selection: TextSelection.collapsed(offset: 'a🇨🇳'.length),
+      ),
+    );
+    expect(afterFlag.text, 'ab');
+    expect(afterFlag.selection.baseOffset, 1);
+
+    const ranged = TextEditingValue(
+      text: 'hello world',
+      selection: TextSelection(baseOffset: 1, extentOffset: 5),
+    );
+    final afterRange = deleteLastGraphemeAtSelection(ranged);
+    expect(afterRange.text, 'h world');
+    expect(afterRange.selection.baseOffset, 1);
+
+    const unfocused = TextEditingValue(text: 'ok😀');
+    final afterUnfocused = deleteLastGraphemeAtSelection(unfocused);
+    expect(afterUnfocused.text, 'ok');
+  });
+
+  testWidgets(
+    'ChatPage mobile emoji picker docks inline below composer so input stays visible',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = (await tester.runAsync(
+        () => _makeClient('det_ux_inline_emoji'),
+      ))!;
+      final room = Room(
+        id: RoomId('!inline_emoji:example.org'),
+        client: client,
+      );
+      final settings = AppSettings(
+        themeId: DetThemeId.lime,
+        themeMode: ThemeMode.light,
+        locale: const Locale('zh'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: AppSettingsScope(
+            settings: settings,
+            child: ChatPage(room: room),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final composerField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '发送消息',
+      );
+      expect(composerField, findsOneWidget);
+
+      await tester.enterText(composerField, 'hi 👨‍👩‍👧‍👦');
+      await tester.pump();
+
+      // Open mobile emoji picker: it must dock inline BELOW the composer so
+      // the text field and Send button remain visible above it.
+      await tester.tap(find.byIcon(Icons.emoji_emotions_outlined));
+      await tester.pump();
+      await tester.pump();
+
+      final panelFinder = find.byKey(const ValueKey('inline_emoji_panel'));
+      expect(panelFinder, findsOneWidget);
+      expect(find.byType(EmojiBoard), findsOneWidget);
+      expect(composerField, findsOneWidget);
+      expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
+      expect(find.byIcon(Icons.keyboard_outlined), findsOneWidget);
+
+      final composerRect = tester.getRect(composerField);
+      final panelRect = tester.getRect(panelFinder);
+      expect(composerRect.bottom, lessThanOrEqualTo(panelRect.top));
+
+      // Backspace button removes the whole ZWJ emoji grapheme in one tap.
+      await tester.tap(find.byKey(const ValueKey('emoji_board_backspace')));
+      await tester.pump();
+      final fieldWidget = tester.widget<TextField>(composerField);
+      expect(fieldWidget.controller?.text, 'hi ');
+
+      // Even if emoji search opens the soft keyboard, layout stays overflow-free.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pump();
+
+      // Tapping the keyboard icon closes the inline emoji panel.
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pump();
+      expect(panelFinder, findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
 }

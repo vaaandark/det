@@ -95,6 +95,34 @@ Future<void> showEmojiPicker({
   );
 }
 
+/// Deletes the selected range, or the single user-perceived grapheme cluster
+/// (including multi-codepoint ZWJ emojis and flag sequences) immediately before
+/// the cursor.
+TextEditingValue deleteLastGraphemeAtSelection(TextEditingValue value) {
+  final text = value.text;
+  if (text.isEmpty) return value;
+  final selection = value.selection;
+  final rawStart = selection.isValid ? selection.start : text.length;
+  final rawEnd = selection.isValid ? selection.end : text.length;
+  final start = rawStart.clamp(0, text.length);
+  final end = rawEnd.clamp(start, text.length);
+  if (start != end) {
+    final next = text.replaceRange(start, end, '');
+    return TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start),
+    );
+  }
+  if (start == 0) return value;
+  final prefix = text.substring(0, start);
+  final suffix = text.substring(start);
+  final shortened = prefix.characters.skipLast(1).toString();
+  return TextEditingValue(
+    text: '$shortened$suffix',
+    selection: TextSelection.collapsed(offset: shortened.length),
+  );
+}
+
 class EmojiBoard extends StatefulWidget {
   const EmojiBoard({
     super.key,
@@ -104,6 +132,8 @@ class EmojiBoard extends StatefulWidget {
     required this.onPacksChanged,
     required this.onDismiss,
     this.closeOnText = true,
+    this.height = 374,
+    this.onBackspace,
   });
 
   final Room room;
@@ -112,9 +142,19 @@ class EmojiBoard extends StatefulWidget {
   final ValueChanged<ImagePacks> onPacksChanged;
   final VoidCallback onDismiss;
 
-  /// When `false` (mobile bottom sheet), tapping an emoji inserts it without
-  /// closing the sheet so users can tap multiple emojis in a row.
+  /// When `false` (inline mobile panel / mobile bottom sheet), tapping an emoji
+  /// inserts it without closing the panel so users can tap multiple emojis in a
+  /// row while watching the composer update live.
   final bool closeOnText;
+
+  /// Fixed height of the board container. Inline mobile panels scale this with
+  /// the available viewport height so both the composer and emoji grid fit even
+  /// when the emoji search keyboard opens.
+  final double height;
+
+  /// Optional backspace callback shown on the bottom toolbar for inline panels
+  /// where the system keyboard is hidden.
+  final VoidCallback? onBackspace;
 
   @override
   State<EmojiBoard> createState() => _EmojiBoardState();
@@ -476,7 +516,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
       child: Focus(
         autofocus: isDesktopUi(context),
         child: SizedBox(
-          height: 374,
+          height: widget.height,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -526,12 +566,30 @@ class _EmojiBoardState extends State<EmojiBoard> {
                             : const Icon(Icons.add_photo_alternate_outlined),
                         color: context.det.accent,
                       ),
+                    if (widget.onBackspace != null)
+                      IconButton(
+                        key: const ValueKey('emoji_board_backspace'),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          widget.onBackspace!();
+                        },
+                        tooltip: context.l10n.backspace,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.backspace_outlined, size: 19),
+                        color: context.det.textDim,
+                      ),
                     if (!widget.closeOnText)
                       IconButton(
+                        key: const ValueKey('emoji_board_close'),
                         onPressed: widget.onDismiss,
                         tooltip: context.l10n.close,
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.check_rounded, size: 20),
+                        icon: Icon(
+                          widget.onBackspace != null
+                              ? Icons.keyboard_arrow_down_rounded
+                              : Icons.check_rounded,
+                          size: 21,
+                        ),
                         color: context.det.accent,
                       ),
                   ],
@@ -655,7 +713,9 @@ class _EmojiBoardState extends State<EmojiBoard> {
               ),
             ),
           ),
-        if (!searching && RecentEmojis.instance.emojis.isNotEmpty)
+        if (!searching &&
+            widget.height >= 210 &&
+            RecentEmojis.instance.emojis.isNotEmpty)
           SizedBox(
             height: 36,
             child: ListView.builder(
