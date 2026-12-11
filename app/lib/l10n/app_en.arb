@@ -1129,5 +1129,26 @@
     }
   },
   "liveLocationStop": "Stop",
-  "openSystemSettings": "Open settings"
+  "openSystemSettings": "Open settings",
+  "syncEngineTitle": "Sync engine",
+  "syncEngineSlidingSync": "MSC4186 Sliding Sync",
+  "syncEngineStandard": "Standard /sync",
+  "syncEngineAutoPrefer": "Auto (prefer Sliding Sync)",
+  "syncEngineAutoHint": "Uses MSC4186 when supported by your homeserver and falls back automatically.",
+  "syncEngineWindow": "Window 0–{end}",
+  "@syncEngineWindow": {
+    "placeholders": {
+      "end": {
+        "type": "int"
+      }
+    }
+  },
+  "syncEngineSubscriptions": "{count} active subscriptions",
+  "@syncEngineSubscriptions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

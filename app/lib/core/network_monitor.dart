@@ -14,6 +14,7 @@ import 'package:matrix/matrix.dart';
 
 import 'network_bridge.dart';
 import 'proxy_config.dart';
+import 'sliding_sync.dart';
 
 /// High-level connectivity state surfaced to the UI.
 enum SyncConnectionState {
@@ -416,7 +417,25 @@ class DetNetworkController extends ChangeNotifier {
       });
     }
     var succeeded = false;
+    final useSlidingSync = SlidingSyncController.instance.isSlidingSyncActive;
     try {
+      if (useSlidingSync) {
+        // Sliding Sync owns its own long-poll socket; reset connections and
+        // wake its poll loop without re-enabling the built-in standard /sync.
+        DetProxy.resetConnections();
+        if (!client.isLogged()) return;
+        SlidingSyncController.instance.reconnectNow();
+        succeeded = true;
+        _consecutiveErrors = 0;
+        _lastError = null;
+        final recovered =
+            _hadSyncInterruption || _state != SyncConnectionState.connected;
+        _hadSyncInterruption = false;
+        if (recovered) {
+          reconnectEpoch.value++;
+        }
+        return;
+      }
       // 1. Stop the old sync loop first, then force-close dead keep-alive sockets.
       await client.abortSync();
       DetProxy.resetConnections();
@@ -454,7 +473,7 @@ class DetNetworkController extends ChangeNotifier {
       // succeeded; on failure keep backgroundSync paused so our fast retry
       // timer and Android NetworkCallback drive clean retries without fighting
       // a hung 30s SDK sync loop.
-      if (succeeded && client.isLogged() && _isOnline) {
+      if (!useSlidingSync && succeeded && client.isLogged() && _isOnline) {
         client.backgroundSync = true;
       }
     }

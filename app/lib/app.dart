@@ -12,6 +12,7 @@ import 'core/det_client.dart';
 import 'core/network_monitor.dart';
 import 'core/notifications.dart';
 import 'core/settings.dart';
+import 'core/sliding_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
 import 'features/chat/attachments.dart' show clearAttachmentCache;
@@ -65,6 +66,7 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
     _loginSub?.cancel();
     final client = _client;
     if (client != null) {
+      unawaited(SlidingSyncController.instance.detach());
       DetNetworkController.instance.detach(client);
       client.dispose();
     }
@@ -98,6 +100,7 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
     });
 
     if (previous != null) {
+      await SlidingSyncController.instance.detach();
       clearAttachmentCache();
     }
     // Reopening the same account would share the sqlite handle, so close it
@@ -133,6 +136,13 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
 
       created = null;
       DetNetworkController.instance.attach(client);
+      unawaited(
+        SlidingSyncController.instance.attach(
+          client,
+          accountId: account.id,
+          mode: widget.settings.syncTransportMode,
+        ),
+      );
       setState(() {
         _client = client;
         _account = account;

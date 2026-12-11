@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/settings.dart';
+import '../../core/sliding_sync.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
+import '../../ui/det_switch.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 
@@ -373,11 +377,146 @@ class _DevToolsPageState extends State<DevToolsPage> {
     );
   }
 
+  Widget _syncEngineCard(BuildContext context) {
+    final palette = context.det;
+    final settings = AppSettingsScope.maybeOf(context);
+    final controller = SlidingSyncController.instance;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final isSliding = controller.isSlidingSyncActive;
+        final autoMode =
+            (settings?.syncTransportMode ?? controller.mode) ==
+            SyncTransportMode.auto;
+        final total = controller.totalRoomsCount;
+        final windowText = total != null
+            ? '${context.l10n.syncEngineWindow(controller.roomRangeEnd)} / $total'
+            : context.l10n.syncEngineWindow(controller.roomRangeEnd);
+        final details = <String>[
+          if (isSliding) windowText,
+          if (isSliding)
+            context.l10n.syncEngineSubscriptions(
+              controller.subscribedRoomIds.length,
+            ),
+          if (isSliding && controller.pos != null) 'pos=${controller.pos}',
+          if (!isSliding && controller.lastFallbackReason != null)
+            controller.lastFallbackReason!,
+        ];
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      isSliding ? Icons.bolt_rounded : Icons.sync_rounded,
+                      size: 18,
+                      color: isSliding ? palette.accent : palette.textDim,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.l10n.syncEngineTitle,
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSliding
+                            ? palette.accent.withValues(alpha: 0.14)
+                            : palette.surfaceHigh,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        isSliding
+                            ? context.l10n.syncEngineSlidingSync
+                            : context.l10n.syncEngineStandard,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: isSliding ? palette.accent : palette.textDim,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    final next = autoMode
+                        ? SyncTransportMode.standardOnly
+                        : SyncTransportMode.auto;
+                    unawaited(settings?.setSyncTransportMode(next));
+                    unawaited(controller.setMode(next));
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.l10n.syncEngineAutoPrefer,
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                context.l10n.syncEngineAutoHint,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: palette.textDim),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        DetSwitch(value: autoMode, interactive: false),
+                      ],
+                    ),
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    details.join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      color: palette.textDim,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildAccountList() {
     final palette = context.det;
     final items = _accountEntries();
     return Column(
       children: [
+        if (widget.room == null) _syncEngineCard(context),
         _filterBar(context),
         if (_loadingState && _remoteState == null)
           const LinearProgressIndicator(minHeight: 2),
