@@ -2066,13 +2066,13 @@ class _RoomListPageState extends State<RoomListPage> {
       (_RoomFilter.rooms, context.l10n.filterRooms, null),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
       child: SizedBox(
         height: 30,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 6),
+          separatorBuilder: (_, _) => const SizedBox(width: 5),
           itemBuilder: (context, index) {
             final (value, label, badge) = items[index];
             final active = _filter == value;
@@ -2087,7 +2087,7 @@ class _RoomListPageState extends State<RoomListPage> {
                   _filter = active ? null : value;
                 }),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(15),

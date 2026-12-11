@@ -90,7 +90,7 @@ win-shot:
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\vaaan\AppData\Local\Temp\capture-window.ps1'
 
 build-web:
-	cd $(APP) && flutter build web --release --wasm
+	cd $(APP) && flutter build web --release --no-wasm-dry-run --no-web-resources-cdn
 
 apk:
 	@build_num=$$(git rev-list --count HEAD); \

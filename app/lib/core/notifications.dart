@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_client.dart';
+import 'linux_dbus.dart';
 
 /// Top-level background entry point invoked by Android when the user taps
 /// "Mark as read" or submits an inline "Reply" from a notification while the
@@ -246,38 +247,46 @@ abstract final class DetNotifications {
       PlatformDispatcher.instance.locale.languageCode == 'zh';
 
   static Future<void> init() async {
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('ic_stat_det'),
-      iOS: DarwinInitializationSettings(),
-      macOS: DarwinInitializationSettings(),
-      linux: LinuxInitializationSettings(defaultActionName: 'Open'),
-      windows: WindowsInitializationSettings(
-        appName: 'det',
-        appUserModelId: 'top.vaaandark.det',
-        guid: '2b6a3f4c-6f0e-4d3e-9c3a-1f6d2b7e8a90',
-      ),
-      web: WebInitializationSettings(),
-    );
-    try {
-      final result = await _plugin.initialize(
-        settings: settings,
-        onDidReceiveNotificationResponse: _handleResponse,
-        onDidReceiveBackgroundNotificationResponse:
-            detNotificationBackgroundHandler,
+    final canInitPlugin =
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.linux ||
+        hasLinuxSessionDbus();
+    if (canInitPlugin) {
+      const settings = InitializationSettings(
+        android: AndroidInitializationSettings('ic_stat_det'),
+        iOS: DarwinInitializationSettings(),
+        macOS: DarwinInitializationSettings(),
+        linux: LinuxInitializationSettings(defaultActionName: 'Open'),
+        windows: WindowsInitializationSettings(
+          appName: 'det',
+          appUserModelId: 'top.vaaandark.det',
+          guid: '2b6a3f4c-6f0e-4d3e-9c3a-1f6d2b7e8a90',
+        ),
+        web: WebInitializationSettings(),
       );
-      _initialized = result ?? false;
-      if (_initialized) {
-        await _ensureAndroidChannels();
-        final launch = await _plugin.getNotificationAppLaunchDetails();
-        final payload = launch?.notificationResponse?.payload;
-        if (launch?.didNotificationLaunchApp == true &&
-            payload != null &&
-            payload.isNotEmpty &&
-            payload != callPayload) {
-          _pendingRoomId = payload;
+      try {
+        final result = await _plugin.initialize(
+          settings: settings,
+          onDidReceiveNotificationResponse: _handleResponse,
+          onDidReceiveBackgroundNotificationResponse:
+              detNotificationBackgroundHandler,
+        );
+        _initialized = result ?? false;
+        if (_initialized) {
+          await _ensureAndroidChannels();
+          final launch = await _plugin.getNotificationAppLaunchDetails();
+          final payload = launch?.notificationResponse?.payload;
+          if (launch?.didNotificationLaunchApp == true &&
+              payload != null &&
+              payload.isNotEmpty &&
+              payload != callPayload) {
+            _pendingRoomId = payload;
+          }
         }
+      } catch (_) {
+        _initialized = false;
       }
-    } catch (_) {
+    } else {
       _initialized = false;
     }
 
