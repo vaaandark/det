@@ -23,6 +23,7 @@ import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
 import 'package:det/features/chat/message_sheets.dart';
 import 'package:det/features/chat/reaction_picker.dart';
+import 'package:det/features/chat/rich_text_toolbar.dart';
 import 'package:det/features/chat/slash_commands.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/chat/voice_recorder.dart';
@@ -3260,5 +3261,73 @@ void main() {
     expect(discarded, isTrue);
     await tester.tap(find.byIcon(Icons.arrow_upward));
     expect(sent, isTrue);
+  });
+
+  test(
+    'applyMarkdownFormat wraps, toggles, prefixes lines, and formats links',
+    () {
+      final bolded = applyMarkdownFormat(
+        const TextEditingValue(
+          text: 'hello world',
+          selection: TextSelection(baseOffset: 6, extentOffset: 11),
+        ),
+        MarkdownFormatAction.bold,
+      );
+      expect(bolded.text, 'hello **world**');
+      expect(
+        bolded.selection,
+        const TextSelection(baseOffset: 8, extentOffset: 13),
+      );
+
+      // Applying bold again toggles it back off cleanly.
+      final unbolded = applyMarkdownFormat(bolded, MarkdownFormatAction.bold);
+      expect(unbolded.text, 'hello world');
+
+      // Empty selection places caret inside spoiler delimiters.
+      final spoiler = applyMarkdownFormat(
+        const TextEditingValue(
+          text: 'say ',
+          selection: TextSelection.collapsed(offset: 4),
+        ),
+        MarkdownFormatAction.spoiler,
+      );
+      expect(spoiler.text, 'say ||||');
+      expect(spoiler.selection, const TextSelection.collapsed(offset: 6));
+
+      // Quote prefixes every selected line.
+      final quoted = applyMarkdownFormat(
+        const TextEditingValue(
+          text: 'a\nb',
+          selection: TextSelection(baseOffset: 0, extentOffset: 3),
+        ),
+        MarkdownFormatAction.quote,
+      );
+      expect(quoted.text, '> a\n> b');
+
+      // URL selection wraps as [](url) with caret inside [].
+      final linked = applyMarkdownFormat(
+        const TextEditingValue(
+          text: 'https://example.org',
+          selection: TextSelection(baseOffset: 0, extentOffset: 19),
+        ),
+        MarkdownFormatAction.link,
+      );
+      expect(linked.text, '[](https://example.org)');
+      expect(linked.selection, const TextSelection.collapsed(offset: 1));
+    },
+  );
+
+  test('AppSettings persists clamped fontScale preference', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load();
+    expect(settings.fontScale, 1.0);
+    await settings.setFontScale(1.12);
+    expect(settings.fontScale, closeTo(1.12, 0.001));
+    await settings.setFontScale(2.5);
+    expect(settings.fontScale, closeTo(1.35, 0.001));
+
+    final reloaded = await AppSettings.load();
+    expect(reloaded.fontScale, closeTo(1.35, 0.001));
   });
 }

@@ -957,6 +957,48 @@ class _RoomListPageState extends State<RoomListPage> {
                           ),
                           const SizedBox(height: 20),
                           Text(
+                            inner.l10n.fontSize,
+                            style: textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<double>(
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment(
+                                  value: 0.88,
+                                  label: Text(inner.l10n.fontSizeSmall),
+                                ),
+                                ButtonSegment(
+                                  value: 1.0,
+                                  label: Text(inner.l10n.fontSizeNormal),
+                                ),
+                                ButtonSegment(
+                                  value: 1.12,
+                                  label: Text(inner.l10n.fontSizeLarge),
+                                ),
+                                ButtonSegment(
+                                  value: 1.26,
+                                  label: Text(inner.l10n.fontSizeExtraLarge),
+                                ),
+                              ],
+                              selected: {
+                                [0.88, 1.0, 1.12, 1.26].reduce(
+                                  (a, b) =>
+                                      (settings.fontScale - a).abs() <=
+                                          (settings.fontScale - b).abs()
+                                      ? a
+                                      : b,
+                                ),
+                              },
+                              onSelectionChanged: (value) {
+                                settings.setFontScale(value.first);
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          Text(
                             inner.l10n.colorTheme,
                             style: textTheme.titleMedium,
                           ),

@@ -45,6 +45,7 @@ import 'message_sheets.dart';
 import 'photo_picker.dart';
 import 'poll_card.dart';
 import 'reaction_picker.dart';
+import 'rich_text_toolbar.dart';
 import 'slash_commands.dart';
 import 'thread_page.dart';
 import 'url_preview.dart';
@@ -157,6 +158,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _cryptoConnected = false;
   bool _pasting = false;
   bool _showInlineEmoji = false;
+  bool _showFormatToolbar = false;
   final Set<EventId> _selectedEvents = <EventId>{};
 
   bool get _selectionMode => _selectedEvents.isNotEmpty;
@@ -1560,6 +1562,13 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _applyMarkdownFormat(MarkdownFormatAction action) {
+    final next = applyMarkdownFormat(_input.value, action);
+    _input.value = next;
+    _onInputChanged(next.text);
+    _focus.requestFocus();
+  }
+
   Future<void> _showComposeMenu([BuildContext? anchorContext]) async {
     final String? action;
     if (isDesktopUi(context)) {
@@ -1590,6 +1599,7 @@ class _ChatPageState extends State<ChatPage> {
         items: [
           item('photos', Icons.photo_library_outlined, l10n.sendPhotos),
           item('attach', Icons.attach_file, l10n.sendFile),
+          item('format', Icons.text_fields_rounded, l10n.formatToolbar),
           item('poll', Icons.poll_outlined, l10n.createPoll),
           item('location', Icons.location_on_outlined, l10n.shareLocation),
           const PopupMenuDivider(height: 8),
@@ -1622,6 +1632,14 @@ class _ChatPageState extends State<ChatPage> {
                 leading: Icon(Icons.attach_file, color: context.det.accent),
                 title: Text(sheet.l10n.sendFile),
                 onTap: () => Navigator.pop(sheet, 'attach'),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.text_fields_rounded,
+                  color: context.det.accent,
+                ),
+                title: Text(sheet.l10n.formatToolbar),
+                onTap: () => Navigator.pop(sheet, 'format'),
               ),
               ListTile(
                 leading: Icon(Icons.poll_outlined, color: context.det.accent),
@@ -1661,6 +1679,9 @@ class _ChatPageState extends State<ChatPage> {
         await _pickImages();
       case 'attach':
         await _pickAttachment();
+      case 'format':
+        setState(() => _showFormatToolbar = !_showFormatToolbar);
+        if (_showFormatToolbar) _focus.requestFocus();
       case 'poll':
         await _createPoll();
       case 'location':
@@ -2681,6 +2702,15 @@ class _ChatPageState extends State<ChatPage> {
                               enabled: !_sending,
                               editing: _editing != null,
                               emojiOpen: inlineEmojiOpen,
+                              formatToolbarOpen: _showFormatToolbar,
+                              onToggleFormatToolbar: () {
+                                setState(
+                                  () =>
+                                      _showFormatToolbar = !_showFormatToolbar,
+                                );
+                                if (_showFormatToolbar) _focus.requestFocus();
+                              },
+                              onFormatAction: _applyMarkdownFormat,
                               onSend: _send,
                               onEmoji: _openEmojiPicker,
                               onAttach: _pickAttachment,
@@ -5201,6 +5231,9 @@ class _Composer extends StatefulWidget {
     required this.enabled,
     this.editing = false,
     this.emojiOpen = false,
+    this.formatToolbarOpen = false,
+    required this.onToggleFormatToolbar,
+    required this.onFormatAction,
     required this.onSend,
     required this.onEmoji,
     required this.onAttach,
@@ -5242,6 +5275,9 @@ class _Composer extends StatefulWidget {
   final bool enabled;
   final bool editing;
   final bool emojiOpen;
+  final bool formatToolbarOpen;
+  final VoidCallback onToggleFormatToolbar;
+  final ValueChanged<MarkdownFormatAction> onFormatAction;
   final VoidCallback onSend;
   final VoidCallback onEmoji;
   final VoidCallback onAttach;
@@ -5346,6 +5382,14 @@ class _ComposerState extends State<_Composer> {
                 const SingleActivator(LogicalKeyboardKey.arrowUp):
                     widget.onEditLast!,
             },
+            const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
+                widget.onFormatAction(MarkdownFormatAction.bold),
+            const SingleActivator(LogicalKeyboardKey.keyB, meta: true): () =>
+                widget.onFormatAction(MarkdownFormatAction.bold),
+            const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
+                widget.onFormatAction(MarkdownFormatAction.italic),
+            const SingleActivator(LogicalKeyboardKey.keyI, meta: true): () =>
+                widget.onFormatAction(MarkdownFormatAction.italic),
             const SingleActivator(LogicalKeyboardKey.enter): () {
               if (isComposingIme()) return;
               if (hasAutocomplete) {
@@ -5479,6 +5523,13 @@ class _ComposerState extends State<_Composer> {
                     onRemove: widget.onRemoveAttachment,
                     onClearAll: widget.onClearAttachments,
                   ),
+                  if (widget.formatToolbarOpen &&
+                      widget.pendingVoice == null &&
+                      !widget.recordingVoice)
+                    RichTextFormatToolbar(
+                      onFormat: widget.onFormatAction,
+                      onClose: widget.onToggleFormatToolbar,
+                    ),
                   if (widget.pendingVoice != null)
                     VoicePreviewBar(
                       voice: widget.pendingVoice!,
@@ -5659,6 +5710,18 @@ class _ComposerState extends State<_Composer> {
                                     size: 20,
                                   ),
                                 ),
+                                if (!compact)
+                                  pillIconButton(
+                                    onPressed: widget.enabled
+                                        ? widget.onToggleFormatToolbar
+                                        : null,
+                                    tooltip: context.l10n.formatToolbar,
+                                    icon: Icons.text_fields_rounded,
+                                    color: widget.formatToolbarOpen
+                                        ? palette.accent
+                                        : null,
+                                    size: 19,
+                                  ),
                                 if (!compact && VoiceRecorder.isSupported)
                                   pillIconButton(
                                     onPressed: widget.enabled

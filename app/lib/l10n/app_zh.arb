@@ -692,5 +692,20 @@
   "voiceReleaseToCancel": "松手取消",
   "voiceSlideUpToLock": "上滑锁定",
   "voiceStopToPreview": "停止并试听",
-  "voicePreviewReady": "语音已录制"
+  "voicePreviewReady": "语音已录制",
+  "fontSize": "字体大小",
+  "fontSizeSmall": "小",
+  "fontSizeNormal": "标准",
+  "fontSizeLarge": "大",
+  "fontSizeExtraLarge": "特大",
+  "formatToolbar": "格式工具栏",
+  "formatBold": "粗体",
+  "formatItalic": "斜体",
+  "formatStrike": "删除线",
+  "formatCode": "行内代码",
+  "formatCodeBlock": "代码块",
+  "formatQuote": "引用",
+  "formatBulletList": "列表",
+  "formatSpoiler": "剧透隐藏",
+  "formatLink": "链接"
 }
