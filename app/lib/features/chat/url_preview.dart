@@ -306,7 +306,8 @@ class UrlPreviewService {
     _cache.removeWhere((_, entry) => entry.data == null);
   }
 
-  @visibleForTesting
+  /// Clears cached URL previews (e.g. on account switch or logout so
+  /// homeserver-authenticated preview metadata never leaks across sessions).
   static void clearCache() {
     _cache.clear();
     _inFlight.clear();

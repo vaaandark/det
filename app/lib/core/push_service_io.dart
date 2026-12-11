@@ -229,6 +229,11 @@ abstract final class PushService {
     }
   }
 
+  static void detachClient(Client client) {
+    if (!identical(_client, client)) return;
+    _client = null;
+  }
+
   static Future<void> enable({String? preferredDistributor}) async {
     if (!supported) {
       throw UnsupportedError('UnifiedPush is only supported on Android');

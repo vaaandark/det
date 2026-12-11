@@ -928,6 +928,20 @@ abstract final class DetNotifications {
     await _updateGroupSummary();
   }
 
+  /// Clears all active in-memory notification state and OS notifications on
+  /// account switch or logout so messages from a previous account never linger.
+  static Future<void> clearAll() async {
+    _activeRooms.clear();
+    _pendingRoomId = null;
+    activeRoomId.value = null;
+    if (!_initialized) return;
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {
+      // Best effort cleanup.
+    }
+  }
+
   /// Consumes a tap that happened before the room list was mounted.
   static String? takePendingRoom() {
     final roomId = _pendingRoomId;

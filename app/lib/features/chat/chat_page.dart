@@ -395,6 +395,8 @@ class _ChatPageState extends State<ChatPage> {
       } catch (_) {}
     }
     _syncSub?.cancel();
+    _timeline?.cancelSubscriptions();
+    _timeline = null;
     DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     DetNotifications.appInForeground.removeListener(_onForegroundChanged);
     if (_editing == null) {
@@ -695,7 +697,14 @@ class _ChatPageState extends State<ChatPage> {
         onInsert: (_) => _refresh(),
         onRemove: (_) => _refresh(),
       );
-      if (!mounted) return;
+      if (!mounted) {
+        timeline.cancelSubscriptions();
+        return;
+      }
+      final previousTimeline = _timeline;
+      if (previousTimeline != null && !identical(previousTimeline, timeline)) {
+        previousTimeline.cancelSubscriptions();
+      }
       _invalidateTimelineMemo();
       setState(() {
         _timeline = timeline;

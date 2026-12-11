@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import 'core/accounts.dart';
+import 'core/conversation_shortcuts.dart';
 import 'core/database/database.dart';
 import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
@@ -16,6 +17,7 @@ import 'core/sliding_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/l10n.dart';
 import 'features/chat/attachments.dart' show clearAttachmentCache;
+import 'features/chat/url_preview.dart' show UrlPreviewService;
 import 'features/login/login_page.dart';
 import 'features/rooms/room_list_page.dart';
 import 'features/settings/app_lock_screen.dart';
@@ -102,6 +104,9 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
     if (previous != null) {
       await SlidingSyncController.instance.detach();
       clearAttachmentCache();
+      UrlPreviewService.clearCache();
+      unawaited(DetNotifications.clearAll());
+      unawaited(ConversationShortcuts.instance.clear());
     }
     // Reopening the same account would share the sqlite handle, so close it
     // first instead of opening a second client on top of it.
@@ -191,6 +196,9 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
 
   Future<void> _afterLogout({String? loggedOutId}) async {
     clearAttachmentCache();
+    UrlPreviewService.clearCache();
+    unawaited(DetNotifications.clearAll());
+    unawaited(ConversationShortcuts.instance.clear());
     final manager = widget.manager;
     if (manager.accounts.isEmpty) {
       await _open(Account(id: 'default', userId: '', homeserver: ''));

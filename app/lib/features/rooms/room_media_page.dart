@@ -38,6 +38,8 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
   @override
   void dispose() {
     DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    _timeline?.cancelSubscriptions();
+    _timeline = null;
     super.dispose();
   }
 
@@ -57,7 +59,14 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
         onNewEvent: _refresh,
         onChange: (_) => _refresh(),
       );
-      if (!mounted) return;
+      if (!mounted) {
+        timeline.cancelSubscriptions();
+        return;
+      }
+      final previous = _timeline;
+      if (previous != null && !identical(previous, timeline)) {
+        previous.cancelSubscriptions();
+      }
       setState(() {
         _timeline = timeline;
         _loading = false;
