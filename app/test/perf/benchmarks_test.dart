@@ -101,11 +101,11 @@ void main() {
       _PerfMetric(
         name: 'EmojiCatalog.search (4 EN/ZH queries over full Twemoji catalog)',
         measuredMs: emojiP95,
-        budgetMs: 60,
+        budgetMs: 30,
         detail: 'p95 / 4 queries',
       ),
     );
-    expect(emojiP95, lessThan(60));
+    expect(emojiP95, lessThan(30));
 
     // 2. URL Preview HTML parsing on a realistic 150 KB web page head
     final padding = '<!-- ${'x' * 1000} -->\n' * 140;

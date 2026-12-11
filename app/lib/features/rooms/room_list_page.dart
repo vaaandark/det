@@ -2222,32 +2222,50 @@ class _RoomListPageState extends State<RoomListPage> {
           (dmPeer != null && dmPeer.toLowerCase().contains(query));
     }).toList();
 
-    rooms.sort((a, b) {
-      final aInvite = a.membership == Membership.invite ? 1 : 0;
-      final bInvite = b.membership == Membership.invite ? 1 : 0;
-      if (aInvite != bInvite) return bInvite - aInvite;
-      return b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime);
-    });
+    if (rooms.length > 1) {
+      final sortKeys = <String, (int, int)>{
+        for (final r in rooms)
+          r.id: (
+            r.membership == Membership.invite ? 1 : 0,
+            r.latestEventReceivedTime.millisecondsSinceEpoch,
+          ),
+      };
+      rooms.sort((a, b) {
+        final ka = sortKeys[a.id]!;
+        final kb = sortKeys[b.id]!;
+        if (ka.$1 != kb.$1) return kb.$1 - ka.$1;
+        return kb.$2.compareTo(ka.$2);
+      });
+    }
     return rooms;
   }
 
-  List<Widget> _roomListEntries(
+  /// Builds lightweight item descriptors (section header widget, [Room], or
+  /// unjoined child record) so `ListView.builder` lazily instantiates
+  /// `_RoomTile` widgets only for visible viewport rows instead of eagerly
+  /// constructing every tile on each rebuild.
+  List<Object> _roomListItems(
     BuildContext context,
     List<Room> rooms,
     List<({String roomId, List<String> via})> unjoined,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final space = _selectedSpace;
-    final favorites = rooms.where((room) => room.isFavourite).toList();
-    final lowPriority = rooms
-        .where((room) => !room.isFavourite && room.isLowPriority)
-        .toList();
-    final normal = rooms
-        .where((room) => !room.isFavourite && !room.isLowPriority)
-        .toList();
-    final directMessages = normal.where((room) => room.isDirectChat).toList();
-    final groupRooms = normal.where((room) => !room.isDirectChat).toList();
-    final entries = <Widget>[];
+    final favorites = <Room>[];
+    final lowPriority = <Room>[];
+    final directMessages = <Room>[];
+    final groupRooms = <Room>[];
+    for (final room in rooms) {
+      if (room.isFavourite) {
+        favorites.add(room);
+      } else if (room.isLowPriority) {
+        lowPriority.add(room);
+      } else if (room.isDirectChat) {
+        directMessages.add(room);
+      } else {
+        groupRooms.add(room);
+      }
+    }
+    final items = <Object>[];
 
     Widget header(
       String label, {
@@ -2285,44 +2303,18 @@ class _RoomListPageState extends State<RoomListPage> {
       );
     }
 
-    void addRoom(Room room) {
-      final canManage =
-          space != null && space.canChangeStateEvent(EventTypes.SpaceChild);
-      final directChild =
-          space != null &&
-          space.spaceChildren.any((child) => child.roomId == room.id);
-      final selected = _isWide(context) && _selectedRoom?.id == room.id;
-      entries.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: _RoomTile(
-            room: room,
-            selected: selected,
-            onTap: () => _openRoom(room),
-            onShowMenu: (pos) =>
-                _showRoomMenu(context, room, globalPosition: pos),
-            onRemoveFromSpace: canManage && directChild
-                ? () => _removeFromSpace(space, room)
-                : null,
-          ),
-        ),
-      );
-    }
-
     if (favorites.isNotEmpty) {
-      entries.add(
+      items.add(
         header(
           context.l10n.favorites,
           icon: Icons.star,
           color: context.det.accent,
         ),
       );
-      for (final room in favorites) {
-        addRoom(room);
-      }
+      items.addAll(favorites);
     }
     if (directMessages.isNotEmpty) {
-      entries.add(
+      items.add(
         header(
           context.l10n.directMessages,
           icon: Icons.chat_bubble_outline,
@@ -2339,26 +2331,22 @@ class _RoomListPageState extends State<RoomListPage> {
           ),
         ),
       );
-      for (final room in directMessages) {
-        addRoom(room);
-      }
+      items.addAll(directMessages);
     }
     if (groupRooms.isNotEmpty) {
       if (favorites.isNotEmpty ||
           directMessages.isNotEmpty ||
           lowPriority.isNotEmpty) {
-        entries.add(header(context.l10n.roomsSection, icon: Icons.tag));
+        items.add(header(context.l10n.roomsSection, icon: Icons.tag));
       }
-      for (final room in groupRooms) {
-        addRoom(room);
-      }
+      items.addAll(groupRooms);
     }
     if (lowPriority.isNotEmpty) {
       final unread = lowPriority.fold<int>(
         0,
         (sum, room) => sum + room.notificationCount,
       );
-      entries.add(
+      items.add(
         header(
           context.l10n.lowPriority,
           icon: _lowPriorityExpanded ? Icons.expand_less : Icons.expand_more,
@@ -2371,20 +2359,14 @@ class _RoomListPageState extends State<RoomListPage> {
         ),
       );
       if (_lowPriorityExpanded) {
-        for (final room in lowPriority) {
-          addRoom(room);
-        }
+        items.addAll(lowPriority);
       }
     }
     if (unjoined.isNotEmpty) {
-      entries.add(header(context.l10n.spaceUnjoined));
-      for (final child in unjoined) {
-        entries.add(
-          _UnjoinedTile(child: child, onJoin: () => _joinChild(child)),
-        );
-      }
+      items.add(header(context.l10n.spaceUnjoined));
+      items.addAll(unjoined);
     }
-    return entries;
+    return items;
   }
 
   Future<void> _logout() async {
@@ -3263,12 +3245,65 @@ class _RoomListPageState extends State<RoomListPage> {
                         }
                         return false;
                       },
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
-                        children: _roomListEntries(context, rooms, unjoined),
+                      child: Builder(
+                        builder: (context) {
+                          final items = _roomListItems(
+                            context,
+                            rooms,
+                            unjoined,
+                          );
+                          final space = _selectedSpace;
+                          final canManageSpace =
+                              space != null &&
+                              space.canChangeStateEvent(EventTypes.SpaceChild);
+                          final directChildIds = canManageSpace
+                              ? {
+                                  for (final child in space.spaceChildren)
+                                    if (child.roomId != null) child.roomId!,
+                                }
+                              : const <String>{};
+                          final selectedRoomId = wide
+                              ? _selectedRoom?.id
+                              : null;
+                          return ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(8, 2, 8, 20),
+                            itemCount: items.length,
+                            itemBuilder: (_, index) {
+                              final item = items[index];
+                              if (item is Widget) return item;
+                              if (item is Room) {
+                                final canRemove =
+                                    canManageSpace &&
+                                    directChildIds.contains(item.id);
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: _RoomTile(
+                                    room: item,
+                                    selected: selectedRoomId == item.id,
+                                    onTap: () => _openRoom(item),
+                                    onShowMenu: (pos) => _showRoomMenu(
+                                      context,
+                                      item,
+                                      globalPosition: pos,
+                                    ),
+                                    onRemoveFromSpace: canRemove
+                                        ? () => _removeFromSpace(space, item)
+                                        : null,
+                                  ),
+                                );
+                              }
+                              final child =
+                                  item as ({String roomId, List<String> via});
+                              return _UnjoinedTile(
+                                child: child,
+                                onJoin: () => _joinChild(child),
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
             ),

@@ -109,9 +109,10 @@ RelativeRect menuPositionFromContext(
   BuildContext anchorContext, {
   Offset offset = Offset.zero,
 }) {
-  final overlay =
-      Overlay.of(anchorContext).context.findRenderObject() as RenderBox?;
-  final box = anchorContext.findRenderObject() as RenderBox?;
+  final overlayRo = Overlay.of(anchorContext).context.findRenderObject();
+  final overlay = overlayRo is RenderBox ? overlayRo : null;
+  final anchorRo = anchorContext.findRenderObject();
+  final box = anchorRo is RenderBox ? anchorRo : null;
   final overlaySize = overlay?.size ?? MediaQuery.sizeOf(anchorContext);
   if (box == null || overlay == null) {
     return RelativeRect.fromLTRB(
