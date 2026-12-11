@@ -43,10 +43,20 @@ class _DigestSink implements Sink<Digest> {
 const Duration _connectTimeout = Duration(seconds: 15);
 const int _maxRedirects = 6;
 
-HttpClient _newHttpClient() => HttpClient()
-  ..findProxy = HttpClient.findProxyFromEnvironment
-  ..connectionTimeout = _connectTimeout
-  ..userAgent = 'det-updater';
+HttpClient _newHttpClient() {
+  final client = HttpClient()
+    ..connectionTimeout = _connectTimeout
+    ..userAgent = 'det-updater';
+  if (HttpOverrides.current == null) {
+    client.findProxy = (uri) =>
+        (uri.host == '127.0.0.1' ||
+            uri.host == 'localhost' ||
+            uri.host == '::1')
+        ? 'DIRECT'
+        : HttpClient.findProxyFromEnvironment(uri);
+  }
+  return client;
+}
 
 Future<HttpClientResponse> _openFollowingRedirects(
   HttpClient client,

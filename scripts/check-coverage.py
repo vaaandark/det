@@ -190,9 +190,9 @@ end_of_record
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze LCOV coverage and enforce thresholds")
     parser.add_argument("--lcov", default="app/coverage/lcov.info", help="Path to lcov.info")
-    parser.add_argument("--min-overall", type=float, default=0.0, help="Minimum overall line coverage %")
-    parser.add_argument("--min-core", type=float, default=0.0, help="Minimum core/ line coverage %")
-    parser.add_argument("--min-ui", type=float, default=0.0, help="Minimum ui/ line coverage %")
+    parser.add_argument("--min-overall", type=float, default=0.0, help="Minimum overall line coverage percent")
+    parser.add_argument("--min-core", type=float, default=0.0, help="Minimum core/ line coverage percent")
+    parser.add_argument("--min-ui", type=float, default=0.0, help="Minimum ui/ line coverage percent")
     parser.add_argument("--self-test", action="store_true", help="Run built-in unit self-test")
     args = parser.parse_args()
 
