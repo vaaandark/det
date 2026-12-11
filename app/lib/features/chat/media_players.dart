@@ -107,21 +107,8 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
 
   @override
   void dispose() {
-    ActiveMediaCoordinator.playbackSpeed.removeListener(_onSpeedChanged);
     _disposePlayer();
     super.dispose();
-  }
-
-  void _onSpeedChanged() {
-    final player = _player;
-    if (player != null) {
-      unawaited(
-        player
-            .setRate(ActiveMediaCoordinator.playbackSpeed.value)
-            .catchError((_) {}),
-      );
-    }
-    if (mounted) setState(() {});
   }
 
   Future<void> _loadAndPlay() async {
@@ -142,10 +129,6 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
       final controller = VideoController(player);
       ActiveMediaCoordinator.activate(player);
       await player.open(prepared.media, play: true);
-      final rate = ActiveMediaCoordinator.playbackSpeed.value;
-      if ((rate - 1.0).abs() > 0.01) {
-        unawaited(player.setRate(rate).catchError((_) {}));
-      }
       if (!mounted) {
         ActiveMediaCoordinator.release(player);
         await player.dispose();

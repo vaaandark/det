@@ -1118,37 +1118,40 @@ class _RoomListPageState extends State<RoomListPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(context.l10n.createRoom),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                autofocus: true,
-                onSubmitted: (_) => Navigator.pop(context, true),
-                decoration: InputDecoration(
-                  labelText: context.l10n.roomNameLabel,
-                  hintText: context.l10n.roomNameHint,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => Navigator.pop(context, true),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.roomNameLabel,
+                    hintText: context.l10n.roomNameHint,
+                  ),
                 ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.publicRoom),
-                subtitle: Text(context.l10n.publicRoomHint),
-                value: isPublic,
-                onChanged: (value) => setDialogState(() {
-                  isPublic = value;
-                  enableEncryption = !value;
-                }),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.enableEncryptionOnCreate),
-                subtitle: Text(context.l10n.enableEncryptionOnCreateHint),
-                value: enableEncryption,
-                onChanged: (value) =>
-                    setDialogState(() => enableEncryption = value),
-              ),
-            ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.publicRoom),
+                  subtitle: Text(context.l10n.publicRoomHint),
+                  value: isPublic,
+                  onChanged: (value) => setDialogState(() {
+                    isPublic = value;
+                    enableEncryption = !value;
+                  }),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.enableEncryptionOnCreate),
+                  subtitle: Text(context.l10n.enableEncryptionOnCreateHint),
+                  value: enableEncryption,
+                  onChanged: (value) =>
+                      setDialogState(() => enableEncryption = value),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -1209,6 +1212,9 @@ class _RoomListPageState extends State<RoomListPage> {
         content: TextField(
           controller: controller,
           autofocus: true,
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) => Navigator.pop(context, value.trim()),
           decoration: InputDecoration(hintText: context.l10n.joinRoomHint),
         ),
         actions: [
@@ -1278,6 +1284,7 @@ class _RoomListPageState extends State<RoomListPage> {
               label: roomName(space),
               space: space,
               selected: _selectedSpace?.id == space.id,
+              hasUnread: _spaceHasUnread(space),
               onTap: () => setState(() => _selectedSpaceId = space.id),
             ),
           _SpacePill(
@@ -1511,6 +1518,9 @@ class _RoomListPageState extends State<RoomListPage> {
         content: TextField(
           controller: controller,
           autofocus: true,
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) => Navigator.pop(context, value.trim()),
           decoration: InputDecoration(hintText: context.l10n.joinRoomHint),
         ),
         actions: [
@@ -3278,6 +3288,7 @@ class _SpacePill extends StatelessWidget {
     this.space,
     this.icon,
     this.compact = false,
+    this.hasUnread = false,
   });
 
   final String label;
@@ -3286,6 +3297,7 @@ class _SpacePill extends StatelessWidget {
   final Room? space;
   final IconData? icon;
   final bool compact;
+  final bool hasUnread;
 
   @override
   Widget build(BuildContext context) {
@@ -3333,6 +3345,17 @@ class _SpacePill extends StatelessWidget {
                   ),
                 ),
               ),
+              if (hasUnread && !selected) ...[
+                const SizedBox(width: 6),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: palette.accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
             ],
           ],
         ),
