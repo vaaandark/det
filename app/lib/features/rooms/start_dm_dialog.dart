@@ -131,6 +131,11 @@ class _StartDmDialogState extends State<_StartDmDialog> {
         candidate != widget.client.userID &&
         !_results.any((p) => p.userId == candidate);
 
+    final availableH =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    final listMaxHeight = (availableH * 0.34).clamp(110.0, 280.0);
+
     return AlertDialog(
       title: Text(context.l10n.startDirectChat),
       content: SizedBox(
@@ -143,6 +148,7 @@ class _StartDmDialogState extends State<_StartDmDialog> {
               controller: _controller,
               autofocus: true,
               enabled: !_starting,
+              textInputAction: TextInputAction.search,
               onChanged: _onChanged,
               onSubmitted: (_) {
                 if (_results.isNotEmpty) {
@@ -164,6 +170,15 @@ class _StartDmDialogState extends State<_StartDmDialog> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
+                    : _controller.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: context.l10n.clearSearch,
+                        onPressed: () {
+                          _controller.clear();
+                          _onChanged('');
+                        },
+                        icon: const Icon(Icons.close, size: 17),
+                      )
                     : null,
               ),
             ),
@@ -176,9 +191,11 @@ class _StartDmDialogState extends State<_StartDmDialog> {
             ],
             const SizedBox(height: 10),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
+              constraints: BoxConstraints(maxHeight: listMaxHeight),
               child: ListView(
                 shrinkWrap: true,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
                   if (showCandidate)
                     ListTile(

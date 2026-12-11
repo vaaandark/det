@@ -187,6 +187,7 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
                       const SizedBox(height: 2),
                       InkWell(
                         onTap: () async {
+                          HapticFeedback.selectionClick();
                           final messenger = ScaffoldMessenger.of(context);
                           final copiedText = context.l10n.copied;
                           await Clipboard.setData(
