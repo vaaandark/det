@@ -44,6 +44,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   }
 
   Future<void> _toggleFavourite() async {
+    HapticFeedback.selectionClick();
     await _save(() async {
       final next = !room.isFavourite;
       await room.setFavourite(next);
@@ -54,6 +55,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   }
 
   Future<void> _toggleMute() async {
+    HapticFeedback.selectionClick();
     final next = room.pushRuleState == PushRuleState.dontNotify
         ? PushRuleState.notify
         : PushRuleState.dontNotify;
@@ -72,6 +74,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
   }
 
   Future<void> _copyRoomLink() async {
+    HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: _roomMatrixToUrl()));
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -797,440 +800,358 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: palette.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            RoomAvatar(room: room, size: 64, radius: 18),
-                            if (room.canChangeStateEvent(EventTypes.RoomAvatar))
-                              Positioned(
-                                right: -3,
-                                bottom: -3,
-                                child: Tooltip(
-                                  message: context.l10n.changeRoomAvatar,
-                                  child: Material(
-                                    color: palette.accent,
-                                    shape: CircleBorder(
-                                      side: BorderSide(
-                                        color: palette.surface,
-                                        width: 2,
+          child: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([_refreshMembers(), _loadRoomMeta()]);
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.line),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              RoomAvatar(room: room, size: 64, radius: 18),
+                              if (room.canChangeStateEvent(
+                                EventTypes.RoomAvatar,
+                              ))
+                                Positioned(
+                                  right: -3,
+                                  bottom: -3,
+                                  child: Tooltip(
+                                    message: context.l10n.changeRoomAvatar,
+                                    child: Material(
+                                      color: palette.accent,
+                                      shape: CircleBorder(
+                                        side: BorderSide(
+                                          color: palette.surface,
+                                          width: 2,
+                                        ),
                                       ),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      onTap: _busy ? null : _changeAvatar,
-                                      child: SizedBox(
-                                        width: 26,
-                                        height: 26,
-                                        child: Icon(
-                                          Icons.photo_camera_outlined,
-                                          size: 13.5,
-                                          color: palette.accentInk,
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        onTap: _busy ? null : _changeAvatar,
+                                        child: SizedBox(
+                                          width: 26,
+                                          height: 26,
+                                          child: Icon(
+                                            Icons.photo_camera_outlined,
+                                            size: 13.5,
+                                            color: palette.accentInk,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(roomName(room), style: textTheme.titleLarge),
-                              const SizedBox(height: 3),
-                              SelectableText(
-                                room.canonicalAlias.isValid
-                                    ? room.canonicalAlias.toString()
-                                    : room.id,
-                                style: textTheme.labelSmall,
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  if (room.encrypted) ...[
-                                    Icon(
-                                      Icons.lock_outline,
-                                      size: 13,
-                                      color: palette.accent,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      context.l10n.encrypted,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: palette.accent,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                  ],
-                                  Text(
-                                    '${members.length} ${context.l10n.members}',
-                                    style: textTheme.labelSmall,
-                                  ),
-                                ],
-                              ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      room.topic.isEmpty ? context.l10n.noTopic : room.topic,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: room.topic.isEmpty
-                            ? palette.textDim
-                            : palette.text,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _QuickActionTile(
-                            icon: room.isFavourite
-                                ? Icons.star
-                                : Icons.star_border,
-                            label: context.l10n.favoriteShort,
-                            active: room.isFavourite,
-                            onTap: _busy ? null : _toggleFavourite,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _QuickActionTile(
-                            icon: room.pushRuleState == PushRuleState.dontNotify
-                                ? Icons.notifications_off
-                                : Icons.notifications_none,
-                            label:
-                                room.pushRuleState == PushRuleState.dontNotify
-                                ? context.l10n.unmuteRoom
-                                : context.l10n.muteRoom,
-                            active:
-                                room.pushRuleState == PushRuleState.dontNotify,
-                            onTap: _busy ? null : _toggleMute,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _QuickActionTile(
-                            icon: Icons.share_outlined,
-                            label: context.l10n.shareRoomLink,
-                            active: false,
-                            onTap: _copyRoomLink,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _QuickActionTile(
-                            icon: Icons.qr_code_2,
-                            label: context.l10n.qrCode,
-                            active: false,
-                            onTap: _showRoomQr,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (room.canInvite)
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _invite,
-                            icon: const Icon(
-                              Icons.person_add_alt_1_outlined,
-                              size: 16,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  roomName(room),
+                                  style: textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: 3),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () async {
+                                    final idText = room.canonicalAlias.isValid
+                                        ? room.canonicalAlias.toString()
+                                        : room.id;
+                                    HapticFeedback.selectionClick();
+                                    await Clipboard.setData(
+                                      ClipboardData(text: idText),
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(context.l10n.copied),
+                                      ),
+                                    );
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 2,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            room.canonicalAlias.isValid
+                                                ? room.canonicalAlias.toString()
+                                                : room.id,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: textTheme.labelSmall,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.copy_rounded,
+                                          size: 12,
+                                          color: palette.textDim,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    if (room.encrypted) ...[
+                                      Icon(
+                                        Icons.lock_outline,
+                                        size: 13,
+                                        color: palette.accent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        context.l10n.encrypted,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: palette.accent,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                    ],
+                                    Text(
+                                      '${members.length} ${context.l10n.members}',
+                                      style: textTheme.labelSmall,
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            label: Text(context.l10n.invite),
                           ),
-                        if (canEditName)
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _editName,
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: Text(context.l10n.editRoomName),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        room.topic.isEmpty ? context.l10n.noTopic : room.topic,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: room.topic.isEmpty
+                              ? palette.textDim
+                              : palette.text,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _QuickActionTile(
+                              icon: room.isFavourite
+                                  ? Icons.star
+                                  : Icons.star_border,
+                              label: context.l10n.favoriteShort,
+                              active: room.isFavourite,
+                              onTap: _busy ? null : _toggleFavourite,
+                            ),
                           ),
-                        if (canEditTopic)
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _editTopic,
-                            icon: const Icon(Icons.notes_outlined, size: 16),
-                            label: Text(context.l10n.editRoomTopic),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickActionTile(
+                              icon:
+                                  room.pushRuleState == PushRuleState.dontNotify
+                                  ? Icons.notifications_off
+                                  : Icons.notifications_none,
+                              label:
+                                  room.pushRuleState == PushRuleState.dontNotify
+                                  ? context.l10n.unmuteRoom
+                                  : context.l10n.muteRoom,
+                              active:
+                                  room.pushRuleState ==
+                                  PushRuleState.dontNotify,
+                              onTap: _busy ? null : _toggleMute,
+                            ),
                           ),
-                        if (canEditPermissions)
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickActionTile(
+                              icon: Icons.share_outlined,
+                              label: context.l10n.shareRoomLink,
+                              active: false,
+                              onTap: _copyRoomLink,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickActionTile(
+                              icon: Icons.qr_code_2,
+                              label: context.l10n.qrCode,
+                              active: false,
+                              onTap: _showRoomQr,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (room.canInvite)
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _invite,
+                              icon: const Icon(
+                                Icons.person_add_alt_1_outlined,
+                                size: 16,
+                              ),
+                              label: Text(context.l10n.invite),
+                            ),
+                          if (canEditName)
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _editName,
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: Text(context.l10n.editRoomName),
+                            ),
+                          if (canEditTopic)
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _editTopic,
+                              icon: const Icon(Icons.notes_outlined, size: 16),
+                              label: Text(context.l10n.editRoomTopic),
+                            ),
+                          if (canEditPermissions)
+                            OutlinedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            PermissionsPage(room: room),
+                                      ),
+                                    ),
+                              icon: const Icon(
+                                Icons.admin_panel_settings_outlined,
+                                size: 16,
+                              ),
+                              label: Text(context.l10n.permissions),
+                            ),
                           OutlinedButton.icon(
                             onPressed: _busy
                                 ? null
                                 : () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          PermissionsPage(room: room),
+                                      builder: (_) => RoomMediaPage(room: room),
                                     ),
                                   ),
                             icon: const Icon(
-                              Icons.admin_panel_settings_outlined,
+                              Icons.perm_media_outlined,
                               size: 16,
                             ),
-                            label: Text(context.l10n.permissions),
+                            label: Text(context.l10n.mediaGallery),
                           ),
-                        OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => RoomMediaPage(room: room),
-                                  ),
-                                ),
-                          icon: const Icon(Icons.perm_media_outlined, size: 16),
-                          label: Text(context.l10n.mediaGallery),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => DevToolsPage(
-                                      client: _client,
-                                      room: room,
-                                    ),
-                                  ),
-                                ),
-                          icon: const Icon(Icons.code, size: 16),
-                          label: Text(context.l10n.devTools),
-                        ),
-                        if (room.canChangeStateEvent(EventTypes.RoomTombstone))
                           OutlinedButton.icon(
-                            onPressed: _busy ? null : _upgradeRoom,
-                            icon: const Icon(Icons.upgrade, size: 16),
-                            label: Text(context.l10n.roomUpgrade),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 8),
-                child: Text(
-                  context.l10n.roomSettings,
-                  style: textTheme.titleSmall,
-                ),
-              ),
-              Material(
-                color: palette.surface,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: palette.line),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        context.l10n.roomNotifications,
-                        style: textTheme.labelSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      SegmentedButton<PushRuleState>(
-                        showSelectedIcon: false,
-                        style: ButtonStyle(
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 6),
-                          ),
-                          textStyle: WidgetStatePropertyAll(
-                            textTheme.labelMedium?.copyWith(fontSize: 12.5),
-                          ),
-                        ),
-                        segments: [
-                          ButtonSegment(
-                            value: PushRuleState.notify,
-                            label: Text(
-                              context.l10n.notifyAll,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: PushRuleState.mentionsOnly,
-                            label: Text(
-                              context.l10n.notifyMentions,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: PushRuleState.dontNotify,
-                            label: Text(
-                              context.l10n.notifyMute,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                        selected: {room.pushRuleState},
-                        onSelectionChanged: _busy
-                            ? null
-                            : (values) => _setPushRule(values.first),
-                      ),
-                      const SizedBox(height: 12),
-                      Divider(height: 1, color: palette.line),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              context.l10n.joinRuleLabel,
-                              style: textTheme.bodyMedium,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<JoinRules>(
-                                isExpanded: true,
-                                alignment: AlignmentDirectional.centerEnd,
-                                value:
-                                    const [
-                                      JoinRules.public,
-                                      JoinRules.invite,
-                                      JoinRules.knock,
-                                      JoinRules.restricted,
-                                    ].contains(room.joinRules)
-                                    ? room.joinRules
-                                    : JoinRules.invite,
-                                isDense: true,
-                                dropdownColor: palette.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                onChanged: _busy || !room.canChangeJoinRules
-                                    ? null
-                                    : (value) {
-                                        if (value != null &&
-                                            value != room.joinRules) {
-                                          _setJoinRule(value);
-                                        }
-                                      },
-                                items: [
-                                  for (final rule in const [
-                                    JoinRules.public,
-                                    JoinRules.invite,
-                                    JoinRules.knock,
-                                    JoinRules.restricted,
-                                  ])
-                                    DropdownMenuItem(
-                                      value: rule,
-                                      alignment: AlignmentDirectional.centerEnd,
-                                      child: Text(
-                                        _joinRuleLabel(context, rule),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: room.canChangeJoinRules
-                                              ? palette.text
-                                              : palette.textDim,
-                                        ),
+                            onPressed: _busy
+                                ? null
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => DevToolsPage(
+                                        client: _client,
+                                        room: room,
                                       ),
                                     ),
-                                ],
-                              ),
-                            ),
+                                  ),
+                            icon: const Icon(Icons.code, size: 16),
+                            label: Text(context.l10n.devTools),
                           ),
+                          if (room.canChangeStateEvent(
+                            EventTypes.RoomTombstone,
+                          ))
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _upgradeRoom,
+                              icon: const Icon(Icons.upgrade, size: 16),
+                              label: Text(context.l10n.roomUpgrade),
+                            ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Divider(height: 1, color: palette.line),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              context.l10n.historyVisibilityLabel,
-                              style: textTheme.bodyMedium,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<HistoryVisibility>(
-                                isExpanded: true,
-                                alignment: AlignmentDirectional.centerEnd,
-                                value:
-                                    room.historyVisibility ??
-                                    HistoryVisibility.shared,
-                                isDense: true,
-                                dropdownColor: palette.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                onChanged:
-                                    _busy || !room.canChangeHistoryVisibility
-                                    ? null
-                                    : (value) {
-                                        if (value != null &&
-                                            value != room.historyVisibility) {
-                                          _setHistoryVisibility(value);
-                                        }
-                                      },
-                                items: [
-                                  for (final vis in HistoryVisibility.values)
-                                    DropdownMenuItem(
-                                      value: vis,
-                                      alignment: AlignmentDirectional.centerEnd,
-                                      child: Text(
-                                        _historyLabel(context, vis),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: room.canChangeHistoryVisibility
-                                              ? palette.text
-                                              : palette.textDim,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!room.encrypted &&
-                          room.canChangeStateEvent(EventTypes.Encryption)) ...[
-                        const SizedBox(height: 12),
-                        Divider(height: 1, color: palette.line),
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: _busy ? null : _enableEncryption,
-                          icon: Icon(
-                            Icons.enhanced_encryption_outlined,
-                            size: 16,
-                            color: palette.accent,
-                          ),
-                          label: Text(context.l10n.enableEncryption),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  child: Text(
+                    context.l10n.roomSettings,
+                    style: textTheme.titleSmall,
+                  ),
+                ),
+                Material(
+                  color: palette.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: palette.line),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          context.l10n.roomNotifications,
+                          style: textTheme.labelSmall,
                         ),
-                      ],
-                      if (room.canChangeStateEvent(
-                            EventTypes.RoomCanonicalAlias,
-                          ) ||
-                          _aliases.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SegmentedButton<PushRuleState>(
+                          showSelectedIcon: false,
+                          style: ButtonStyle(
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            textStyle: WidgetStatePropertyAll(
+                              textTheme.labelMedium?.copyWith(fontSize: 12.5),
+                            ),
+                          ),
+                          segments: [
+                            ButtonSegment(
+                              value: PushRuleState.notify,
+                              label: Text(
+                                context.l10n.notifyAll,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: PushRuleState.mentionsOnly,
+                              label: Text(
+                                context.l10n.notifyMentions,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: PushRuleState.dontNotify,
+                              label: Text(
+                                context.l10n.notifyMute,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                          selected: {room.pushRuleState},
+                          onSelectionChanged: _busy
+                              ? null
+                              : (values) => _setPushRule(values.first),
+                        ),
                         const SizedBox(height: 12),
                         Divider(height: 1, color: palette.line),
                         const SizedBox(height: 10),
@@ -1238,147 +1159,250 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                           children: [
                             Expanded(
                               child: Text(
-                                context.l10n.roomAliases,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelSmall,
+                                context.l10n.joinRuleLabel,
+                                style: textTheme.bodyMedium,
                               ),
                             ),
-                            if (room.canChangeStateEvent(
-                              EventTypes.RoomCanonicalAlias,
-                            ))
-                              TextButton.icon(
-                                onPressed: _busy ? null : _addAlias,
-                                icon: const Icon(Icons.add, size: 15),
-                                label: Text(context.l10n.addAlias),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<JoinRules>(
+                                  isExpanded: true,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  value:
+                                      const [
+                                        JoinRules.public,
+                                        JoinRules.invite,
+                                        JoinRules.knock,
+                                        JoinRules.restricted,
+                                      ].contains(room.joinRules)
+                                      ? room.joinRules
+                                      : JoinRules.invite,
+                                  isDense: true,
+                                  dropdownColor: palette.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  onChanged: _busy || !room.canChangeJoinRules
+                                      ? null
+                                      : (value) {
+                                          if (value != null &&
+                                              value != room.joinRules) {
+                                            _setJoinRule(value);
+                                          }
+                                        },
+                                  items: [
+                                    for (final rule in const [
+                                      JoinRules.public,
+                                      JoinRules.invite,
+                                      JoinRules.knock,
+                                      JoinRules.restricted,
+                                    ])
+                                      DropdownMenuItem(
+                                        value: rule,
+                                        alignment:
+                                            AlignmentDirectional.centerEnd,
+                                        child: Text(
+                                          _joinRuleLabel(context, rule),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: room.canChangeJoinRules
+                                                ? palette.text
+                                                : palette.textDim,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
+                            ),
                           ],
                         ),
-                        for (final alias in _aliases)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    alias,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: palette.text,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                ),
-                                if (room.canonicalAlias.toString() == alias)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: palette.selected,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      context.l10n.primaryAlias,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: palette.accent,
-                                        fontSize: 10.5,
-                                      ),
-                                    ),
-                                  )
-                                else if (room.canChangeStateEvent(
-                                  EventTypes.RoomCanonicalAlias,
-                                ))
-                                  TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () => _setCanonicalAlias(alias),
-                                    child: Text(context.l10n.setCanonicalAlias),
-                                  ),
-                                if (room.canChangeStateEvent(
-                                  EventTypes.RoomCanonicalAlias,
-                                ))
-                                  IconButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () => _deleteAlias(alias),
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      size: 17,
-                                      color: palette.danger,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        if (room.canChangeStateEvent(
-                          EventTypes.RoomCanonicalAlias,
-                        ))
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              context.l10n.publishToDirectory,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: palette.text,
+                        const SizedBox(height: 10),
+                        Divider(height: 1, color: palette.line),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                context.l10n.historyVisibilityLabel,
+                                style: textTheme.bodyMedium,
                               ),
                             ),
-                            value: _directoryVisibility == Visibility.public,
-                            onChanged: _busy ? null : _setDirectoryVisibility,
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 8),
-                child: Text(
-                  '${context.l10n.members} · ${members.length}',
-                  style: textTheme.titleSmall,
-                ),
-              ),
-              Material(
-                color: palette.surface,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: palette.line),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < members.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: palette.line),
-                        _MemberTile(
-                          room: room,
-                          member: members[i],
-                          busy: _busy,
-                          ignored: _client.ignoredUsers.contains(members[i].id),
-                          onMessage: () => _messageUser(members[i]),
-                          onToggleIgnore: () => _toggleIgnore(members[i]),
-                          onSetRole: (level) => _setRole(members[i], level),
-                          onKick: () => _kick(members[i]),
-                          onBan: () => _ban(members[i]),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<HistoryVisibility>(
+                                  isExpanded: true,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  value:
+                                      room.historyVisibility ??
+                                      HistoryVisibility.shared,
+                                  isDense: true,
+                                  dropdownColor: palette.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  onChanged:
+                                      _busy || !room.canChangeHistoryVisibility
+                                      ? null
+                                      : (value) {
+                                          if (value != null &&
+                                              value != room.historyVisibility) {
+                                            _setHistoryVisibility(value);
+                                          }
+                                        },
+                                  items: [
+                                    for (final vis in HistoryVisibility.values)
+                                      DropdownMenuItem(
+                                        value: vis,
+                                        alignment:
+                                            AlignmentDirectional.centerEnd,
+                                        child: Text(
+                                          _historyLabel(context, vis),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color:
+                                                room.canChangeHistoryVisibility
+                                                ? palette.text
+                                                : palette.textDim,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
+                        if (!room.encrypted &&
+                            room.canChangeStateEvent(
+                              EventTypes.Encryption,
+                            )) ...[
+                          const SizedBox(height: 12),
+                          Divider(height: 1, color: palette.line),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: _busy ? null : _enableEncryption,
+                            icon: Icon(
+                              Icons.enhanced_encryption_outlined,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            label: Text(context.l10n.enableEncryption),
+                          ),
+                        ],
+                        if (room.canChangeStateEvent(
+                              EventTypes.RoomCanonicalAlias,
+                            ) ||
+                            _aliases.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Divider(height: 1, color: palette.line),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  context.l10n.roomAliases,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelSmall,
+                                ),
+                              ),
+                              if (room.canChangeStateEvent(
+                                EventTypes.RoomCanonicalAlias,
+                              ))
+                                TextButton.icon(
+                                  onPressed: _busy ? null : _addAlias,
+                                  icon: const Icon(Icons.add, size: 15),
+                                  label: Text(context.l10n.addAlias),
+                                ),
+                            ],
+                          ),
+                          for (final alias in _aliases)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      alias,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: palette.text,
+                                        fontFamily: 'monospace',
+                                      ),
+                                    ),
+                                  ),
+                                  if (room.canonicalAlias.toString() == alias)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.selected,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        context.l10n.primaryAlias,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: palette.accent,
+                                          fontSize: 10.5,
+                                        ),
+                                      ),
+                                    )
+                                  else if (room.canChangeStateEvent(
+                                    EventTypes.RoomCanonicalAlias,
+                                  ))
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _setCanonicalAlias(alias),
+                                      child: Text(
+                                        context.l10n.setCanonicalAlias,
+                                      ),
+                                    ),
+                                  if (room.canChangeStateEvent(
+                                    EventTypes.RoomCanonicalAlias,
+                                  ))
+                                    IconButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _deleteAlias(alias),
+                                      icon: Icon(
+                                        Icons.delete_outline,
+                                        size: 17,
+                                        color: palette.danger,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (room.canChangeStateEvent(
+                            EventTypes.RoomCanonicalAlias,
+                          ))
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                context.l10n.publishToDirectory,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: palette.text,
+                                ),
+                              ),
+                              value: _directoryVisibility == Visibility.public,
+                              onChanged: _busy ? null : _setDirectoryVisibility,
+                            ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              if (banned.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
-                    '${context.l10n.bannedMembers} · ${banned.length}',
+                    '${context.l10n.members} · ${members.length}',
                     style: textTheme.titleSmall,
                   ),
                 ),
@@ -1396,32 +1420,76 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                     ),
                     child: Column(
                       children: [
-                        for (var i = 0; i < banned.length; i++) ...[
+                        for (var i = 0; i < members.length; i++) ...[
                           if (i > 0) Divider(height: 1, color: palette.line),
-                          _BannedMemberTile(
-                            member: banned[i],
+                          _MemberTile(
+                            room: room,
+                            member: members[i],
                             busy: _busy,
-                            onUnban: () => _unban(banned[i]),
+                            ignored: _client.ignoredUsers.contains(
+                              members[i].id,
+                            ),
+                            onMessage: () => _messageUser(members[i]),
+                            onToggleIgnore: () => _toggleIgnore(members[i]),
+                            onSetRole: (level) => _setRole(members[i], level),
+                            onKick: () => _kick(members[i]),
+                            onBan: () => _ban(members[i]),
                           ),
                         ],
                       ],
                     ),
                   ),
                 ),
-              ],
-              const SizedBox(height: 22),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _leave,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: palette.danger,
-                  side: BorderSide(
-                    color: palette.danger.withValues(alpha: 0.5),
+                if (banned.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      '${context.l10n.bannedMembers} · ${banned.length}',
+                      style: textTheme.titleSmall,
+                    ),
                   ),
+                  Material(
+                    color: palette.surface,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: palette.line),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < banned.length; i++) ...[
+                            if (i > 0) Divider(height: 1, color: palette.line),
+                            _BannedMemberTile(
+                              member: banned[i],
+                              busy: _busy,
+                              onUnban: () => _unban(banned[i]),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 22),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _leave,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.danger,
+                    side: BorderSide(
+                      color: palette.danger.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  icon: const Icon(Icons.logout, size: 16),
+                  label: Text(context.l10n.leaveRoom),
                 ),
-                icon: const Icon(Icons.logout, size: 16),
-                label: Text(context.l10n.leaveRoom),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

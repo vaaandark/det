@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 
@@ -24,13 +25,20 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _load();
   }
 
   @override
   void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     _input.dispose();
     super.dispose();
+  }
+
+  void _onReconnected() {
+    if (!mounted || _loading || _error == null) return;
+    _load();
   }
 
   Future<void> _load() async {
@@ -143,121 +151,126 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
-            children: [
-              Text(
-                context.l10n.keywordNotificationsHint,
-                style: textTheme.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      enabled: !_busy,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _add(),
-                      decoration: InputDecoration(
-                        hintText: context.l10n.keywordHint,
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+              children: [
+                Text(
+                  context.l10n.keywordNotificationsHint,
+                  style: textTheme.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        enabled: !_busy,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _add(),
+                        decoration: InputDecoration(
+                          hintText: context.l10n.keywordHint,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    onPressed: _busy ? null : _add,
-                    child: Text(context.l10n.addKeyword),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (_loading)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      onPressed: _busy ? null : _add,
+                      child: Text(context.l10n.addKeyword),
                     ),
-                  ),
-                )
-              else if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    '$_error',
-                    style: TextStyle(color: palette.danger),
-                  ),
-                )
-              else if (_rules.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: palette.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: palette.line),
-                  ),
-                  child: Center(
-                    child: Text(
-                      context.l10n.noKeywords,
-                      style: textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else
-                Material(
-                  color: palette.surface,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: palette.line),
-                  ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < _rules.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: palette.line),
-                        ListTile(
-                          leading: Icon(
-                            Icons.alternate_email,
-                            size: 18,
-                            color: _rules[i].enabled
-                                ? palette.accent
-                                : palette.textDim,
-                          ),
-                          title: Text(
-                            _rules[i].pattern ?? _rules[i].ruleId,
-                            style: textTheme.bodyMedium,
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Switch(
-                                value: _rules[i].enabled,
-                                onChanged: _busy
-                                    ? null
-                                    : (v) => _toggle(_rules[i], v),
-                              ),
-                              IconButton(
-                                tooltip: context.l10n.removeAttachment,
-                                icon: Icon(
-                                  Icons.delete_outline,
-                                  size: 18,
-                                  color: palette.danger,
-                                ),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _delete(_rules[i]),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                  ],
                 ),
-            ],
+                const SizedBox(height: 18),
+                if (_loading)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      '$_error',
+                      style: TextStyle(color: palette.danger),
+                    ),
+                  )
+                else if (_rules.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: palette.line),
+                    ),
+                    child: Center(
+                      child: Text(
+                        context.l10n.noKeywords,
+                        style: textTheme.bodySmall,
+                      ),
+                    ),
+                  )
+                else
+                  Material(
+                    color: palette.surface,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: palette.line),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < _rules.length; i++) ...[
+                          if (i > 0) Divider(height: 1, color: palette.line),
+                          ListTile(
+                            leading: Icon(
+                              Icons.alternate_email,
+                              size: 18,
+                              color: _rules[i].enabled
+                                  ? palette.accent
+                                  : palette.textDim,
+                            ),
+                            title: Text(
+                              _rules[i].pattern ?? _rules[i].ruleId,
+                              style: textTheme.bodyMedium,
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Switch(
+                                  value: _rules[i].enabled,
+                                  onChanged: _busy
+                                      ? null
+                                      : (v) => _toggle(_rules[i], v),
+                                ),
+                                IconButton(
+                                  tooltip: context.l10n.removeAttachment,
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: palette.danger,
+                                  ),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _delete(_rules[i]),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

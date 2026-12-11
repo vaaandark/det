@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/push_service.dart';
@@ -37,84 +38,88 @@ class UnifiedPushPage extends StatelessWidget {
       body: ValueListenableBuilder<PushStatus>(
         valueListenable: PushService.status,
         builder: (context, status, _) {
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(
-                context.l10n.unifiedPushDescription,
-                style: textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 16),
-              if (!PushService.supported)
-                _box(context, context.l10n.unifiedPushUnsupported)
-              else ...[
-                if (status == PushStatus.noDistributor) ...[
-                  _box(
-                    context,
-                    '${context.l10n.unifiedPushNoDistributor}\n\n'
-                    '${context.l10n.unifiedPushNoDistributorHint}',
-                    danger: true,
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => PushService.refreshDistributors(),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(context.l10n.unifiedPushRefresh),
-                  ),
-                ] else if (status == PushStatus.error) ...[
-                  _box(
-                    context,
-                    context.l10n.unifiedPushFailed(PushService.error ?? ''),
-                    danger: true,
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => PushService.refreshDistributors(),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(context.l10n.unifiedPushRefresh),
-                  ),
-                ] else ...[
-                  _box(
-                    context,
-                    status == PushStatus.enabled ||
-                            status == PushStatus.registering
-                        ? context.l10n.unifiedPushEnabled
-                        : context.l10n.unifiedPushAndroidOnly,
-                  ),
-                  if (PushService.distributor != null) ...[
-                    const SizedBox(height: 12),
-                    _field(
+          return RefreshIndicator(
+            onRefresh: () => PushService.refreshDistributors(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  context.l10n.unifiedPushDescription,
+                  style: textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                if (!PushService.supported)
+                  _box(context, context.l10n.unifiedPushUnsupported)
+                else ...[
+                  if (status == PushStatus.noDistributor) ...[
+                    _box(
                       context,
-                      context.l10n.unifiedPushDistributor,
-                      PushService.distributor!,
+                      '${context.l10n.unifiedPushNoDistributor}\n\n'
+                      '${context.l10n.unifiedPushNoDistributorHint}',
+                      danger: true,
                     ),
-                  ],
-                  if (PushService.endpoint != null) ...[
                     const SizedBox(height: 12),
-                    _field(
-                      context,
-                      context.l10n.unifiedPushEndpoint,
-                      PushService.endpoint!,
-                    ),
-                  ],
-                  const SizedBox(height: 18),
-                  if (status == PushStatus.enabled ||
-                      status == PushStatus.registering ||
-                      PushService.endpoint != null)
                     OutlinedButton.icon(
-                      onPressed: () => _disable(context),
-                      icon: const Icon(Icons.notifications_off_outlined),
-                      label: Text(context.l10n.unifiedPushDisable),
-                    )
-                  else
-                    FilledButton.icon(
-                      onPressed: () => _enable(context),
-                      icon: const Icon(Icons.notifications_active_outlined),
-                      label: Text(context.l10n.unifiedPushEnable),
+                      onPressed: () => PushService.refreshDistributors(),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(context.l10n.unifiedPushRefresh),
                     ),
+                  ] else if (status == PushStatus.error) ...[
+                    _box(
+                      context,
+                      context.l10n.unifiedPushFailed(PushService.error ?? ''),
+                      danger: true,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => PushService.refreshDistributors(),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(context.l10n.unifiedPushRefresh),
+                    ),
+                  ] else ...[
+                    _box(
+                      context,
+                      status == PushStatus.enabled ||
+                              status == PushStatus.registering
+                          ? context.l10n.unifiedPushEnabled
+                          : context.l10n.unifiedPushAndroidOnly,
+                    ),
+                    if (PushService.distributor != null) ...[
+                      const SizedBox(height: 12),
+                      _field(
+                        context,
+                        context.l10n.unifiedPushDistributor,
+                        PushService.distributor!,
+                      ),
+                    ],
+                    if (PushService.endpoint != null) ...[
+                      const SizedBox(height: 12),
+                      _field(
+                        context,
+                        context.l10n.unifiedPushEndpoint,
+                        PushService.endpoint!,
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    if (status == PushStatus.enabled ||
+                        status == PushStatus.registering ||
+                        PushService.endpoint != null)
+                      OutlinedButton.icon(
+                        onPressed: () => _disable(context),
+                        icon: const Icon(Icons.notifications_off_outlined),
+                        label: Text(context.l10n.unifiedPushDisable),
+                      )
+                    else
+                      FilledButton.icon(
+                        onPressed: () => _enable(context),
+                        icon: const Icon(Icons.notifications_active_outlined),
+                        label: Text(context.l10n.unifiedPushEnable),
+                      ),
+                  ],
                 ],
               ],
-            ],
+            ),
           );
         },
       ),
@@ -140,13 +145,32 @@ class UnifiedPushPage extends StatelessWidget {
   }
 
   Widget _field(BuildContext context, String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 4),
-        SelectableText(value, style: Theme.of(context).textTheme.bodySmall),
-      ],
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () async {
+        HapticFeedback.selectionClick();
+        await Clipboard.setData(ClipboardData(text: value));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(label, style: Theme.of(context).textTheme.labelSmall),
+                const SizedBox(width: 5),
+                Icon(Icons.copy_rounded, size: 12, color: context.det.textDim),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(value, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
     );
   }
 }
