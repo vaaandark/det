@@ -1128,5 +1128,6 @@
       }
     }
   },
-  "liveLocationStop": "Stop"
+  "liveLocationStop": "Stop",
+  "openSystemSettings": "Open settings"
 }

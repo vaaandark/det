@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/det_switch.dart';
 import '../../ui/theme.dart';
 
 /// Manage Matrix `PushRuleKind.content` keyword notification & highlight rules.
@@ -245,7 +246,7 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Switch(
+                                DetSwitch(
                                   value: _rules[i].enabled,
                                   onChanged: _busy
                                       ? null

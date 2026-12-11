@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
         private const val EXTRA_ROOM_ID = "room_id"
         private const val SHARE_TARGET_CATEGORY = "top.vaaandark.det.category.SHARE_TARGET"
         private const val QR_CHANNEL = "top.vaaandark.det/qr_scanner"
+        private const val NOTIFICATIONS_CHANNEL = "top.vaaandark.det/notifications"
         private const val REQUEST_PICK_IMAGES = 0x4445
         private const val REQUEST_RECORD_AUDIO = 0x4446
         private const val REQUEST_CALL_PERMISSIONS = 0x4447
@@ -170,6 +171,42 @@ class MainActivity : FlutterActivity() {
                     "stopRingtone" -> {
                         stopIncomingRingtone()
                         result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFICATIONS_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openNotificationSettings" -> {
+                        val opened = try {
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                }
+                            } else {
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                )
+                            }
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            true
+                        } catch (_: Throwable) {
+                            try {
+                                val fallback = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                startActivity(fallback)
+                                true
+                            } catch (_: Throwable) {
+                                false
+                            }
+                        }
+                        result.success(opened)
                     }
                     else -> result.notImplemented()
                 }

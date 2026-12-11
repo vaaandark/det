@@ -727,5 +727,6 @@
   "liveLocation15m": "实时 15 分钟",
   "liveLocation1h": "实时 1 小时",
   "liveLocationSharingBanner": "正在共享实时位置（剩余 {minutes} 分钟）",
-  "liveLocationStop": "停止"
+  "liveLocationStop": "停止",
+  "openSystemSettings": "打开系统设置"
 }

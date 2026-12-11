@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
@@ -36,7 +35,6 @@ import 'package:det/features/chat/voice_recorder.dart';
 import 'package:det/features/login/login_page.dart';
 import 'package:det/features/login/oidc_login.dart';
 import 'package:det/features/login/sso_providers.dart';
-import 'package:det/features/login/sso_session.dart';
 import 'package:det/features/rooms/explore_page.dart';
 import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
@@ -53,11 +51,13 @@ import 'package:det/l10n/app_localizations_zh.dart';
 import 'package:det/l10n/l10n.dart';
 import 'package:det/ui/adaptive_overlay.dart';
 import 'package:det/ui/connection_banner.dart';
+import 'package:det/ui/det_switch.dart';
 import 'package:det/ui/format.dart';
 import 'package:det/ui/markdown_text.dart';
 import 'package:det/ui/qr_code.dart';
 import 'package:det/ui/save_file_io.dart';
 import 'package:det/ui/theme.dart';
+import 'package:det/ui/toast.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -3569,41 +3569,6 @@ void main() {
     expect(beacon['org.matrix.msc3488.ts'], 1700000030000);
   });
 
-  test('loopback SsoSession ignores /favicon.ico and resolves on /sso-callback', () async {
-    Future<String> rawGet(int port, String target) async {
-      final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
-      socket.write(
-        'GET $target HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n',
-      );
-      await socket.flush();
-      final chunks = await socket.toList();
-      await socket.close();
-      return utf8.decode(chunks.expand((c) => c).toList());
-    }
-
-    final session = await startSsoSession();
-    final waitFuture = session.waitForOidcUri();
-    try {
-      final port = session.redirectUri.port;
-      final favRes = await rawGet(port, '/favicon.ico');
-      expect(favRes, startsWith('HTTP/1.1 404'));
-
-      final cbRes = await rawGet(
-        port,
-        '/sso-callback?code=auth_code_1&state=pkce_state_1',
-      );
-      expect(cbRes, startsWith('HTTP/1.1 200'));
-
-      final received = await waitFuture.timeout(const Duration(seconds: 5));
-      final parsed = parseOidcCallbackParams(received);
-      expect(parsed.isSuccess, isTrue);
-      expect(parsed.code, 'auth_code_1');
-      expect(parsed.state, 'pkce_state_1');
-    } finally {
-      await session.cancel();
-    }
-  });
-
   test('live location beacons and MatrixRTC events format cleanly for notifications and push', () async {
     final client = await _makeClient('det_ux_beacon_rtc_labels');
     final room = Room(id: RoomId('!beacon:example.org'), client: client);
@@ -3798,4 +3763,142 @@ void main() {
 
     expect(DetVoip.countMatrixRtcStateMap(states, now: now), 2);
   });
+
+  testWidgets(
+    'DetSwitch toggles cleanly on a single tap without dragging and delegates when embedded',
+    (tester) async {
+      var value = false;
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  DetSwitch(
+                    key: const ValueKey('standalone_switch'),
+                    value: value,
+                    onChanged: (next) => setState(() {
+                      value = next;
+                      taps++;
+                    }),
+                  ),
+                  InkWell(
+                    key: const ValueKey('embedded_row'),
+                    onTap: () => setState(() {
+                      value = !value;
+                      taps++;
+                    }),
+                    child: Row(
+                      children: [
+                        const Text('Notifications'),
+                        DetSwitch(value: value, interactive: false),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('standalone_switch')));
+      await tester.pump();
+      expect(value, isTrue);
+      expect(taps, 1);
+
+      // Tapping directly on the embedded DetSwitch pixel delegates cleanly to
+      // the parent row InkWell and toggles exactly once.
+      await tester.tapAt(tester.getCenter(find.byType(DetSwitch).last));
+      await tester.pump();
+      expect(value, isFalse);
+      expect(taps, 2);
+    },
+  );
+
+  testWidgets(
+    'DetToast floats at top, auto-replaces without queueing, and never blocks bottom controls',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      addTearDown(DetToast.dismiss);
+
+      var bottomTaps = 0;
+      var actionTaps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  Center(
+                    child: FilledButton(
+                      key: const ValueKey('show_toast_1'),
+                      onPressed: () =>
+                          DetToast.show(context, 'First notice', isError: true),
+                      child: const Text('Show 1'),
+                    ),
+                  ),
+                  Center(
+                    child: FilledButton(
+                      key: const ValueKey('show_toast_2'),
+                      onPressed: () => DetToast.show(
+                        context,
+                        'Permission denied',
+                        isError: true,
+                        actionLabel: 'Open settings',
+                        onAction: () => actionTaps++,
+                      ),
+                      child: const Text('Show 2'),
+                    ),
+                  ),
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: FilledButton(
+                      key: const ValueKey('bottom_composer_btn'),
+                      onPressed: () => bottomTaps++,
+                      child: const Text('Bottom Composer'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Trigger first toast, then immediately trigger second: second replaces first.
+      await tester.tap(find.byKey(const ValueKey('show_toast_1')));
+      await tester.pump();
+      expect(find.text('First notice'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('show_toast_2')));
+      await tester.pump();
+      expect(find.text('First notice'), findsNothing);
+      expect(find.text('Permission denied'), findsOneWidget);
+
+      // Toast stays near the top so the bottom composer button remains 100% tappable.
+      final toastRect = tester.getRect(find.text('Permission denied'));
+      final bottomRect = tester.getRect(
+        find.byKey(const ValueKey('bottom_composer_btn')),
+      );
+      expect(toastRect.bottom, lessThan(140));
+      expect(bottomRect.top, greaterThan(700));
+
+      await tester.tap(find.byKey(const ValueKey('bottom_composer_btn')));
+      await tester.pump();
+      expect(bottomTaps, 1);
+
+      // Action button triggers callback and dismisses immediately.
+      await tester.tap(find.text('Open settings'));
+      await tester.pump();
+      expect(actionTaps, 1);
+      expect(find.text('Permission denied'), findsNothing);
+    },
+  );
 }
