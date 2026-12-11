@@ -142,10 +142,14 @@ class _SecurityPageState extends State<SecurityPage> {
       });
     }
     try {
+      final hasEncryption = widget.client.encryption != null;
       final results = await Future.wait([
-        widget.client.getCryptoIdentityState().timeout(
-          const Duration(seconds: 30),
-        ),
+        if (hasEncryption)
+          widget.client.getCryptoIdentityState().timeout(
+            const Duration(seconds: 30),
+          )
+        else
+          Future<_IdentityState?>.value(null),
         widget.client
             .getDevices()
             .timeout(const Duration(seconds: 20))
@@ -153,7 +157,7 @@ class _SecurityPageState extends State<SecurityPage> {
       ]);
       if (!mounted) return;
       setState(() {
-        _state = results[0] as _IdentityState;
+        _state = results[0] as _IdentityState?;
         _serverDevices = (results[1] as List<Device>?) ?? const [];
         _loading = false;
       });
@@ -874,6 +878,8 @@ class _SecurityPageState extends State<SecurityPage> {
                       ),
                     ],
                   ),
+                ],
+                if (!_loading && _error == null) ...[
                   const SizedBox(height: 26),
                   Text(context.l10n.thisDevice, style: textTheme.titleMedium),
                   const SizedBox(height: 8),

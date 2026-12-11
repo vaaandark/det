@@ -108,6 +108,7 @@ abstract final class DetClient {
       enableDehydratedDevices: true,
       enableLatexMarkdown: true,
       importantStateEvents: {
+        EventTypes.RoomPowerLevels,
         EventTypes.RoomPinnedEvents,
         EventTypes.RoomJoinRules,
         EventTypes.HistoryVisibility,

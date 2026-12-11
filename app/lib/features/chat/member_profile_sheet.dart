@@ -99,7 +99,10 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final dmId = await _client.startDirectChat(_member.id);
+      final dmId = await _client.startDirectChat(
+        _member.id,
+        waitForSync: false,
+      );
       await SlidingSyncController.syncOnce(_client);
       if (!mounted) return;
       Navigator.pop(context);

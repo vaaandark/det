@@ -187,7 +187,7 @@ class DetVoip extends ChangeNotifier {
 
   /// Attaches Matrix VoIP signaling to [client]. Safe to call repeatedly or
   /// with `null` on logout / account switch.
-  void attachClient(Client? client) {
+  void attachClient(Client? client, {bool notify = true}) {
     if (_client == client) return;
     _clearActiveCall(notify: false);
     _clearActiveGroupCall(notify: false);
@@ -196,14 +196,16 @@ class DetVoip extends ChangeNotifier {
     if (client != null) {
       _voip = VoIP(client, _DetWebRTCDelegate(this));
     }
-    notifyListeners();
+    if (notify) {
+      scheduleMicrotask(notifyListeners);
+    }
   }
 
   /// Detaches only if [client] is still the currently attached instance,
   /// preventing a disposing previous-account widget from clobbering the new one.
   void detachClient(Client client) {
     if (!identical(_client, client)) return;
-    attachClient(null);
+    attachClient(null, notify: false);
   }
 
   /// Requests Android runtime mic (and optionally camera) permissions before
