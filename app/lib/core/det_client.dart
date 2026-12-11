@@ -7,6 +7,25 @@ import 'crypto.dart';
 import 'database/database.dart';
 import 'proxy_config.dart';
 
+/// Builds a lean Matrix `/sync` filter inspired by Sliding Sync:
+/// - Lazy-loads room members in both state and timeline (`lazy_load_members`)
+/// - Caps initial per-room timeline payload to 15 events (older history loads
+///   on demand inside `ChatPage`)
+/// - Enables MSC3773 per-thread unread notification counts
+/// - Drops global presence noise and left rooms from sync payloads
+Filter buildDetSyncFilter() => Filter(
+  presence: EventFilter(notTypes: const ['*']),
+  room: RoomFilter(
+    includeLeave: false,
+    state: StateFilter(lazyLoadMembers: true),
+    timeline: StateFilter(
+      limit: 15,
+      lazyLoadMembers: true,
+      unreadThreadNotifications: true,
+    ),
+  ),
+);
+
 /// Builds the one [Client] the app talks to.
 ///
 /// The access token lives inside the SDK database, so `client.init()` is enough
@@ -29,6 +48,7 @@ abstract final class DetClient {
       clientName,
       database: database,
       httpClient: DetProxy.createHttpClient(),
+      syncFilter: buildDetSyncFilter(),
       // Match Element / Cinny / FluffyChat: encrypt room keys to all
       // non-blocked devices instead of silently skipping un-cross-signed
       // (even directly SAS-verified) devices.
