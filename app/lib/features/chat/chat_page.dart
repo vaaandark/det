@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -2801,104 +2802,113 @@ class _ChatPageState extends State<ChatPage> {
         )
         .toList();
 
-    return ListView.builder(
-      controller: _scroll,
-      reverse: true,
-      physics: const AlwaysScrollableScrollPhysics(),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(
-        layout == ChatLayout.stream ? 16 : 14,
-        12,
-        layout == ChatLayout.stream ? 16 : 14,
-        12,
-      ),
-      itemCount: visibleEvents.length + 1,
-      itemBuilder: (context, index) {
-        if (index == visibleEvents.length) {
-          return _historyLoader(timeline);
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (_showInlineEmoji &&
+            notification.direction != ScrollDirection.idle) {
+          setState(() => _showInlineEmoji = false);
         }
-
-        final event = visibleEvents[index];
-        final older = index + 1 < visibleEvents.length
-            ? visibleEvents[index + 1]
-            : null;
-        final newer = index > 0 ? visibleEvents[index - 1] : null;
-        bool isMessageLike(Event e) =>
-            e.type == EventTypes.Message ||
-            e.type == EventTypes.Sticker ||
-            e.type == EventTypes.Encrypted ||
-            e.type == PollEventContent.startType;
-        final showDayDivider =
-            older == null ||
-            !_isSameDay(event.originServerTs, older.originServerTs);
-        final closeInTime =
-            older != null &&
-            event.originServerTs.difference(older.originServerTs).inMinutes <=
-                5;
-        final showHeader =
-            showDayDivider ||
-            older.senderId != event.senderId ||
-            isMessageLike(older) != isMessageLike(event) ||
-            older.redacted ||
-            !closeInTime;
-        final showFooterTime =
-            newer == null ||
-            !isMessageLike(newer) ||
-            newer.senderId != event.senderId ||
-            newer.redacted ||
-            !_isSameDay(event.originServerTs, newer.originServerTs) ||
-            newer.originServerTs.hour != event.originServerTs.hour ||
-            newer.originServerTs.minute != event.originServerTs.minute;
-
-        final eventKey = _eventKeys.putIfAbsent(event.eventId, GlobalKey.new);
-        final row = KeyedSubtree(
-          key: eventKey,
-          child: _EventRow(
-            event: event,
-            room: widget.room,
-            timeline: timeline,
-            layout: layout,
-            own: event.senderId == _client.userID,
-            showHeader: showHeader,
-            showFooterTime: showFooterTime,
-            highlighted: _highlightedEventId == event.eventId,
-            selectionMode: _selectionMode,
-            selected: _selectedEvents.contains(event.eventId),
-            maxBubbleWidth: maxBubbleWidth,
-            packs: _packs,
-            galleryImages: galleryImages,
-            onReply: _startReply,
-            onEdit: _startEdit,
-            onDelete: _deleteEvent,
-            onCopy: _copyEvent,
-            onOpenThread: _openThread,
-            onTogglePin: _togglePin,
-            onToggleSelect: _toggleSelectEvent,
-            onJumpToEvent: _jumpToEvent,
-          ),
-        );
-
-        final showUnreadDivider =
-            unreadStartId != null && event.eventId == unreadStartId;
-        if (!showDayDivider && !showUnreadDivider) return row;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showDayDivider)
-              _DayDivider(
-                label: formatDayDivider(
-                  event.originServerTs,
-                  locale,
-                  context.l10n,
-                ),
-              ),
-            if (showUnreadDivider)
-              _UnreadDivider(label: context.l10n.unreadMessagesDivider),
-            row,
-          ],
-        );
+        return false;
       },
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.fromLTRB(
+          layout == ChatLayout.stream ? 16 : 14,
+          12,
+          layout == ChatLayout.stream ? 16 : 14,
+          12,
+        ),
+        itemCount: visibleEvents.length + 1,
+        itemBuilder: (context, index) {
+          if (index == visibleEvents.length) {
+            return _historyLoader(timeline);
+          }
+
+          final event = visibleEvents[index];
+          final older = index + 1 < visibleEvents.length
+              ? visibleEvents[index + 1]
+              : null;
+          final newer = index > 0 ? visibleEvents[index - 1] : null;
+          bool isMessageLike(Event e) =>
+              e.type == EventTypes.Message ||
+              e.type == EventTypes.Sticker ||
+              e.type == EventTypes.Encrypted ||
+              e.type == PollEventContent.startType;
+          final showDayDivider =
+              older == null ||
+              !_isSameDay(event.originServerTs, older.originServerTs);
+          final closeInTime =
+              older != null &&
+              event.originServerTs.difference(older.originServerTs).inMinutes <=
+                  5;
+          final showHeader =
+              showDayDivider ||
+              older.senderId != event.senderId ||
+              isMessageLike(older) != isMessageLike(event) ||
+              older.redacted ||
+              !closeInTime;
+          final showFooterTime =
+              newer == null ||
+              !isMessageLike(newer) ||
+              newer.senderId != event.senderId ||
+              newer.redacted ||
+              !_isSameDay(event.originServerTs, newer.originServerTs) ||
+              newer.originServerTs.hour != event.originServerTs.hour ||
+              newer.originServerTs.minute != event.originServerTs.minute;
+
+          final eventKey = _eventKeys.putIfAbsent(event.eventId, GlobalKey.new);
+          final row = KeyedSubtree(
+            key: eventKey,
+            child: _EventRow(
+              event: event,
+              room: widget.room,
+              timeline: timeline,
+              layout: layout,
+              own: event.senderId == _client.userID,
+              showHeader: showHeader,
+              showFooterTime: showFooterTime,
+              highlighted: _highlightedEventId == event.eventId,
+              selectionMode: _selectionMode,
+              selected: _selectedEvents.contains(event.eventId),
+              maxBubbleWidth: maxBubbleWidth,
+              packs: _packs,
+              galleryImages: galleryImages,
+              onReply: _startReply,
+              onEdit: _startEdit,
+              onDelete: _deleteEvent,
+              onCopy: _copyEvent,
+              onOpenThread: _openThread,
+              onTogglePin: _togglePin,
+              onToggleSelect: _toggleSelectEvent,
+              onJumpToEvent: _jumpToEvent,
+            ),
+          );
+
+          final showUnreadDivider =
+              unreadStartId != null && event.eventId == unreadStartId;
+          if (!showDayDivider && !showUnreadDivider) return row;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showDayDivider)
+                _DayDivider(
+                  label: formatDayDivider(
+                    event.originServerTs,
+                    locale,
+                    context.l10n,
+                  ),
+                ),
+              if (showUnreadDivider)
+                _UnreadDivider(label: context.l10n.unreadMessagesDivider),
+              row,
+            ],
+          );
+        },
+      ),
     );
   }
 

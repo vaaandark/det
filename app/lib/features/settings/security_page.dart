@@ -84,6 +84,8 @@ class _SecurityPageState extends State<SecurityPage> {
           controller: controller,
           autofocus: true,
           obscureText: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) => Navigator.pop(context, value),
           decoration: InputDecoration(labelText: context.l10n.accountPassword),
         ),
         actions: [
@@ -245,6 +247,8 @@ class _SecurityPageState extends State<SecurityPage> {
               enableSuggestions: false,
               minLines: 1,
               maxLines: obscure ? 1 : 3,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (value) => Navigator.pop(context, value.trim()),
               style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5),
               decoration: InputDecoration(
                 labelText: context.l10n.recoveryKeyField,
@@ -499,6 +503,8 @@ class _SecurityPageState extends State<SecurityPage> {
           controller: controller,
           autofocus: true,
           obscureText: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) => Navigator.pop(context, value),
           decoration: InputDecoration(labelText: context.l10n.accountPassword),
         ),
         actions: [

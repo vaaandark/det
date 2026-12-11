@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
@@ -28,10 +29,26 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
   @override
   void initState() {
     super.initState();
+    DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
+    _init();
+  }
+
+  @override
+  void dispose() {
+    DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
+    super.dispose();
+  }
+
+  void _onReconnected() {
+    if (!mounted || _loading || _error == null) return;
     _init();
   }
 
   Future<void> _init() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final timeline = await widget.room.getTimeline(
         onUpdate: _refresh,
@@ -80,12 +97,27 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
     }
   }
 
+  Future<void> _refreshGallery() async {
+    try {
+      await widget.room.client.oneShotSync(
+        timeout: const Duration(seconds: 10),
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    if (_timeline == null) {
+      await _init();
+    } else {
+      setState(() {});
+    }
+  }
+
   List<Event> _allMedia(Timeline timeline) {
     return timeline.events
         .where(
           (e) =>
               e.type == EventTypes.Message &&
               !e.redacted &&
+              !e.isUnableToDecrypt &&
               (e.messageType == MessageTypes.Image ||
                   e.messageType == MessageTypes.Video ||
                   e.messageType == MessageTypes.File ||
@@ -142,7 +174,24 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
               )
             : _error != null
             ? Center(
-                child: Text('$_error', style: TextStyle(color: palette.danger)),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$_error',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: palette.danger),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonal(
+                        onPressed: _init,
+                        child: Text(context.l10n.retry),
+                      ),
+                    ],
+                  ),
+                ),
               )
             : Center(
                 child: ConstrainedBox(
@@ -154,18 +203,21 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
                         canLoadMore: canMore,
                         loadingMore: _loadingMore,
                         onLoadMore: _loadMore,
+                        onRefresh: _refreshGallery,
                       ),
                       _FilesTab(
                         events: files,
                         canLoadMore: canMore,
                         loadingMore: _loadingMore,
                         onLoadMore: _loadMore,
+                        onRefresh: _refreshGallery,
                       ),
                       _AudioTab(
                         events: audios,
                         canLoadMore: canMore,
                         loadingMore: _loadingMore,
                         onLoadMore: _loadMore,
+                        onRefresh: _refreshGallery,
                       ),
                     ],
                   ),
@@ -182,64 +234,76 @@ class _VisualsTab extends StatelessWidget {
     required this.canLoadMore,
     required this.loadingMore,
     required this.onLoadMore,
+    required this.onRefresh,
   });
 
   final List<Event> events;
   final bool canLoadMore;
   final bool loadingMore;
   final VoidCallback onLoadMore;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     if (events.isEmpty) {
-      return _EmptyMediaView(
-        canLoadMore: canLoadMore,
-        loadingMore: loadingMore,
-        onLoadMore: onLoadMore,
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        child: _EmptyMediaView(
+          canLoadMore: canLoadMore,
+          loadingMore: loadingMore,
+          onLoadMore: onLoadMore,
+        ),
       );
     }
     final imageEvents = events
         .where((e) => e.messageType == MessageTypes.Image)
         .toList();
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.all(14),
-          sliver: SliverGrid(
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final event = events[index];
-              if (event.messageType == MessageTypes.Video) {
-                return _VideoGridTile(event: event);
-              }
-              return Container(
-                decoration: BoxDecoration(
-                  color: context.det.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: context.det.line),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: AttachmentImage(
-                  event: event,
-                  maxWidth: 220,
-                  maxHeight: 220,
-                  galleryEvents: imageEvents,
-                ),
-              );
-            }, childCount: events.length),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 170,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1,
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(14),
+            sliver: SliverGrid(
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final event = events[index];
+                if (event.messageType == MessageTypes.Video) {
+                  return _VideoGridTile(event: event);
+                }
+                return Container(
+                  decoration: BoxDecoration(
+                    color: context.det.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: context.det.line),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  alignment: Alignment.center,
+                  child: AttachmentImage(
+                    event: event,
+                    maxWidth: 220,
+                    maxHeight: 220,
+                    galleryEvents: imageEvents,
+                  ),
+                );
+              }, childCount: events.length),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 170,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1,
+              ),
             ),
           ),
-        ),
-        if (canLoadMore)
-          SliverToBoxAdapter(
-            child: _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore),
-          ),
-      ],
+          if (canLoadMore)
+            SliverToBoxAdapter(
+              child: _LoadMoreFooter(
+                loading: loadingMore,
+                onPressed: onLoadMore,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -342,46 +406,55 @@ class _FilesTab extends StatelessWidget {
     required this.canLoadMore,
     required this.loadingMore,
     required this.onLoadMore,
+    required this.onRefresh,
   });
 
   final List<Event> events;
   final bool canLoadMore;
   final bool loadingMore;
   final VoidCallback onLoadMore;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     if (events.isEmpty) {
-      return _EmptyMediaView(
-        canLoadMore: canLoadMore,
-        loadingMore: loadingMore,
-        onLoadMore: onLoadMore,
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        child: _EmptyMediaView(
+          canLoadMore: canLoadMore,
+          loadingMore: loadingMore,
+          onLoadMore: onLoadMore,
+        ),
       );
     }
     final locale = Localizations.localeOf(context).toString();
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      itemCount: events.length + (canLoadMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        if (index == events.length) {
-          return _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore);
-        }
-        final event = events[index];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 4),
-              child: Text(
-                '${eventSenderName(event)} · ${formatStamp(event.originServerTs, locale)}',
-                style: Theme.of(context).textTheme.labelSmall,
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        itemCount: events.length + (canLoadMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          if (index == events.length) {
+            return _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore);
+          }
+          final event = events[index];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 4),
+                child: Text(
+                  '${eventSenderName(event)} · ${formatStamp(event.originServerTs, locale)}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               ),
-            ),
-            AttachmentFileCard(event: event),
-          ],
-        );
-      },
+              AttachmentFileCard(event: event),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -392,46 +465,55 @@ class _AudioTab extends StatelessWidget {
     required this.canLoadMore,
     required this.loadingMore,
     required this.onLoadMore,
+    required this.onRefresh,
   });
 
   final List<Event> events;
   final bool canLoadMore;
   final bool loadingMore;
   final VoidCallback onLoadMore;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     if (events.isEmpty) {
-      return _EmptyMediaView(
-        canLoadMore: canLoadMore,
-        loadingMore: loadingMore,
-        onLoadMore: onLoadMore,
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        child: _EmptyMediaView(
+          canLoadMore: canLoadMore,
+          loadingMore: loadingMore,
+          onLoadMore: onLoadMore,
+        ),
       );
     }
     final locale = Localizations.localeOf(context).toString();
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      itemCount: events.length + (canLoadMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        if (index == events.length) {
-          return _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore);
-        }
-        final event = events[index];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 4),
-              child: Text(
-                '${eventSenderName(event)} · ${formatStamp(event.originServerTs, locale)}',
-                style: Theme.of(context).textTheme.labelSmall,
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        itemCount: events.length + (canLoadMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          if (index == events.length) {
+            return _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore);
+          }
+          final event = events[index];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 4),
+                child: Text(
+                  '${eventSenderName(event)} · ${formatStamp(event.originServerTs, locale)}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               ),
-            ),
-            AttachmentAudio(event: event),
-          ],
-        );
-      },
+              AttachmentAudio(event: event),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -449,26 +531,34 @@ class _EmptyMediaView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.perm_media_outlined,
-            size: 38,
-            color: context.det.textDim.withValues(alpha: 0.5),
+    return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.perm_media_outlined,
+                  size: 38,
+                  color: context.det.textDim.withValues(alpha: 0.5),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  context.l10n.noMediaFound,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (canLoadMore) ...[
+                  const SizedBox(height: 12),
+                  _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            context.l10n.noMediaFound,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (canLoadMore) ...[
-            const SizedBox(height: 12),
-            _LoadMoreFooter(loading: loadingMore, onPressed: onLoadMore),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -28,6 +28,7 @@ import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/rooms/room_media_page.dart';
 import 'package:det/features/rooms/space_lobby_page.dart';
+import 'package:det/features/search/search_page.dart';
 import 'package:det/features/settings/app_lock_screen.dart';
 import 'package:det/features/settings/crypto_recovery.dart';
 import 'package:det/features/settings/dev_tools_page.dart';
@@ -2777,6 +2778,90 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  test('mergeSearchHits deduplicates by eventId and orders newest-first while cleanSearchBody strips fallbacks', () {
+    expect(
+      cleanSearchBody('> <@a:example.org> hi\n\nactual reply'),
+      'actual reply',
+    );
+    expect(cleanSearchBody('* edited message'), 'edited message');
+
+    final older = MatrixEvent(
+      type: EventTypes.Message,
+      eventId: EventId(r'$old'),
+      senderId: UserId('@a:example.org'),
+      originServerTs: DateTime.utc(2026, 1, 1, 10, 0),
+      content: const {'body': 'older'},
+    );
+    final newer = MatrixEvent(
+      type: EventTypes.Message,
+      eventId: EventId(r'$new'),
+      senderId: UserId('@b:example.org'),
+      originServerTs: DateTime.utc(2026, 1, 1, 12, 0),
+      content: const {'body': 'newer'},
+    );
+    final duplicateNewer = MatrixEvent(
+      type: EventTypes.Message,
+      eventId: EventId(r'$new'),
+      senderId: UserId('@b:example.org'),
+      originServerTs: DateTime.utc(2026, 1, 1, 12, 0),
+      content: const {'body': 'newer server copy'},
+    );
+
+    final merged = mergeSearchHits(
+      [
+        SearchHit(event: older, body: 'older'),
+        SearchHit(event: newer, body: 'newer'),
+      ],
+      [SearchHit(event: duplicateNewer, body: 'newer server copy')],
+    );
+    expect(merged.map((h) => h.event.eventId).toList(), [r'$new', r'$old']);
+    expect(merged.first.body, 'newer');
+  });
+
+  testWidgets(
+    'AppLockGate unlock screen fits landscape mobile without overflow or keypad jump',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      AppLockService.instance.resetForTest();
+      await AppLockService.instance.setPin('123456');
+      AppLockService.instance.lockNow();
+      addTearDown(AppLockService.instance.resetForTest);
+
+      // Portrait: keypad stays at the exact same vertical offset after typing 4 digits.
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: const AppLockGate(child: Scaffold(body: Text('Unlocked'))),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      final digit1Finder = find.text('1');
+      final beforeRect = tester.getRect(digit1Finder);
+
+      for (final d in ['1', '2', '3', '4']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      final afterRect = tester.getRect(digit1Finder);
+      expect(afterRect.top, closeTo(beforeRect.top, 0.5));
+      expect(tester.takeException(), isNull);
+
+      // Compact landscape: remains scrollable with zero layout overflow.
+      tester.view.physicalSize = const Size(640, 360);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
     },
   );
 }

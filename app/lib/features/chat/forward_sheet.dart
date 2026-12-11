@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -182,7 +183,9 @@ class _ForwardRoomPickerState extends State<_ForwardRoomPicker> {
       if (room.isSpace || room.membership != Membership.join) return false;
       if (needle.isEmpty) return true;
       return roomName(room).toLowerCase().contains(needle) ||
-          room.id.toLowerCase().contains(needle);
+          room.id.toLowerCase().contains(needle) ||
+          (room.canonicalAlias.isValid &&
+              room.canonicalAlias.toString().toLowerCase().contains(needle));
     }).toList();
     list.sort(
       (a, b) => b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime),
@@ -310,7 +313,10 @@ class _ForwardRoomPickerState extends State<_ForwardRoomPicker> {
                             size: 17,
                             color: palette.accent,
                           ),
-                          onTap: () => Navigator.pop(context, room),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(context, room);
+                          },
                         );
                       },
                     ),

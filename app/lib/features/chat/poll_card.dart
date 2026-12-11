@@ -188,6 +188,7 @@ class _PollCardState extends State<PollCard> {
               count: totals[answer.id] ?? 0,
               voters: voters,
               selected: mine.contains(answer.id),
+              multiple: start.maxSelections > 1,
               ended: ended,
               onTap: () => _vote(mine, answer.id),
             ),
@@ -224,6 +225,7 @@ class _PollCardState extends State<PollCard> {
     required int count,
     required int voters,
     required bool selected,
+    required bool multiple,
     required bool ended,
     required VoidCallback onTap,
   }) {
@@ -264,9 +266,13 @@ class _PollCardState extends State<PollCard> {
                   child: Row(
                     children: [
                       Icon(
-                        selected
-                            ? Icons.check_circle
-                            : Icons.radio_button_unchecked,
+                        multiple
+                            ? (selected
+                                  ? Icons.check_box
+                                  : Icons.check_box_outline_blank)
+                            : (selected
+                                  ? Icons.check_circle
+                                  : Icons.radio_button_unchecked),
                         size: 16,
                         color: selected
                             ? context.det.accent
@@ -413,6 +419,7 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
               TextField(
                 controller: _question,
                 autofocus: true,
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: context.l10n.pollQuestion,
                   hintText: context.l10n.pollQuestionHint,
@@ -427,6 +434,12 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
                       Expanded(
                         child: TextField(
                           controller: _options[index],
+                          textInputAction: index == _options.length - 1
+                              ? TextInputAction.done
+                              : TextInputAction.next,
+                          onSubmitted: index == _options.length - 1
+                              ? (_) => _submit()
+                              : null,
                           decoration: InputDecoration(
                             isDense: true,
                             hintText: context.l10n.pollOptionHint(index + 1),
