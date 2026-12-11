@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
+import 'package:det/core/conversation_shortcuts.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/network_monitor.dart';
 import 'package:det/core/notifications.dart';
@@ -3107,4 +3108,83 @@ void main() {
       );
     },
   );
+
+  test('selectTopConversationRooms prioritizes favourites, excludes spaces, and caps at 4', () async {
+    final client = await _makeClient('det_ux_conv_shortcuts');
+    final now = DateTime(2026, 12, 11, 12, 0);
+    Room makeRoom(
+      String id, {
+      required DateTime ts,
+      bool favourite = false,
+      bool isSpace = false,
+      Membership membership = Membership.join,
+    }) {
+      final room = Room(
+        id: RoomId(id),
+        client: client,
+        membership: membership,
+        summary: RoomSummary.fromJson({}),
+        roomAccountData: favourite
+            ? {
+                'm.tag': BasicEvent(
+                  type: 'm.tag',
+                  content: {
+                    'tags': {'m.favourite': {}},
+                  },
+                ),
+              }
+            : {},
+      );
+      if (isSpace) {
+        // ignore: invalid_use_of_internal_member
+        room.setState(
+          Event(
+            type: EventTypes.RoomCreate,
+            stateKey: '',
+            content: {'type': 'm.space'},
+            eventId: EventId('\$create_$id'),
+            senderId: UserId('@a:e'),
+            originServerTs: ts,
+            room: room,
+          ),
+        );
+      }
+      // ignore: invalid_use_of_internal_member
+      room.lastEvent = Event(
+        type: EventTypes.Message,
+        content: {'msgtype': MessageTypes.Text, 'body': 'hi'},
+        eventId: EventId('\$ev_$id'),
+        senderId: UserId('@a:e'),
+        originServerTs: ts,
+        room: room,
+      );
+      return room;
+    }
+
+    final rooms = [
+      makeRoom('!space:e', ts: now, isSpace: true),
+      makeRoom('!invite:e', ts: now, membership: Membership.invite),
+      makeRoom(
+        '!old_fav:e',
+        ts: now.subtract(const Duration(hours: 5)),
+        favourite: true,
+      ),
+      makeRoom('!r1:e', ts: now.subtract(const Duration(minutes: 1))),
+      makeRoom('!r2:e', ts: now.subtract(const Duration(minutes: 2))),
+      makeRoom('!r3:e', ts: now.subtract(const Duration(minutes: 3))),
+      makeRoom('!r4:e', ts: now.subtract(const Duration(minutes: 4))),
+    ];
+
+    final selected = selectTopConversationRooms(rooms, limit: 4);
+    expect(selected.map((r) => r.id).toList(), [
+      '!old_fav:e',
+      '!r1:e',
+      '!r2:e',
+      '!r3:e',
+    ]);
+
+    const directShare = IncomingShare(text: 'hello', targetRoomId: '!r1:e');
+    expect(directShare.targetRoomId, '!r1:e');
+    expect(directShare.isEmpty, isFalse);
+  });
 }

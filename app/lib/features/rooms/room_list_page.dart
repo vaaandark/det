@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app.dart';
 import '../../core/accounts.dart';
 import '../../core/app_updater.dart';
+import '../../core/conversation_shortcuts.dart';
 import '../../core/drafts.dart';
 import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
@@ -106,6 +107,8 @@ class _RoomListPageState extends State<RoomListPage> {
     RoomDrafts.instance.addListener(_onDraftsChanged);
     ShareReceiver.instance.ensureInitialized();
     ShareReceiver.instance.addListener(_handleIncomingShare);
+    ConversationShortcuts.instance.ensureInitialized();
+    ConversationShortcuts.instance.onOpenRoom = _openRoomById;
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     _syncSub = widget.client.onSync.stream.listen((_) {
       if (!mounted) return;
@@ -127,7 +130,9 @@ class _RoomListPageState extends State<RoomListPage> {
         ),
       );
     });
-    final pending = DetNotifications.takePendingRoom();
+    final pending =
+        DetNotifications.takePendingRoom() ??
+        ConversationShortcuts.instance.takePendingRoom();
     if (pending != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _openRoomById(pending),
@@ -140,6 +145,9 @@ class _RoomListPageState extends State<RoomListPage> {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     RoomDrafts.instance.removeListener(_onDraftsChanged);
     ShareReceiver.instance.removeListener(_handleIncomingShare);
+    if (ConversationShortcuts.instance.onOpenRoom == _openRoomById) {
+      ConversationShortcuts.instance.onOpenRoom = null;
+    }
     PushService.attachClient(null);
     if (DetVoip.instance.onOpenCall == _openCallPage) {
       DetVoip.instance.onOpenCall = null;
@@ -615,6 +623,7 @@ class _RoomListPageState extends State<RoomListPage> {
       _tryOpenDeferredRoom();
       _restoreLastRoom();
       _updateBrowserTabTitle();
+      unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
       return;
     }
 
@@ -624,19 +633,7 @@ class _RoomListPageState extends State<RoomListPage> {
       if (current > previous &&
           room.pushRuleState != PushRuleState.dontNotify &&
           DetNotifications.shouldNotifyRoom(room.id)) {
-        final l10n = context.l10n;
-        DetNotifications.show(
-          roomId: room.id,
-          title: roomName(room),
-          body: notificationBodyFor(room, l10n),
-          senderName: notificationSenderFor(room),
-          isGroup: !room.isDirectChat,
-          isMention: room.highlightCount > 0,
-          timestamp: room.lastEvent?.originServerTs,
-          replyLabel: l10n.reply,
-          replyHint: l10n.messageHint,
-          markReadLabel: l10n.markAsRead,
-        );
+        unawaited(_notifyRoomMessage(room));
       }
       _lastCounts[room.id] = current;
     }
@@ -650,6 +647,55 @@ class _RoomListPageState extends State<RoomListPage> {
     _tryOpenDeferredRoom();
     _restoreLastRoom();
     _updateBrowserTabTitle();
+    unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
+  }
+
+  Future<void> _notifyRoomMessage(Room room) async {
+    if (!mounted) return;
+    final l10n = context.l10n;
+    final title = roomName(room);
+    final body = notificationBodyFor(room, l10n);
+    final senderName = notificationSenderFor(room);
+    final isGroup = !room.isDirectChat;
+    final isMention = room.highlightCount > 0;
+    final last = room.lastEvent;
+    final timestamp = last?.originServerTs;
+
+    final avatarBytes = await ConversationShortcuts.instance
+        .ensureConversationShortcut(room);
+
+    Uint8List? imagePreviewBytes;
+    if (last != null &&
+        last.type == EventTypes.Message &&
+        last.messageType == MessageTypes.Image &&
+        !last.isUnableToDecrypt) {
+      try {
+        final downloaded = await last
+            .downloadAndDecryptAttachment(getThumbnail: true)
+            .timeout(const Duration(seconds: 3));
+        if (downloaded.bytes.isNotEmpty) {
+          imagePreviewBytes = downloaded.bytes;
+        }
+      } catch (_) {
+        // Best effort image preview; fall back cleanly to MessagingStyle.
+      }
+    }
+
+    await DetNotifications.show(
+      roomId: room.id,
+      title: title,
+      body: body,
+      senderName: senderName,
+      isGroup: isGroup,
+      isMention: isMention,
+      timestamp: timestamp,
+      shortcutId: room.id,
+      avatarBytes: avatarBytes,
+      imagePreviewBytes: imagePreviewBytes,
+      replyLabel: l10n.reply,
+      replyHint: l10n.messageHint,
+      markReadLabel: l10n.markAsRead,
+    );
   }
 
   bool _handleGlobalKey(KeyEvent event) {

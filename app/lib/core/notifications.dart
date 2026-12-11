@@ -12,12 +12,14 @@ class NotificationMessageEntry {
     required this.text,
     required this.timestamp,
     this.isMe = false,
+    this.avatarBytes,
   });
 
   final String sender;
   final String text;
   final DateTime timestamp;
   final bool isMe;
+  final Uint8List? avatarBytes;
 }
 
 class _RoomNotificationState {
@@ -29,6 +31,8 @@ class _RoomNotificationState {
     required this.replyHint,
     required this.markReadLabel,
     required this.meLabel,
+    this.shortcutId,
+    this.roomAvatarBytes,
   });
 
   String title;
@@ -38,6 +42,9 @@ class _RoomNotificationState {
   String replyHint;
   String markReadLabel;
   String meLabel;
+  String? shortcutId;
+  Uint8List? roomAvatarBytes;
+  Uint8List? latestImageBytes;
   final List<NotificationMessageEntry> messages = [];
 }
 
@@ -401,6 +408,9 @@ abstract final class DetNotifications {
     bool isMention = false,
     DateTime? timestamp,
     bool force = false,
+    String? shortcutId,
+    Uint8List? avatarBytes,
+    Uint8List? imagePreviewBytes,
     String? replyLabel,
     String? replyHint,
     String? markReadLabel,
@@ -430,12 +440,21 @@ abstract final class DetNotifications {
         replyHint: replyHint ?? (zh ? '输入回复…' : 'Reply…'),
         markReadLabel: markReadLabel ?? (zh ? '标为已读' : 'Mark as read'),
         meLabel: zh ? '我' : 'Me',
+        shortcutId: shortcutId ?? roomId,
+        roomAvatarBytes: avatarBytes,
       ),
     );
     state
       ..title = title
       ..isGroup = isGroup
-      ..isMention = state.isMention || isMention;
+      ..isMention = state.isMention || isMention
+      ..latestImageBytes = imagePreviewBytes;
+    if (shortcutId != null && shortcutId.isNotEmpty) {
+      state.shortcutId = shortcutId;
+    }
+    if (avatarBytes != null && avatarBytes.isNotEmpty) {
+      state.roomAvatarBytes = avatarBytes;
+    }
     if (replyLabel != null) state.replyLabel = replyLabel;
     if (replyHint != null) state.replyHint = replyHint;
     if (markReadLabel != null) state.markReadLabel = markReadLabel;
@@ -446,6 +465,7 @@ abstract final class DetNotifications {
         sender: cleanSender,
         text: cleanBody,
         timestamp: ts,
+        avatarBytes: avatarBytes,
       ),
     );
     if (!added) return;
@@ -479,19 +499,45 @@ abstract final class DetNotifications {
         ? (zh ? '@提及与关键词高亮提醒' : 'Direct mentions and keyword alerts')
         : (zh ? '新聊天消息通知' : 'New chat message notifications');
 
-    final messagingStyle = MessagingStyleInformation(
-      Person(name: state.meLabel, key: 'me'),
-      conversationTitle: state.isGroup ? state.title : null,
-      groupConversation: state.isGroup,
-      messages: [
-        for (final entry in state.messages)
-          Message(
-            entry.text,
-            entry.timestamp,
-            entry.isMe ? null : Person(name: entry.sender, key: entry.sender),
-          ),
-      ],
-    );
+    final StyleInformation styleInfo;
+    if (state.messages.length == 1 &&
+        state.latestImageBytes != null &&
+        state.latestImageBytes!.isNotEmpty) {
+      styleInfo = BigPictureStyleInformation(
+        ByteArrayAndroidBitmap(state.latestImageBytes!),
+        largeIcon:
+            state.roomAvatarBytes != null && state.roomAvatarBytes!.isNotEmpty
+            ? ByteArrayAndroidBitmap(state.roomAvatarBytes!)
+            : null,
+        contentTitle: state.title,
+        summaryText: fallbackBody,
+        hideExpandedLargeIcon: false,
+      );
+    } else {
+      styleInfo = MessagingStyleInformation(
+        Person(name: state.meLabel, key: 'me'),
+        conversationTitle: state.isGroup ? state.title : null,
+        groupConversation: state.isGroup,
+        messages: [
+          for (final entry in state.messages)
+            Message(
+              entry.text,
+              entry.timestamp,
+              entry.isMe
+                  ? null
+                  : Person(
+                      name: entry.sender,
+                      key: entry.sender,
+                      icon:
+                          entry.avatarBytes != null &&
+                              entry.avatarBytes!.isNotEmpty
+                          ? ByteArrayAndroidIcon(entry.avatarBytes!)
+                          : null,
+                    ),
+            ),
+        ],
+      );
+    }
 
     final actions = <AndroidNotificationAction>[
       if (onReplyRoom != null)
@@ -524,10 +570,15 @@ abstract final class DetNotifications {
         channelDescription: channelDesc,
         icon: 'ic_stat_det',
         color: _brandColor,
+        largeIcon:
+            state.roomAvatarBytes != null && state.roomAvatarBytes!.isNotEmpty
+            ? ByteArrayAndroidBitmap(state.roomAvatarBytes!)
+            : null,
         importance: isMentionChannel ? Importance.max : Importance.high,
         priority: isMentionChannel ? Priority.max : Priority.high,
         category: AndroidNotificationCategory.message,
-        styleInformation: messagingStyle,
+        styleInformation: styleInfo,
+        shortcutId: state.shortcutId ?? roomId,
         groupKey: _groupKey,
         groupAlertBehavior: GroupAlertBehavior.children,
         silent: silentUpdate,
