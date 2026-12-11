@@ -10,6 +10,7 @@
 | **L2 Component & Screen** | `app/test/chat/`, `app/test/rooms/`, `app/test/settings/`, `app/test/search/`, `app/test/login/`, `markdown_text_test.dart`, `theme_test.dart`, `login_page_test.dart`, `l10n_test.dart`, `ux_regressions_test.dart` | Interactive widget tests for chat components (timeline event rendering, long-press actions, slash commands, autocomplete, emoji/sticker board, reaction picker, live location & cards, polls, threads, Jitsi, members drawer, message forwarding, staged attachments, voice/call banners), rooms (`RoomListPage`, `RoomInfoPage`, `SpaceLobbyPage`, `Ctrl+K` command palette, permissions editor, DM dialog, avatars), search (global pagination & local E2EE timeline search), login (validation, password/register UIA, error codes), and settings (security/UIA, SAS/SSSS verification, AppLock PIN gate & sheet, update dialog, profile, proxy, push keywords, UnifiedPush, ignored users, DevTools) | `make test-ui` |
 | **L3 End-to-End Integration** | `app/test/integration/` | Multi-step flows against a stateful in-process `MockMatrixHomeserver` (MSC4186 RoomList → ChatPage → send/receive → `M_UNKNOWN_POS` recovery with 0 `/v3/sync` requests, runtime 404 fallback, offline→online recovery, `DetRoot` multi-account lifecycle & cache hygiene, and a responsive Mobile/Desktop × Light/Dark × EN/ZH layout matrix) | `make test-integration` |
 | **L4 Live Smoke & CI Coverage** | `app/tool/smoke_*.dart`, `scripts/check-coverage.py`, `.github/workflows/build.yml` | Live homeserver smoke tests (`make smoke`, `make smoke-crypto`, `make smoke-features`) plus automated `flutter test --coverage` LCOV reporting and non-regression thresholds in CI | `make coverage` |
+| **L5 Performance Benchmarks** | `app/tool/bench_protocol.dart`, `app/test/perf/benchmarks_test.dart` | Dart VM protocol throughput/p95 benchmarks (MSC4186 Sliding Sync cold/delta translation & JSON decode/encode) + Flutter Engine & UI scale benchmarks (120 rooms RoomList/CommandPalette, 200-event ChatPage mount/scroll/autocomplete, 1,000-event timeline search, 1,900+ emoji search, 150 KB HTML preview parse, MarkdownText batch) with automated regression budgets | `make bench` |
 
 ## Shared Test Harness (`app/test/helpers/`)
 
@@ -37,3 +38,21 @@ CI runs `flutter test --coverage` on every push and pull request and executes `s
 | `features/settings` | 1,504 / 2,826 | **53.2%** |
 | `features/rooms` | 2,235 / 4,264 | **52.4%** |
 | **TOTAL** | **11,824 / 20,767** | **56.9%** |
+
+## Performance Benchmarks (`make bench`)
+
+CI executes both benchmark suites on every push/PR, publishes Markdown tables into the GitHub Actions job summary, uploads `perf-protocol.json`, and enforces p95 / frame-budget non-regression gates:
+
+- **Protocol VM Benchmarks** (`app/tool/bench_protocol.dart`):
+  - MSC4186 request build + JSON encode (10 active subs): **~0.15 ms p95** (budget `2.0 ms`, ~9.7k ops/s)
+  - MSC4186 delta translate (20 rooms × 5 events): **~0.50 ms p95** (budget `10.0 ms`, ~3.3k ops/s)
+  - MSC4186 cold translate (100 rooms × 15 events): **~1.08 ms p95** (budget `25.0 ms`, ~1.2k ops/s)
+  - MSC4186 UTF-8 JSON decode + translate (100 × 15): **~4.06 ms p95** (budget `60.0 ms`, ~348 ops/s)
+- **Engine & UI Scale Benchmarks** (`app/test/perf/benchmarks_test.dart`):
+  - `EmojiCatalog.search` (4 EN/ZH queries over full Twemoji catalog): **~9.9 ms p95** (budget `60 ms`)
+  - `parseHtmlLinkPreview` (~150 KB HTML head): **~0.14 ms p95** (budget `50 ms`)
+  - `searchTimelineLocally` (1,000 events): **~2.13 ms p95** (budget `80 ms`)
+  - `summarizeReactions` (200 reactions / 1,000 events): **~0.52 ms p95** (budget `40 ms`)
+  - `collapseLiveBeacons` (500 updates → 5 sessions): **~0.08 ms p95** (budget `15 ms`)
+  - `RoomListPage` @ 120 rooms (mount / live search / Unread toggle) & `CommandPalette` fuzzy filter
+  - `ChatPage` @ 200 mixed timeline events (mount / 5× scroll drag / `/sh` autocomplete / 50-block `MarkdownText` batch)

@@ -59,6 +59,17 @@ jobs:
           name: coverage-lcov
           path: app/coverage/lcov.info
           retention-days: 14
+      - name: Performance benchmarks
+        working-directory: app
+        run: |
+          dart run tool/bench_protocol.dart --check --markdown --json ../perf-protocol.json
+          DET_PERF_SUMMARY_PATH="$GITHUB_STEP_SUMMARY" flutter test test/perf/benchmarks_test.dart
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: perf-benchmarks
+          path: perf-protocol.json
+          retention-days: 14
       - name: Secret scan
         run: ./scripts/check-secrets.sh
 
