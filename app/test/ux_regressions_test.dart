@@ -4,6 +4,7 @@ import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
 import 'package:det/core/conversation_shortcuts.dart';
+import 'package:det/core/det_client.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/network_monitor.dart';
 import 'package:det/core/notifications.dart';
@@ -3485,4 +3486,21 @@ void main() {
       expect(decoded?.session.state, 'state_456');
     },
   );
+
+  test('buildDetSyncFilter enables lazy loading, caps timeline limit, and filters presence', () {
+    final json = buildDetSyncFilter().toJson();
+    final presence = json['presence'] as Map<String, Object?>;
+    expect(presence['not_types'], ['*']);
+
+    final room = json['room'] as Map<String, Object?>;
+    expect(room['include_leave'], isFalse);
+
+    final state = room['state'] as Map<String, Object?>;
+    expect(state['lazy_load_members'], isTrue);
+
+    final timeline = room['timeline'] as Map<String, Object?>;
+    expect(timeline['limit'], 15);
+    expect(timeline['lazy_load_members'], isTrue);
+    expect(timeline['unread_thread_notifications'], isTrue);
+  });
 }
