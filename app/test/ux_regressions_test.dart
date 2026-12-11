@@ -30,6 +30,7 @@ import 'package:det/features/chat/slash_commands.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/chat/voice_recorder.dart';
 import 'package:det/features/login/login_page.dart';
+import 'package:det/features/login/oidc_login.dart';
 import 'package:det/features/login/sso_providers.dart';
 import 'package:det/features/rooms/explore_page.dart';
 import 'package:det/features/rooms/room_info_page.dart';
@@ -3410,6 +3411,78 @@ void main() {
       );
       expect(parseMatrixToQrTarget('@bob:example.org'), '@bob:example.org');
       expect(parseMatrixToQrTarget('https://example.org/not-matrix'), isNull);
+    },
+  );
+
+  test(
+    'OIDC callback parser, client cache, and web PKCE state round-trip cleanly',
+    () async {
+      final queryParams = parseOidcCallbackParams(
+        Uri.parse('http://127.0.0.1:43210/sso-callback?code=abc123&state=xyz'),
+      );
+      expect(queryParams.isSuccess, isTrue);
+      expect(queryParams.code, 'abc123');
+      expect(queryParams.state, 'xyz');
+
+      final fragParams = parseOidcCallbackParams(
+        Uri.parse('https://vaaandark.top/det/#code=web456&state=st9'),
+      );
+      expect(fragParams.isSuccess, isTrue);
+      expect(fragParams.code, 'web456');
+      expect(fragParams.state, 'st9');
+
+      final errParams = parseOidcCallbackParams(
+        Uri.parse(
+          'http://127.0.0.1:43210/sso-callback?error=access_denied&error_description=Cancelled',
+        ),
+      );
+      expect(errParams.isSuccess, isFalse);
+      expect(errParams.error, 'access_denied');
+      expect(errParams.errorDescription, 'Cancelled');
+
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final clientData = OidcClientData(
+        clientId: 'det_dyn_client_1',
+        clientIdIssuedAt: null,
+        clientInformation: OidcClientInformation(
+          clientName: 'det',
+          clientUri: Uri.parse('https://vaaandark.top/det/'),
+          logoUri: null,
+          tosUri: null,
+          policyUri: null,
+        ),
+        additionalProperties: const {},
+      );
+      await OidcClientCache.save(
+        issuer: 'https://auth.example.org',
+        appType: OidcApplicationType.native,
+        redirectBase: Uri.parse('http://127.0.0.1:51234/sso-callback'),
+        data: clientData,
+      );
+      // Ephemeral loopback port changes must still hit the cached registration.
+      final loaded = await OidcClientCache.load(
+        issuer: 'https://auth.example.org',
+        appType: OidcApplicationType.native,
+        redirectBase: Uri.parse('http://127.0.0.1:61234/sso-callback'),
+      );
+      expect(loaded?.clientId, 'det_dyn_client_1');
+
+      final pending = encodePendingWebOidc(
+        homeserver: 'https://matrix.example.org',
+        session: OidcLoginSession(
+          oidcClientData: clientData,
+          authenticationUri: Uri.parse('https://auth.example.org/authorize'),
+          redirectUri: Uri.parse('https://vaaandark.top/det/'),
+          codeVerifier: 'verifier_123',
+          state: 'state_456',
+        ),
+      );
+      final decoded = decodePendingWebOidc(pending);
+      expect(decoded?.homeserver, 'https://matrix.example.org');
+      expect(decoded?.session.oidcClientData.clientId, 'det_dyn_client_1');
+      expect(decoded?.session.codeVerifier, 'verifier_123');
+      expect(decoded?.session.state, 'state_456');
     },
   );
 }
