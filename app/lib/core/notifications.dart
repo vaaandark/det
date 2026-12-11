@@ -3,7 +3,67 @@ import 'dart:ui' show Color, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'background_client.dart';
+
+/// Top-level background entry point invoked by Android when the user taps
+/// "Mark as read" or submits an inline "Reply" from a notification while the
+/// main Flutter UI isolate is not alive.
+@pragma('vm:entry-point')
+Future<void> detNotificationBackgroundHandler(
+  NotificationResponse response,
+) async {
+  final roomId = response.payload?.trim() ?? '';
+  if (roomId.isEmpty || roomId == DetNotifications.callPayload) return;
+  final actionId = response.actionId;
+  if (actionId != DetNotifications.actionMarkRead &&
+      actionId != DetNotifications.actionReply) {
+    return;
+  }
+  final replyText = response.input?.trim() ?? '';
+  if (actionId == DetNotifications.actionReply && replyText.isEmpty) return;
+
+  await runWithHeadlessClient<void>((client, sendPublicReceipts) async {
+    var room = client.getRoomById(RoomId(roomId));
+    if (room == null) {
+      try {
+        await client
+            .oneShotSync(timeout: Duration.zero)
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+      room = client.getRoomById(RoomId(roomId));
+    }
+    if (room == null) return;
+
+    if (actionId == DetNotifications.actionReply) {
+      await room.sendTextEvent(replyText);
+    }
+
+    final last = room.lastEvent;
+    if (last != null && last.status.isSent && !last.eventId.startsWith('~')) {
+      try {
+        await room.setReadMarker(
+          last.eventId,
+          mRead: last.eventId,
+          public: sendPublicReceipts,
+        );
+      } catch (_) {}
+    }
+    if (room.markedUnread) {
+      try {
+        await room.markUnread(false);
+      } catch (_) {}
+    }
+  });
+
+  try {
+    await FlutterLocalNotificationsPlugin().cancel(
+      id: DetNotifications.roomNotificationId(roomId),
+    );
+  } catch (_) {}
+}
 
 /// A single entry in a room's stacked Android `MessagingStyle` notification.
 class NotificationMessageEntry {
@@ -66,7 +126,7 @@ abstract final class DetNotifications {
   static const String _groupKey = 'top.vaaandark.det.MESSAGES';
   static const int _summaryId = 0;
   static const int _callNotificationId = 1;
-  static const String _callPayload = '__det_incoming_call__';
+  static const String callPayload = '__det_incoming_call__';
 
   static const String messagesChannelId = 'messages';
   static const String mentionsChannelId = 'mentions';
@@ -202,6 +262,8 @@ abstract final class DetNotifications {
       final result = await _plugin.initialize(
         settings: settings,
         onDidReceiveNotificationResponse: _handleResponse,
+        onDidReceiveBackgroundNotificationResponse:
+            detNotificationBackgroundHandler,
       );
       _initialized = result ?? false;
       if (_initialized) {
@@ -211,7 +273,7 @@ abstract final class DetNotifications {
         if (launch?.didNotificationLaunchApp == true &&
             payload != null &&
             payload.isNotEmpty &&
-            payload != _callPayload) {
+            payload != callPayload) {
           _pendingRoomId = payload;
         }
       }
@@ -271,7 +333,7 @@ abstract final class DetNotifications {
     final payload = response.payload;
     if (payload == null || payload.isEmpty) return;
 
-    if (payload == _callPayload) {
+    if (payload == callPayload) {
       unawaited(cancelIncomingCall());
       if (response.actionId == actionDeclineCall) {
         unawaited(onDeclineIncomingCall?.call());
@@ -540,23 +602,21 @@ abstract final class DetNotifications {
     }
 
     final actions = <AndroidNotificationAction>[
-      if (onReplyRoom != null)
-        AndroidNotificationAction(
-          actionReply,
-          state.replyLabel,
-          showsUserInterface: false,
-          cancelNotification: false,
-          semanticAction: SemanticAction.reply,
-          inputs: [AndroidNotificationActionInput(label: state.replyHint)],
-        ),
-      if (onMarkRoomRead != null)
-        AndroidNotificationAction(
-          actionMarkRead,
-          state.markReadLabel,
-          showsUserInterface: false,
-          cancelNotification: true,
-          semanticAction: SemanticAction.markAsRead,
-        ),
+      AndroidNotificationAction(
+        actionReply,
+        state.replyLabel,
+        showsUserInterface: false,
+        cancelNotification: false,
+        semanticAction: SemanticAction.reply,
+        inputs: [AndroidNotificationActionInput(label: state.replyHint)],
+      ),
+      AndroidNotificationAction(
+        actionMarkRead,
+        state.markReadLabel,
+        showsUserInterface: false,
+        cancelNotification: true,
+        semanticAction: SemanticAction.markAsRead,
+      ),
     ];
 
     final latestTs = state.messages.isNotEmpty
@@ -733,7 +793,7 @@ abstract final class DetNotifications {
         id: _callNotificationId,
         title: title,
         body: body,
-        payload: _callPayload,
+        payload: callPayload,
         notificationDetails: details,
       );
     } catch (_) {

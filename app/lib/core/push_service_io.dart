@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
+import 'background_client.dart';
 import 'conversation_shortcuts.dart';
 import 'notifications.dart';
 
@@ -129,6 +130,7 @@ abstract final class PushService {
   static Client? _client;
   static bool _initialized = false;
   static bool _wanted = false;
+  static Future<void> _pushChain = Future<void>.value();
 
   static bool get supported => Platform.isAndroid;
 
@@ -291,7 +293,9 @@ abstract final class PushService {
   }
 
   static void _onMessage(Uint8List content, String instance) {
-    unawaited(_handleMessage(content));
+    _pushChain = _pushChain
+        .then((_) => _handleMessage(content))
+        .catchError((_) {});
   }
 
   static Future<void> _handleMessage(Uint8List content) async {
@@ -303,18 +307,48 @@ abstract final class PushService {
     // foreground; if the screen is locked or app is backgrounded, still notify.
     if (!DetNotifications.shouldNotifyRoom(roomId)) return;
 
-    final client = _client;
-    if (client != null && client.isLogged()) {
-      try {
-        await client
-            .oneShotSync(timeout: Duration.zero)
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {
-        // Fall back to cached room metadata or payload fields.
-      }
+    final liveClient = _client;
+    if (liveClient != null && liveClient.isLogged()) {
+      await _deliverWithClient(liveClient, payload);
+      return;
     }
 
-    final room = client?.getRoomById(RoomId(roomId));
+    // Cold-start background wakeup (app process was killed): spin up a
+    // short-lived headless client so we can sync & decrypt E2EE messages.
+    final delivered = await runWithHeadlessClient<bool>((client, _) async {
+      await _deliverWithClient(client, payload);
+      return true;
+    });
+
+    if (delivered != true) {
+      final title = payload.roomName ?? 'det';
+      final body =
+          payload.body ?? formatPushPreview(eventType: EventTypes.Message);
+      await DetNotifications.show(
+        roomId: roomId,
+        title: title,
+        body: body,
+        senderName: payload.senderName ?? title,
+        shortcutId: roomId,
+        force: true,
+      );
+    }
+  }
+
+  static Future<void> _deliverWithClient(
+    Client client,
+    UnifiedPushPayload payload,
+  ) async {
+    final roomId = payload.roomId;
+    try {
+      await client
+          .oneShotSync(timeout: Duration.zero)
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Fall back to cached room metadata or payload fields.
+    }
+
+    final room = client.getRoomById(RoomId(roomId));
     if (room != null && room.pushRuleState == PushRuleState.dontNotify) {
       return;
     }
@@ -323,29 +357,54 @@ abstract final class PushService {
     final isGroup = room != null ? !room.isDirectChat : false;
     final isMention = (room?.highlightCount ?? 0) > 0;
 
-    final last = room?.lastEvent;
+    Event? event;
+    if (room != null && payload.eventId != null) {
+      try {
+        event = await room
+            .getEventById(EventId(payload.eventId!))
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    event ??= room?.lastEvent;
+
     String? senderName = payload.senderName;
     String body;
     DateTime? timestamp;
 
-    if (last != null) {
-      senderName = last.senderFromMemoryOrFallback.calcDisplayname();
-      timestamp = last.originServerTs;
+    if (event != null) {
+      senderName = event.senderFromMemoryOrFallback.calcDisplayname();
+      timestamp = event.originServerTs;
       body = formatPushPreview(
-        eventType: last.type,
-        messageType: last.type == EventTypes.Message ? last.messageType : null,
-        body: last.body,
-        redacted: last.redacted,
-        unableToDecrypt: last.isUnableToDecrypt,
+        eventType: event.type,
+        messageType: event.type == EventTypes.Message
+            ? event.messageType
+            : null,
+        body: event.body,
+        redacted: event.redacted,
+        unableToDecrypt: event.isUnableToDecrypt,
       );
     } else {
       body = payload.body ?? formatPushPreview(eventType: EventTypes.Message);
     }
 
     Uint8List? avatarBytes;
+    Uint8List? imagePreviewBytes;
     if (room != null) {
       avatarBytes = await ConversationShortcuts.instance
           .ensureConversationShortcut(room);
+    }
+    if (event != null &&
+        event.type == EventTypes.Message &&
+        event.messageType == MessageTypes.Image &&
+        !event.isUnableToDecrypt) {
+      try {
+        final downloaded = await event
+            .downloadAndDecryptAttachment(getThumbnail: true)
+            .timeout(const Duration(seconds: 3));
+        if (downloaded.bytes.isNotEmpty) {
+          imagePreviewBytes = downloaded.bytes;
+        }
+      } catch (_) {}
     }
 
     await DetNotifications.show(
@@ -358,6 +417,7 @@ abstract final class PushService {
       timestamp: timestamp,
       shortcutId: roomId,
       avatarBytes: avatarBytes,
+      imagePreviewBytes: imagePreviewBytes,
       force: true,
     );
   }
