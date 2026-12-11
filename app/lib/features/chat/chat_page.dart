@@ -38,6 +38,7 @@ import 'forward_sheet.dart';
 import 'group_call_page.dart';
 import 'image_packs.dart';
 import 'jitsi_call.dart';
+import 'live_location_service.dart';
 import 'location_card.dart';
 import 'media_players.dart';
 import 'member_profile_sheet.dart';
@@ -1764,10 +1765,20 @@ class _ChatPageState extends State<ChatPage> {
         '${location.latitude.toStringAsFixed(5)}, '
             '${location.longitude.toStringAsFixed(5)}';
     try {
-      await widget.room.sendLocation(
-        body,
-        'geo:${location.latitude},${location.longitude}',
-      );
+      if (location.liveDuration != null) {
+        await LiveLocationController.instance.startSharing(
+          widget.room,
+          duration: location.liveDuration!,
+          initialLatitude: location.latitude,
+          initialLongitude: location.longitude,
+          description: location.description,
+        );
+      } else {
+        await widget.room.sendLocation(
+          body,
+          'geo:${location.latitude},${location.longitude}',
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2387,6 +2398,55 @@ class _ChatPageState extends State<ChatPage> {
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               child: Text(context.l10n.groupCallJoin),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  ListenableBuilder(
+                    listenable: LiveLocationController.instance,
+                    builder: (context, _) {
+                      if (!LiveLocationController.instance.isSharingIn(
+                        room.id,
+                      )) {
+                        return const SizedBox.shrink();
+                      }
+                      final mins = LiveLocationController.instance
+                          .remainingMinutes(room.id);
+                      return Container(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                        decoration: BoxDecoration(
+                          color: palette.accent.withValues(alpha: 0.10),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: palette.accent.withValues(alpha: 0.3),
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.my_location_rounded,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.l10n.liveLocationSharingBanner(mins),
+                                style: textTheme.bodySmall,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => LiveLocationController.instance
+                                  .stopSharing(room),
+                              style: TextButton.styleFrom(
+                                foregroundColor: palette.danger,
+                                minimumSize: const Size(0, 28),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(context.l10n.liveLocationStop),
                             ),
                           ],
                         ),

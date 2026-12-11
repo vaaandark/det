@@ -16,6 +16,7 @@ import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
 import '../../core/proxy_config.dart';
 import '../../core/push_service.dart';
+import '../../core/qr_scanner.dart';
 import '../../core/settings.dart';
 import '../../core/share_receiver.dart';
 import '../../core/voip_manager.dart';
@@ -49,7 +50,7 @@ import '../settings/unified_push_page.dart';
 import '../settings/update_dialog.dart';
 import '../settings/verification_page.dart';
 
-enum _AddRoomAction { startDm, create, join, explore }
+enum _AddRoomAction { startDm, create, join, explore, scanQr }
 
 enum _AddSpaceAction { create, join }
 
@@ -1184,6 +1185,12 @@ class _RoomListPageState extends State<RoomListPage> {
           sheetContext.l10n.exploreRooms,
           _AddRoomAction.explore,
         ),
+        if (QrScanner.isSupported)
+          (
+            Icons.qr_code_scanner_rounded,
+            sheetContext.l10n.scanQrCode,
+            _AddRoomAction.scanQr,
+          ),
       ];
       return ConstrainedBox(
         constraints: BoxConstraints(maxWidth: isDialog ? 380 : double.infinity),
@@ -1290,8 +1297,37 @@ class _RoomListPageState extends State<RoomListPage> {
         await _joinRoom();
       case _AddRoomAction.explore:
         _openExplore();
+      case _AddRoomAction.scanQr:
+        await _scanMatrixQr();
       case null:
         break;
+    }
+  }
+
+  Future<void> _scanMatrixQr() async {
+    try {
+      final result = await QrScanner.scan();
+      if (!mounted || result == null) return;
+      final target = parseMatrixToQrTarget(result.text ?? '');
+      if (target == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.l10n.invalidQrCode)));
+        return;
+      }
+      if (target.startsWith('@')) {
+        final roomId = await widget.client.startDirectChat(UserId(target));
+        if (!mounted) return;
+        _openRoomById(roomId);
+      } else {
+        final roomId = await widget.client.joinRoom(target);
+        if (!mounted) return;
+        _openRoomById(roomId);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
+      );
     }
   }
 

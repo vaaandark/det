@@ -21,6 +21,7 @@ import 'package:det/features/chat/chat_page.dart';
 import 'package:det/features/chat/composer_autocomplete.dart';
 import 'package:det/features/chat/emoji_picker.dart';
 import 'package:det/features/chat/jitsi_call.dart';
+import 'package:det/features/chat/live_location_service.dart';
 import 'package:det/features/chat/location_card.dart';
 import 'package:det/features/chat/media_players.dart';
 import 'package:det/features/chat/member_profile_sheet.dart';
@@ -3535,5 +3536,34 @@ void main() {
     expect(url.host, 'call.element.io');
     expect(url.fragment, contains('perParticipantE2EE=true'));
     expect(url.fragment, contains('livekit-jwt.example.org'));
+  });
+
+  test('MSC3489 / MSC3672 live location beacon builders format spec-compliant payloads', () {
+    final info = buildBeaconInfoContent(
+      timeoutMs: 900000,
+      live: true,
+      description: 'On my way',
+      tsMs: 1700000000000,
+    );
+    expect(info['live'], isTrue);
+    expect(info['timeout'], 900000);
+    expect(info['description'], 'On my way');
+    expect(info['org.matrix.msc3488.ts'], 1700000000000);
+    expect(info['org.matrix.msc3488.asset'], {'type': 'm.self'});
+
+    final beacon = buildBeaconLocationContent(
+      beaconInfoEventId: '\$info1',
+      latitude: 31.2304,
+      longitude: 121.4737,
+      tsMs: 1700000030000,
+    );
+    expect(beacon['m.relates_to'], {
+      'rel_type': 'm.reference',
+      'event_id': '\$info1',
+    });
+    expect(beacon['org.matrix.msc3488.location'], {
+      'uri': 'geo:31.2304,121.4737',
+    });
+    expect(beacon['org.matrix.msc3488.ts'], 1700000030000);
   });
 }

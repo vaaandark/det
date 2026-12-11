@@ -12,6 +12,7 @@ typedef SharedLocation = ({
   double latitude,
   double longitude,
   String? description,
+  Duration? liveDuration,
 });
 
 /// Dialog for sharing a coordinate. On platforms with a location provider the
@@ -36,6 +37,7 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
   final _description = TextEditingController();
   String? _error;
   bool _locating = false;
+  Duration? _liveDuration;
 
   bool get _supportsGps =>
       kIsWeb ||
@@ -112,6 +114,7 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
       latitude: latitude,
       longitude: longitude,
       description: description.isEmpty ? null : description,
+      liveDuration: _liveDuration,
     ));
   }
 
@@ -162,7 +165,7 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
                 labelText: context.l10n.locationDescription,
               ),
             ),
-            if (_supportsGps)
+            if (_supportsGps) ...[
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
@@ -177,6 +180,36 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
                   label: Text(context.l10n.useCurrentLocation),
                 ),
               ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text(context.l10n.liveLocationOnce),
+                      selected: _liveDuration == null,
+                      onSelected: (_) => setState(() => _liveDuration = null),
+                    ),
+                    ChoiceChip(
+                      label: Text(context.l10n.liveLocation15m),
+                      selected: _liveDuration == const Duration(minutes: 15),
+                      onSelected: (_) => setState(
+                        () => _liveDuration = const Duration(minutes: 15),
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: Text(context.l10n.liveLocation1h),
+                      selected: _liveDuration == const Duration(hours: 1),
+                      onSelected: (_) => setState(
+                        () => _liveDuration = const Duration(hours: 1),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Align(
