@@ -183,20 +183,28 @@ jobs:
           fi
           flutter pub get
           if [ "${RELEASE_SIGNED:-false}" = "true" ]; then
+            ORG_GRADLE_PROJECT_requireReleaseSigning=true flutter build apk --release --split-per-abi "${EXTRA_ARGS[@]}"
             ORG_GRADLE_PROJECT_requireReleaseSigning=true flutter build apk --release "${EXTRA_ARGS[@]}"
           else
+            flutter build apk --release --split-per-abi "${EXTRA_ARGS[@]}"
             flutter build apk --release "${EXTRA_ARGS[@]}"
           fi
       - name: Rename & verify signing
         run: |
-          cp app/build/app/outputs/flutter-apk/app-release.apk det-android.apk
+          mkdir -p android-dist
+          cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk android-dist/det-android-arm64.apk
+          cp app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk android-dist/det-android-armeabi-v7a.apk
+          cp app/build/app/outputs/flutter-apk/app-x86_64-release.apk android-dist/det-android-x86_64.apk
+          cp app/build/app/outputs/flutter-apk/app-release.apk android-dist/det-android.apk
           if [ "${RELEASE_SIGNED:-false}" = "true" ]; then
-            ./scripts/verify-apk-signing.sh det-android.apk
+            for apk in android-dist/*.apk; do
+              ./scripts/verify-apk-signing.sh "$apk"
+            done
           fi
       - uses: actions/upload-artifact@v7
         with:
           name: det-android
-          path: det-android.apk
+          path: android-dist/*.apk
           retention-days: 14
 
   web:

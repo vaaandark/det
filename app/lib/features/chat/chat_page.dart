@@ -95,6 +95,50 @@ String? firstUnreadEventId(
   return visibleNewestFirst[readIdx - 1].eventId;
 }
 
+/// Returns `true` when [update] may affect the rendered state of [roomId]
+/// (timeline/state/ephemeral/account-data in this room, global account data
+/// such as ignored users, or to-device room keys).
+bool syncUpdateTouchesRoom(SyncUpdate update, String roomId) {
+  final rooms = update.rooms;
+  if (rooms != null) {
+    if (rooms.join?.containsKey(roomId) == true ||
+        rooms.leave?.containsKey(roomId) == true ||
+        rooms.invite?.containsKey(roomId) == true ||
+        rooms.knock?.containsKey(roomId) == true) {
+      return true;
+    }
+  }
+  if (update.toDevice?.isNotEmpty == true) return true;
+  if (update.accountData?.isNotEmpty == true) return true;
+  return false;
+}
+
+/// Returns `true` when [update] contains an MSC2545 user or room emote pack
+/// change relevant to [roomId].
+bool syncUpdateTouchesEmotePacks(SyncUpdate update, String roomId) {
+  final global = update.accountData;
+  if (global != null) {
+    for (final event in global) {
+      if (event.type == kUserEmotesType) return true;
+    }
+  }
+  final joined = update.rooms?.join?[roomId];
+  if (joined == null) return false;
+  final states = joined.state;
+  if (states != null) {
+    for (final event in states) {
+      if (event.type == kRoomEmotesType) return true;
+    }
+  }
+  final events = joined.timeline?.events;
+  if (events != null) {
+    for (final event in events) {
+      if (event.type == kRoomEmotesType) return true;
+    }
+  }
+  return false;
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -210,6 +254,51 @@ class _ChatPageState extends State<ChatPage> {
         ?.dismissMissingKeysBanner(_missingKeysDeviceKey);
   }
 
+  int _timelineRevision = 0;
+  Timeline? _memoTimeline;
+  int _memoRevision = -1;
+  bool? _memoHideMembership;
+  int _memoIgnoredCount = -1;
+  List<Event> _memoVisibleEvents = const [];
+  List<Event> _memoGalleryImages = const [];
+
+  void _invalidateTimelineMemo() {
+    _timelineRevision++;
+  }
+
+  ({List<Event> visible, List<Event> gallery}) _resolveVisibleAndGallery(
+    Timeline timeline, {
+    required bool hideMembership,
+  }) {
+    final ignoredCount = _client.ignoredUsers.length;
+    if (identical(_memoTimeline, timeline) &&
+        _memoRevision == _timelineRevision &&
+        _memoHideMembership == hideMembership &&
+        _memoIgnoredCount == ignoredCount) {
+      return (visible: _memoVisibleEvents, gallery: _memoGalleryImages);
+    }
+    final visible = _computeVisibleEvents(
+      timeline,
+      hideMembership: hideMembership,
+    );
+    final gallery = visible.reversed
+        .where(
+          (e) =>
+              e.type == EventTypes.Message &&
+              e.messageType == MessageTypes.Image &&
+              !e.redacted &&
+              !e.isUnableToDecrypt,
+        )
+        .toList(growable: false);
+    _memoTimeline = timeline;
+    _memoRevision = _timelineRevision;
+    _memoHideMembership = hideMembership;
+    _memoIgnoredCount = ignoredCount;
+    _memoVisibleEvents = visible;
+    _memoGalleryImages = gallery;
+    return (visible: visible, gallery: gallery);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -222,10 +311,19 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     _scroll.addListener(_onScroll);
-    _syncSub = _client.onSync.stream.listen((_) {
+    _syncSub = _client.onSync.stream.listen((update) {
+      if (!syncUpdateTouchesRoom(update, widget.room.id)) return;
+      _invalidateTimelineMemo();
       if (mounted) setState(() {});
-      _markRead();
-      _loadPacks();
+      final joined = update.rooms?.join?[widget.room.id];
+      if (joined != null &&
+          (joined.timeline?.events?.isNotEmpty == true ||
+              joined.unreadNotifications != null)) {
+        _markRead();
+      }
+      if (syncUpdateTouchesEmotePacks(update, widget.room.id)) {
+        _loadPacks();
+      }
     });
     DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     DetNotifications.appInForeground.addListener(_onForegroundChanged);
@@ -595,6 +693,7 @@ class _ChatPageState extends State<ChatPage> {
         onRemove: (_) => _refresh(),
       );
       if (!mounted) return;
+      _invalidateTimelineMemo();
       setState(() {
         _timeline = timeline;
         _error = null;
@@ -735,6 +834,7 @@ class _ChatPageState extends State<ChatPage> {
 
   void _refresh() {
     if (!mounted) return;
+    _invalidateTimelineMemo();
     setState(() {});
     _markRead();
     final timeline = _timeline;
@@ -3092,10 +3192,11 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
 
-    final visibleEvents = _computeVisibleEvents(
+    final resolved = _resolveVisibleAndGallery(
       timeline,
       hideMembership: hideMembership,
     );
+    final visibleEvents = resolved.visible;
     if (visibleEvents.isEmpty) {
       if (_loadingHistory ||
           _autoLoadingHistory ||
@@ -3153,15 +3254,7 @@ class _ChatPageState extends State<ChatPage> {
       _unreadAnchorEventId,
       myUserId: _client.userID,
     );
-    final galleryImages = visibleEvents.reversed
-        .where(
-          (e) =>
-              e.type == EventTypes.Message &&
-              e.messageType == MessageTypes.Image &&
-              !e.redacted &&
-              !e.isUnableToDecrypt,
-        )
-        .toList();
+    final galleryImages = resolved.gallery;
 
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -30,34 +30,123 @@ int? imageDecodeCacheWidth({
   return (logicalWidth * dpr).round().clamp(64, 1600);
 }
 
-/// Full-resolution attachments cached in memory across rebuilds so scrolling
-/// does not re-download, and newly sent images render instantaneously without
-/// waiting for the server round-trip.
-final Map<String, Future<MatrixFile>> _originals = {};
+/// Default upper bounds for the in-memory decrypted attachment LRU cache.
+const int kDefaultAttachmentCacheMaxEntries = 120;
+const int kDefaultAttachmentCacheMaxBytes = 80 * 1024 * 1024;
+const int kDefaultAttachmentMaxCacheableBytes = 16 * 1024 * 1024;
 
-/// Synchronously available copies of already-loaded or locally sent files so
-/// `FutureBuilder` renders on frame 1 with zero loading-spinner flicker.
+int _cacheMaxEntries = kDefaultAttachmentCacheMaxEntries;
+int _cacheMaxBytes = kDefaultAttachmentCacheMaxBytes;
+int _cacheMaxSingleBytes = kDefaultAttachmentMaxCacheableBytes;
+
+/// Deduplicated in-flight downloads (cleared as soon as each future settles so
+/// large media never stays pinned in memory outside the LRU cache).
+final Map<String, Future<MatrixFile>> _inFlight = {};
+
+/// LRU-ordered decrypted attachments (oldest first, newest last) bounded by
+/// [_cacheMaxEntries] and [_cacheMaxBytes].
 final Map<String, MatrixFile> _resolved = {};
+int _resolvedBytes = 0;
+
+/// Maps local `transaction_id`s to server `eventId`s so locally primed uploads
+/// don't duplicate byte accounting once echoed back by the homeserver.
+final Map<String, String> _txAliases = {};
+
+@visibleForTesting
+int get attachmentCacheEntryCount => _resolved.length;
+
+@visibleForTesting
+int get attachmentCacheByteSize => _resolvedBytes;
+
+@visibleForTesting
+void configureAttachmentCacheForTest({
+  int? maxEntries,
+  int? maxBytes,
+  int? maxSingleBytes,
+}) {
+  _cacheMaxEntries = maxEntries ?? kDefaultAttachmentCacheMaxEntries;
+  _cacheMaxBytes = maxBytes ?? kDefaultAttachmentCacheMaxBytes;
+  _cacheMaxSingleBytes = maxSingleBytes ?? kDefaultAttachmentMaxCacheableBytes;
+}
+
+/// Drops all cached attachment bytes (e.g. on account switch or logout).
+void clearAttachmentCache() {
+  _inFlight.clear();
+  _resolved.clear();
+  _txAliases.clear();
+  _resolvedBytes = 0;
+}
+
+MatrixFile? _touchResolved(String key) {
+  final existing = _resolved.remove(key);
+  if (existing == null) return null;
+  _resolved[key] = existing;
+  return existing;
+}
+
+void _removeResolved(String key) {
+  final removed = _resolved.remove(key);
+  if (removed != null) {
+    _resolvedBytes -= removed.bytes.length;
+    if (_resolvedBytes < 0) _resolvedBytes = 0;
+  }
+}
+
+void _putResolved(String key, MatrixFile file, {bool allowOversize = false}) {
+  if (key.isEmpty) return;
+  final size = file.bytes.length;
+  if (!allowOversize && size > _cacheMaxSingleBytes) return;
+  if (size > _cacheMaxBytes) return;
+
+  _removeResolved(key);
+  _resolved[key] = file;
+  _resolvedBytes += size;
+  _evictIfNeeded();
+}
+
+void _evictIfNeeded() {
+  while (_resolved.isNotEmpty &&
+      (_resolved.length > _cacheMaxEntries ||
+          _resolvedBytes > _cacheMaxBytes)) {
+    final oldestKey = _resolved.keys.first;
+    _removeResolved(oldestKey);
+    _txAliases.removeWhere(
+      (tx, target) => tx == oldestKey || target == oldestKey,
+    );
+  }
+}
 
 /// Primes the in-memory cache with locally sent bytes (keyed by `txid` and
-/// later by the server `eventId`) so sent images appear immediately at full
-/// quality with zero broken-image flicker.
+/// later promoted to the server `eventId`) so sent images appear immediately at
+/// full quality with zero broken-image flicker.
 void primeAttachmentCache(String key, MatrixFile file) {
   if (key.isEmpty) return;
-  _resolved[key] = file;
-  _originals[key] = Future<MatrixFile>.value(file);
+  _putResolved(key, file, allowOversize: true);
 }
 
 MatrixFile? _peekOriginal(Event event) {
+  final byEvent = _touchResolved(event.eventId);
+  if (byEvent != null) return byEvent;
+
   final txid = event.unsigned?['transaction_id'] as String?;
-  if (txid != null) {
-    final byTx = _resolved[txid];
+  if (txid != null && txid.isNotEmpty) {
+    final aliasedEventId = _txAliases[txid];
+    if (aliasedEventId != null) {
+      final aliased = _touchResolved(aliasedEventId);
+      if (aliased != null) return aliased;
+    }
+    final byTx = _resolved.remove(txid);
     if (byTx != null) {
-      _resolved.putIfAbsent(event.eventId, () => byTx);
+      _resolvedBytes -= byTx.bytes.length;
+      if (_resolvedBytes < 0) _resolvedBytes = 0;
+      _putResolved(event.eventId, byTx, allowOversize: true);
+      if (txid != event.eventId) {
+        _txAliases[txid] = event.eventId;
+      }
       return byTx;
     }
   }
-  return _resolved[event.eventId];
+  return null;
 }
 
 /// Loads the full-resolution / original decrypted bytes for [event], checking
@@ -66,35 +155,48 @@ MatrixFile? _peekOriginal(Event event) {
 Future<MatrixFile> loadAttachmentBytes(Event event) => _loadOriginal(event);
 
 Future<MatrixFile> _loadOriginal(Event event) {
+  final cached = _peekOriginal(event);
+  if (cached != null) return Future<MatrixFile>.value(cached);
+
   final txid = event.unsigned?['transaction_id'] as String?;
-  if (txid != null && _originals.containsKey(txid)) {
-    final existing = _originals[txid]!;
-    _originals.putIfAbsent(event.eventId, () => existing);
-    final resolved = _resolved[txid];
-    if (resolved != null) {
-      _resolved.putIfAbsent(event.eventId, () => resolved);
-    }
-    return existing;
+  if (txid != null && txid.isNotEmpty) {
+    final pendingTx = _inFlight[txid];
+    if (pendingTx != null) return pendingTx;
   }
 
-  final cached = _originals[event.eventId];
-  if (cached != null) return cached;
+  final pending = _inFlight[event.eventId];
+  if (pending != null) return pending;
 
   final future = event.downloadAndDecryptAttachment(getThumbnail: false).then((
     file,
   ) {
-    _resolved[event.eventId] = file;
-    if (txid != null) _resolved[txid] = file;
+    _putResolved(event.eventId, file);
+    if (txid != null && txid.isNotEmpty && txid != event.eventId) {
+      _txAliases[txid] = event.eventId;
+    }
     return file;
   });
-  _originals[event.eventId] = future;
-  // Never leave a failed future stuck in cache, without spawning an unhandled
-  // error future into the root zone.
+  _inFlight[event.eventId] = future;
+  if (txid != null && txid.isNotEmpty) {
+    _inFlight[txid] = future;
+  }
+  // Always release the in-flight reference once settled so large files and
+  // failed attempts never stay pinned outside the LRU budget.
   future.then<void>(
-    (_) {},
+    (_) {
+      if (identical(_inFlight[event.eventId], future)) {
+        _inFlight.remove(event.eventId);
+      }
+      if (txid != null && identical(_inFlight[txid], future)) {
+        _inFlight.remove(txid);
+      }
+    },
     onError: (Object _) {
-      if (identical(_originals[event.eventId], future)) {
-        _originals.remove(event.eventId);
+      if (identical(_inFlight[event.eventId], future)) {
+        _inFlight.remove(event.eventId);
+      }
+      if (txid != null && identical(_inFlight[txid], future)) {
+        _inFlight.remove(txid);
       }
     },
   );
@@ -102,12 +204,16 @@ Future<MatrixFile> _loadOriginal(Event event) {
 }
 
 void _forget(Event event) {
-  _originals.remove(event.eventId);
-  _resolved.remove(event.eventId);
+  _inFlight.remove(event.eventId);
+  _removeResolved(event.eventId);
   final txid = event.unsigned?['transaction_id'] as String?;
-  if (txid != null) {
-    _originals.remove(txid);
-    _resolved.remove(txid);
+  if (txid != null && txid.isNotEmpty) {
+    _inFlight.remove(txid);
+    _removeResolved(txid);
+    final aliased = _txAliases.remove(txid);
+    if (aliased != null) {
+      _removeResolved(aliased);
+    }
   }
 }
 

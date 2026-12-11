@@ -91,20 +91,68 @@ class AppUpdater {
           defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS);
 
-  /// Expected release asset name for the current platform.
+  /// Prioritized release asset names for the current platform and ABI.
+  static List<String> expectedAssetNames({
+    bool? isWebOverride,
+    TargetPlatform? platformOverride,
+    List<String>? androidAbis,
+  }) {
+    final web = isWebOverride ?? kIsWeb;
+    if (web) return const ['det-web.zip'];
+    final platform = platformOverride ?? defaultTargetPlatform;
+    return switch (platform) {
+      TargetPlatform.android => _androidAssetCandidates(androidAbis),
+      TargetPlatform.windows => const ['det-windows-x64.zip'],
+      TargetPlatform.linux => const ['det-linux-x64.tar.gz'],
+      _ => const <String>[],
+    };
+  }
+
+  static List<String> _androidAssetCandidates(List<String>? abis) {
+    final names = <String>[];
+    if (abis != null) {
+      for (final raw in abis) {
+        final mapped = switch (raw.trim().toLowerCase()) {
+          'arm64-v8a' => 'det-android-arm64.apk',
+          'armeabi-v7a' => 'det-android-armeabi-v7a.apk',
+          'x86_64' => 'det-android-x86_64.apk',
+          _ => null,
+        };
+        if (mapped != null && !names.contains(mapped)) {
+          names.add(mapped);
+        }
+      }
+    }
+    if (!names.contains('det-android.apk')) {
+      names.add('det-android.apk');
+    }
+    return names;
+  }
+
+  /// Expected primary release asset name for the current platform.
   static String? expectedAssetName({
     bool? isWebOverride,
     TargetPlatform? platformOverride,
+    List<String>? androidAbis,
   }) {
-    final web = isWebOverride ?? kIsWeb;
-    if (web) return 'det-web.zip';
-    final platform = platformOverride ?? defaultTargetPlatform;
-    return switch (platform) {
-      TargetPlatform.android => 'det-android.apk',
-      TargetPlatform.windows => 'det-windows-x64.zip',
-      TargetPlatform.linux => 'det-linux-x64.tar.gz',
-      _ => null,
-    };
+    final candidates = expectedAssetNames(
+      isWebOverride: isWebOverride,
+      platformOverride: platformOverride,
+      androidAbis: androidAbis,
+    );
+    return candidates.isEmpty ? null : candidates.first;
+  }
+
+  static Future<List<String>> androidSupportedAbis() async {
+    if (!isAndroid) return const <String>[];
+    try {
+      final abis = await _androidChannel.invokeListMethod<String>(
+        'supportedAbis',
+      );
+      return abis ?? const <String>[];
+    } catch (_) {
+      return const <String>[];
+    }
   }
 
   /// Compares two semantic version strings (with optional leading `v` and
@@ -144,6 +192,7 @@ class AppUpdater {
     String currentVersion = detVersion,
     bool? isWebOverride,
     TargetPlatform? platformOverride,
+    List<String>? androidAbis,
   }) {
     final tag = (json['tag_name'] as String? ?? '').trim();
     final cleanVersion = tag.startsWith('v') || tag.startsWith('V')
@@ -153,11 +202,12 @@ class AppUpdater {
     final htmlUrl = Uri.tryParse(htmlRaw) ?? releasesPageUrl;
     final notes = (json['body'] as String? ?? '').trim();
 
-    final wantName = expectedAssetName(
+    final wantNames = expectedAssetNames(
       isWebOverride: isWebOverride,
       platformOverride: platformOverride,
+      androidAbis: androidAbis,
     );
-    ReleaseAsset? platformAsset;
+    final matchedAssets = <String, ReleaseAsset>{};
     ReleaseAsset? checksumsAsset;
     final rawAssets = json['assets'];
     if (rawAssets is List) {
@@ -169,11 +219,19 @@ class AppUpdater {
         final size = (item['size'] as num?)?.toInt() ?? 0;
         if (name.isEmpty || uri == null) continue;
         final asset = ReleaseAsset(name: name, downloadUrl: uri, size: size);
-        if (wantName != null && name == wantName) {
-          platformAsset = asset;
+        if (wantNames.contains(name)) {
+          matchedAssets[name] = asset;
         } else if (name == 'SHA256SUMS') {
           checksumsAsset = asset;
         }
+      }
+    }
+    ReleaseAsset? platformAsset;
+    for (final candidate in wantNames) {
+      final hit = matchedAssets[candidate];
+      if (hit != null) {
+        platformAsset = hit;
+        break;
       }
     }
 
@@ -218,7 +276,12 @@ class AppUpdater {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Unexpected GitHub release response');
     }
-    return parseReleaseJson(decoded, currentVersion: currentVersion);
+    final abis = isAndroid ? await androidSupportedAbis() : null;
+    return parseReleaseJson(
+      decoded,
+      currentVersion: currentVersion,
+      androidAbis: abis,
+    );
   }
 
   static Future<bool> canRequestPackageInstalls() async {

@@ -36,14 +36,22 @@ class EmoteImage {
 }
 
 class ImagePacks {
-  const ImagePacks({this.emoticons = const [], this.stickers = const []});
+  const ImagePacks({
+    this.emoticons = const [],
+    this.stickers = const [],
+    Map<String, EmoteImage>? precomputedEmoticonMap,
+  }) : _emoticonMap = precomputedEmoticonMap;
 
   final List<EmoteImage> emoticons;
   final List<EmoteImage> stickers;
+  final Map<String, EmoteImage>? _emoticonMap;
 
-  Map<String, EmoteImage> get emoticonMap => {
-    for (final emote in emoticons) emote.shortcode: emote,
-  };
+  Map<String, EmoteImage> get emoticonMap {
+    final cached = _emoticonMap;
+    if (cached != null) return cached;
+    if (emoticons.isEmpty) return const <String, EmoteImage>{};
+    return {for (final emote in emoticons) emote.shortcode: emote};
+  }
 
   bool get isEmpty => emoticons.isEmpty && stickers.isEmpty;
 
@@ -102,7 +110,14 @@ class ImagePacks {
 
     emoticons.sort((a, b) => a.shortcode.compareTo(b.shortcode));
     stickers.sort((a, b) => a.shortcode.compareTo(b.shortcode));
-    return ImagePacks(emoticons: emoticons, stickers: stickers);
+    final map = Map<String, EmoteImage>.unmodifiable({
+      for (final emote in emoticons) emote.shortcode: emote,
+    });
+    return ImagePacks(
+      emoticons: List<EmoteImage>.unmodifiable(emoticons),
+      stickers: List<EmoteImage>.unmodifiable(stickers),
+      precomputedEmoticonMap: map,
+    );
   }
 
   /// Uploads [bytes] and stores them in either the user's personal pack

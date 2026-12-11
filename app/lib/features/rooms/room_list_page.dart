@@ -57,6 +57,22 @@ enum _AddRoomAction { startDm, create, join, explore, scanQr }
 
 enum _AddSpaceAction { create, join }
 
+/// Returns `true` when [update] contains any room or account-data change that
+/// could affect the room list, unread badges, or launcher shortcuts.
+bool syncUpdateHasRoomListChanges(SyncUpdate update) {
+  final rooms = update.rooms;
+  if (rooms != null) {
+    if ((rooms.join?.isNotEmpty ?? false) ||
+        (rooms.invite?.isNotEmpty ?? false) ||
+        (rooms.leave?.isNotEmpty ?? false) ||
+        (rooms.knock?.isNotEmpty ?? false)) {
+      return true;
+    }
+  }
+  if (update.accountData?.isNotEmpty ?? false) return true;
+  return false;
+}
+
 class RoomListPage extends StatefulWidget {
   const RoomListPage({
     super.key,
@@ -82,6 +98,7 @@ class RoomListPage extends StatefulWidget {
 class _RoomListPageState extends State<RoomListPage> {
   StreamSubscription<SyncUpdate>? _syncSub;
   StreamSubscription<KeyVerification>? _verificationSub;
+  Timer? _shortcutsSyncTimer;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _query = '';
@@ -119,9 +136,9 @@ class _RoomListPageState extends State<RoomListPage> {
     ConversationShortcuts.instance.ensureInitialized();
     ConversationShortcuts.instance.onOpenRoom = _openRoomById;
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
-    _syncSub = widget.client.onSync.stream.listen((_) {
+    _syncSub = widget.client.onSync.stream.listen((update) {
       if (!mounted) return;
-      _handleSync();
+      _handleSync(update);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _restoreLastRoom();
@@ -176,6 +193,7 @@ class _RoomListPageState extends State<RoomListPage> {
     setBrowserTabTitle('det');
     _syncSub?.cancel();
     _verificationSub?.cancel();
+    _shortcutsSyncTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -624,7 +642,15 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
-  void _handleSync() {
+  void _scheduleShortcutsSync() {
+    _shortcutsSyncTimer?.cancel();
+    _shortcutsSyncTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
+    });
+  }
+
+  void _handleSync(SyncUpdate update) {
     final rooms = widget.client.rooms;
     if (!_seeded) {
       // First sync is history, not news.
@@ -638,6 +664,10 @@ class _RoomListPageState extends State<RoomListPage> {
       _updateBrowserTabTitle();
       unawaited(RecentEmojis.instance.syncFromClient());
       unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
+      return;
+    }
+
+    if (!syncUpdateHasRoomListChanges(update)) {
       return;
     }
 
@@ -661,7 +691,7 @@ class _RoomListPageState extends State<RoomListPage> {
     _tryOpenDeferredRoom();
     _restoreLastRoom();
     _updateBrowserTabTitle();
-    unawaited(ConversationShortcuts.instance.syncFromClient(widget.client));
+    _scheduleShortcutsSync();
   }
 
   Future<void> _notifyRoomMessage(Room room) async {
