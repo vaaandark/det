@@ -1,14 +1,18 @@
+import 'dart:convert';
+
 import 'package:det/core/accounts.dart';
 import 'package:det/core/app_lock.dart';
 import 'package:det/core/app_updater.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/network_monitor.dart';
 import 'package:det/core/proxy_config.dart';
+import 'package:det/core/push_service_io.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
+import 'package:det/features/chat/emoji_picker.dart';
 import 'package:det/features/chat/jitsi_call.dart';
 import 'package:det/features/chat/location_card.dart';
 import 'package:det/features/chat/media_players.dart';
@@ -2264,5 +2268,197 @@ void main() {
     expect(region.value.systemNavigationBarColor, Colors.black);
     expect(find.text('photo.png'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'ImageLightboxPage.gallery swipes between room photos with counter',
+    (tester) async {
+      final pngBytes = Uint8List.fromList(const [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        255,
+        255,
+        63,
+        0,
+        5,
+        254,
+        2,
+        254,
+        167,
+        53,
+        129,
+        132,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130,
+      ]);
+      final client = (await tester.runAsync(() => _makeClient('det_ux_gal')))!;
+      final room = Room(id: RoomId('!gal:example.org'), client: client);
+      final file1 = MatrixImageFile(
+        bytes: pngBytes,
+        name: 'first.png',
+        mimeType: 'image/png',
+      );
+      final file2 = MatrixImageFile(
+        bytes: pngBytes,
+        name: 'second.png',
+        mimeType: 'image/png',
+      );
+      primeAttachmentCache(r'$img1', file1);
+      primeAttachmentCache(r'$img2', file2);
+
+      final ev1 = Event(
+        type: EventTypes.Message,
+        eventId: EventId(r'$img1'),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: DateTime.now(),
+        room: room,
+        content: {
+          'msgtype': MessageTypes.Image,
+          'body': 'first.png',
+          'info': {'w': 800, 'h': 600},
+        },
+      );
+      final ev2 = Event(
+        type: EventTypes.Message,
+        eventId: EventId(r'$img2'),
+        senderId: UserId('@alice:example.org'),
+        originServerTs: DateTime.now(),
+        room: room,
+        content: {
+          'msgtype': MessageTypes.Image,
+          'body': 'second.png',
+          'info': {'w': 1024, 'h': 768},
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DetTheme.build(DetThemeId.lime, Brightness.dark),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh')],
+          localizationsDelegates: detLocalizationsDelegates,
+          home: ImageLightboxPage.gallery(events: [ev1, ev2], initialIndex: 0),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('first.png'), findsOneWidget);
+      expect(find.text('1 / 2 · 800 × 600'), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-500, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('second.png'), findsOneWidget);
+      expect(find.text('2 / 2 · 1024 × 768'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'RecentEmojis records MRU order and persists via SharedPreferences',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final recent = RecentEmojis.instance;
+      recent.resetForTest();
+      addTearDown(recent.resetForTest);
+
+      await recent.ensureLoaded();
+      expect(recent.emojis, isEmpty);
+
+      await recent.record('🔥');
+      await recent.record('😂');
+      await recent.record('🔥');
+      expect(recent.emojis, ['🔥', '😂']);
+
+      // Verify persistence across cold reload.
+      recent.resetForTest();
+      await recent.ensureLoaded();
+      expect(recent.emojis, ['🔥', '😂']);
+    },
+  );
+
+  test('parseUnifiedPushPayload extracts fields and rejects invalid input', () {
+    final valid = Uint8List.fromList(
+      utf8.encode(
+        jsonEncode({
+          'notification': {
+            'room_id': '!chat:example.org',
+            'event_id': r'$ev1',
+            'room_name': 'General',
+            'sender_display_name': 'Alice',
+            'content': {'body': 'Hello!'},
+          },
+        }),
+      ),
+    );
+    final parsed = parseUnifiedPushPayload(valid);
+    expect(parsed, isNotNull);
+    expect(parsed!.roomId, '!chat:example.org');
+    expect(parsed.eventId, r'$ev1');
+    expect(parsed.roomName, 'General');
+    expect(parsed.senderName, 'Alice');
+    expect(parsed.body, 'Hello!');
+
+    expect(
+      parseUnifiedPushPayload(Uint8List.fromList(utf8.encode('not json'))),
+      isNull,
+    );
+    expect(
+      parseUnifiedPushPayload(
+        Uint8List.fromList(utf8.encode(jsonEncode({'notification': {}}))),
+      ),
+      isNull,
+    );
   });
 }

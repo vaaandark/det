@@ -348,6 +348,8 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                         )
                       : ListView.builder(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                           itemCount:
                               _hits.length + (_nextBatch == null ? 0 : 1),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -32,8 +34,11 @@ class _ThreadPageState extends State<ThreadPage> {
 
   List<Event> _replies = [];
   bool _loading = true;
+  bool _refreshing = false;
   bool _sending = false;
   Object? _error;
+  StreamSubscription<SyncUpdate>? _syncSub;
+  Timer? _syncDebounce;
 
   Room get room => widget.room;
 
@@ -41,10 +46,23 @@ class _ThreadPageState extends State<ThreadPage> {
   void initState() {
     super.initState();
     _load();
+    _syncSub = room.client.onSync.stream.listen((update) {
+      final joined = update.rooms?.join?[room.id];
+      final hasNewTimeline =
+          joined?.timeline?.events != null &&
+          joined!.timeline!.events!.isNotEmpty;
+      if (!hasNewTimeline || !mounted) return;
+      _syncDebounce?.cancel();
+      _syncDebounce = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) _load(silent: true);
+      });
+    });
   }
 
   @override
   void dispose() {
+    _syncDebounce?.cancel();
+    _syncSub?.cancel();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -66,11 +84,18 @@ class _ThreadPageState extends State<ThreadPage> {
     return event;
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    final wasNearBottom =
+        !_scroll.hasClients ||
+        (_scroll.position.maxScrollExtent - _scroll.offset) < 80;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await room.client.getRelatingEventsWithRelType(
         room.id,
@@ -91,11 +116,13 @@ class _ThreadPageState extends State<ThreadPage> {
               .toList()
             ..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
       if (!mounted) return;
+      final hadCount = _replies.length;
       final sendPublic =
           AppSettingsScope.maybeOf(context)?.sendPublicReceipts ?? true;
       setState(() {
         _replies = replies;
         _loading = false;
+        _error = null;
       });
       if (replies.isNotEmpty) {
         final lastId = replies.last.eventId;
@@ -105,13 +132,19 @@ class _ThreadPageState extends State<ThreadPage> {
               .catchError((_) {});
         }
       }
-      _scrollToEnd();
+      if (!silent || (wasNearBottom && replies.length > hadCount)) {
+        _scrollToEnd();
+      }
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _error = error;
-        _loading = false;
-      });
+      if (!silent) {
+        setState(() {
+          _error = error;
+          _loading = false;
+        });
+      }
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -196,59 +229,67 @@ class _ThreadPageState extends State<ThreadPage> {
             child: Column(
               children: [
                 Expanded(
-                  child: ListView(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    children: [
-                      _RootCard(
-                        room: room,
-                        user: rootUser,
-                        time: formatStamp(
-                          root.originServerTs,
-                          Localizations.localeOf(context).toString(),
+                  child: RefreshIndicator(
+                    onRefresh: () => _load(silent: true),
+                    child: ListView(
+                      controller: _scroll,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                      children: [
+                        _RootCard(
+                          room: room,
+                          user: rootUser,
+                          time: formatStamp(
+                            root.originServerTs,
+                            Localizations.localeOf(context).toString(),
+                          ),
+                          body: _rootBody(),
                         ),
-                        body: _rootBody(),
-                      ),
-                      const SizedBox(height: 12),
-                      Divider(color: context.det.line),
-                      const SizedBox(height: 6),
-                      if (_loading)
-                        const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(20),
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                        const SizedBox(height: 12),
+                        Divider(color: context.det.line),
+                        const SizedBox(height: 6),
+                        if (_loading)
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(20),
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
                             ),
-                          ),
-                        )
-                      else if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            context.l10n.searchFailed('$_error'),
-                            style: TextStyle(color: context.det.danger),
-                          ),
-                        )
-                      else if (_replies.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
+                          )
+                        else if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.all(12),
                             child: Text(
-                              context.l10n.noThreadReplies,
-                              style: textTheme.bodySmall,
+                              context.l10n.searchFailed('$_error'),
+                              style: TextStyle(color: context.det.danger),
                             ),
-                          ),
-                        )
-                      else
-                        for (final reply in _replies)
-                          _ReplyTile(
-                            room: room,
-                            reply: reply,
-                            user: _userOf(reply.senderId),
-                          ),
-                    ],
+                          )
+                        else if (_replies.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: Text(
+                                context.l10n.noThreadReplies,
+                                style: textTheme.bodySmall,
+                              ),
+                            ),
+                          )
+                        else
+                          for (final reply in _replies)
+                            _ReplyTile(
+                              room: room,
+                              reply: reply,
+                              user: _userOf(reply.senderId),
+                            ),
+                      ],
+                    ),
                   ),
                 ),
                 Container(

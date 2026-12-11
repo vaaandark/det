@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
@@ -12,6 +14,55 @@ import 'clipboard_paste.dart';
 import 'emoji_data.dart';
 import 'image_packs.dart';
 import 'photo_picker.dart';
+
+/// Persists the user's most recently tapped emojis so frequent reactions and
+/// smileys sit one tap away at the top of the emoji picker.
+class RecentEmojis extends ChangeNotifier {
+  RecentEmojis._();
+
+  static final RecentEmojis instance = RecentEmojis._();
+  static const _prefKey = 'emoji.recent.v1';
+  static const int maxItems = 24;
+
+  List<String> _emojis = const [];
+  bool _loaded = false;
+
+  List<String> get emojis => _emojis;
+
+  Future<void> ensureLoaded() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_prefKey);
+      if (saved != null && saved.isNotEmpty) {
+        _emojis = List<String>.unmodifiable(saved.take(maxItems));
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> record(String emoji) async {
+    final trimmed = emoji.trim();
+    if (trimmed.isEmpty) return;
+    final next = <String>[
+      trimmed,
+      ..._emojis.where((item) => item != trimmed),
+    ].take(maxItems).toList();
+    _emojis = List<String>.unmodifiable(next);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_prefKey, next);
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _emojis = const [];
+    _loaded = false;
+  }
+}
 
 enum _Tab { emoji, sticker, custom }
 
@@ -37,6 +88,7 @@ Future<void> showEmojiPicker({
         onText: onText,
         onSticker: onSticker,
         onPacksChanged: onPacksChanged,
+        closeOnText: isDesktopUi(sheetContext),
         onDismiss: () => Navigator.pop(sheetContext),
       ),
     ),
@@ -51,6 +103,7 @@ class EmojiBoard extends StatefulWidget {
     required this.onSticker,
     required this.onPacksChanged,
     required this.onDismiss,
+    this.closeOnText = true,
   });
 
   final Room room;
@@ -58,6 +111,10 @@ class EmojiBoard extends StatefulWidget {
   final Future<void> Function(EmoteImage sticker) onSticker;
   final ValueChanged<ImagePacks> onPacksChanged;
   final VoidCallback onDismiss;
+
+  /// When `false` (mobile bottom sheet), tapping an emoji inserts it without
+  /// closing the sheet so users can tap multiple emojis in a row.
+  final bool closeOnText;
 
   @override
   State<EmojiBoard> createState() => _EmojiBoardState();
@@ -88,6 +145,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
   void initState() {
     super.initState();
     _loadPacks();
+    RecentEmojis.instance.ensureLoaded();
+    RecentEmojis.instance.addListener(_onRecentChanged);
     EmojiCatalog.load().then((catalog) {
       if (mounted) setState(() => _catalog = catalog);
     });
@@ -95,8 +154,22 @@ class _EmojiBoardState extends State<EmojiBoard> {
 
   @override
   void dispose() {
+    RecentEmojis.instance.removeListener(_onRecentChanged);
     _search.dispose();
     super.dispose();
+  }
+
+  void _onRecentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _pickEmoji(String emoji) {
+    HapticFeedback.selectionClick();
+    unawaited(RecentEmojis.instance.record(emoji));
+    widget.onText(emoji);
+    if (widget.closeOnText) {
+      widget.onDismiss();
+    }
   }
 
   Future<void> _loadPacks() async {
@@ -453,6 +526,14 @@ class _EmojiBoardState extends State<EmojiBoard> {
                             : const Icon(Icons.add_photo_alternate_outlined),
                         color: context.det.accent,
                       ),
+                    if (!widget.closeOnText)
+                      IconButton(
+                        onPressed: widget.onDismiss,
+                        tooltip: context.l10n.close,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.check_rounded, size: 20),
+                        color: context.det.accent,
+                      ),
                   ],
                 ),
               ),
@@ -574,6 +655,39 @@ class _EmojiBoardState extends State<EmojiBoard> {
               ),
             ),
           ),
+        if (!searching && RecentEmojis.instance.emojis.isNotEmpty)
+          SizedBox(
+            height: 36,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              itemCount: RecentEmojis.instance.emojis.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(
+                      Icons.history_rounded,
+                      size: 16,
+                      color: context.det.textDim,
+                    ),
+                  );
+                }
+                final glyph = RecentEmojis.instance.emojis[index - 1];
+                return InkWell(
+                  onTap: () => _pickEmoji(glyph),
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Center(
+                      child: Text(glyph, style: DetTheme.emojiTextStyle(21)),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         Expanded(
           child: visible.isEmpty
               ? Center(
@@ -583,6 +697,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
                   ),
                 )
               : GridView.builder(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 46,
@@ -596,10 +712,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
                           ? emoji.label
                           : emoji.zhLabel,
                       child: InkWell(
-                        onTap: () {
-                          widget.onText(emoji.emoji);
-                          widget.onDismiss();
-                        },
+                        onTap: () => _pickEmoji(emoji.emoji),
                         borderRadius: BorderRadius.circular(10),
                         child: Center(
                           child: Text(
@@ -677,8 +790,11 @@ class _EmojiBoardState extends State<EmojiBoard> {
               widget.onDismiss();
               widget.onSticker(item);
             } else {
+              HapticFeedback.selectionClick();
               widget.onText(':${item.shortcode}:');
-              widget.onDismiss();
+              if (widget.closeOnText) {
+                widget.onDismiss();
+              }
             }
           },
           child: Tooltip(
