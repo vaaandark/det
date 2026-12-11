@@ -713,5 +713,13 @@
   "sendQueueRetryAll": "全部重试",
   "sendQueueDiscardAll": "清除",
   "scanQrCode": "扫描二维码",
-  "invalidQrCode": "不是有效的 Matrix 验证二维码"
+  "invalidQrCode": "不是有效的 Matrix 验证二维码",
+  "groupCallTitle": "群组通话",
+  "groupCallParticipants": "{count} 人通话中",
+  "groupCallActiveBanner": "群组通话进行中（{count} 人）",
+  "groupCallJoin": "加入",
+  "groupCallLeave": "离开",
+  "groupCallScreenShare": "共享屏幕",
+  "groupCallStopScreenShare": "停止共享",
+  "groupCallReturnBanner": "群组通话中 · 点击返回"
 }

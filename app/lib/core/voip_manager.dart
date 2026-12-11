@@ -54,8 +54,17 @@ class DetVoip extends ChangeNotifier {
   bool _callUiOpen = false;
   StreamSubscription<CallState>? _stateSub;
 
+  GroupCallSession? _activeGroupCall;
+  DateTime? _groupCallConnectedAt;
+  bool _groupCallUiOpen = false;
+  bool _groupScreenSharing = false;
+  StreamSubscription<MatrixRTCCallEvent>? _groupCallSub;
+
   /// Invoked when an incoming (or newly started) call should present [CallPage].
   void Function(CallSession session)? onOpenCall;
+
+  /// Invoked when a group call should present [GroupCallPage].
+  void Function(GroupCallSession session)? onOpenGroupCall;
 
   CallSession? get activeCall {
     final call = _activeCall;
@@ -65,10 +74,22 @@ class DetVoip extends ChangeNotifier {
     return call;
   }
 
+  GroupCallSession? get activeGroupCall {
+    final call = _activeGroupCall;
+    if (call != null && call.state == GroupCallState.ended) {
+      return null;
+    }
+    return call;
+  }
+
   bool get hasActiveCall => activeCall != null;
+  bool get hasActiveGroupCall => activeGroupCall != null;
   DateTime? get connectedAt => _connectedAt;
+  DateTime? get groupCallConnectedAt => _groupCallConnectedAt;
   bool get speakerOn => _speakerOn;
   bool get isCallUiOpen => _callUiOpen;
+  bool get isGroupCallUiOpen => _groupCallUiOpen;
+  bool get isGroupScreenSharing => _groupScreenSharing;
 
   void setCallUiOpen(bool open) {
     if (_callUiOpen == open) return;
@@ -79,11 +100,36 @@ class DetVoip extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setGroupCallUiOpen(bool open) {
+    if (_groupCallUiOpen == open) return;
+    _groupCallUiOpen = open;
+    notifyListeners();
+  }
+
+  /// Returns the number of active participants in any ongoing MatrixRTC group
+  /// call in [room] (0 if no active group call).
+  int activeGroupCallParticipantCount(Room room) {
+    final voip = _voip;
+    if (voip == null) return 0;
+    try {
+      final ids = room.activeGroupCallIds(voip);
+      if (ids.isEmpty) return 0;
+      var total = 0;
+      for (final id in ids) {
+        total += room.groupCallParticipantCount(id, voip);
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Attaches Matrix VoIP signaling to [client]. Safe to call repeatedly or
   /// with `null` on logout / account switch.
   void attachClient(Client? client) {
     if (_client == client) return;
     _clearActiveCall(notify: false);
+    _clearActiveGroupCall(notify: false);
     _voip = null;
     _client = client;
     if (client != null) {
@@ -133,7 +179,7 @@ class DetVoip extends ChangeNotifier {
     if (voip == null) {
       throw StateError('VoIP is not attached to a Matrix client');
     }
-    if (hasActiveCall) {
+    if (hasActiveCall || hasActiveGroupCall) {
       throw const CallAlreadyActiveException();
     }
 
@@ -150,6 +196,121 @@ class DetVoip extends ChangeNotifier {
       userId: targetUserId,
     );
     return session;
+  }
+
+  /// Joins an ongoing MatrixRTC group call in [room] or starts a new one.
+  ///
+  /// Uses [backend] when supplied (e.g. a LiveKit SFU backend discovered from
+  /// `org.matrix.msc4143.rtc_foci`) and falls back to peer-to-peer
+  /// [MeshBackend] otherwise.
+  Future<GroupCallSession> joinOrStartGroupCall(
+    Room room, {
+    required bool video,
+    CallBackend? backend,
+  }) async {
+    attachClient(room.client);
+    final voip = _voip;
+    if (voip == null) {
+      throw StateError('VoIP is not attached to a Matrix client');
+    }
+    if (hasActiveCall) {
+      throw const CallAlreadyActiveException();
+    }
+    final existing = activeGroupCall;
+    if (existing != null) {
+      if (existing.room.id == room.id) return existing;
+      throw const CallAlreadyActiveException();
+    }
+
+    final permitted = await requestCallPermissions(video: video);
+    if (!permitted) {
+      throw const CallPermissionDeniedException();
+    }
+
+    final activeIds = room.activeGroupCallIds(voip);
+    final callId = activeIds.isNotEmpty ? activeIds.first : room.id;
+    final chosenBackend = backend ?? MeshBackend();
+    _speakerOn = video;
+
+    final groupCall = await voip.fetchOrCreateGroupCall(
+      callId,
+      room,
+      chosenBackend,
+      'm.call',
+      'm.room',
+    );
+    _trackGroupCall(groupCall);
+    await groupCall.enter();
+    if (!video && !groupCall.backend.isLocalVideoMuted) {
+      try {
+        await groupCall.backend.setDeviceMuted(
+          groupCall,
+          true,
+          MediaInputKind.videoinput,
+        );
+      } catch (_) {}
+    }
+    notifyListeners();
+    return groupCall;
+  }
+
+  Future<void> toggleGroupMicrophone() async {
+    final call = activeGroupCall;
+    if (call == null) return;
+    await call.backend.setDeviceMuted(
+      call,
+      !call.backend.isMicrophoneMuted,
+      MediaInputKind.audioinput,
+    );
+    notifyListeners();
+  }
+
+  Future<void> toggleGroupCamera() async {
+    final call = activeGroupCall;
+    if (call == null) return;
+    final enableVideo = call.backend.isLocalVideoMuted;
+    if (enableVideo) {
+      final permitted = await requestCallPermissions(video: true);
+      if (!permitted) throw const CallPermissionDeniedException();
+    }
+    await call.backend.setDeviceMuted(
+      call,
+      !enableVideo,
+      MediaInputKind.videoinput,
+    );
+    notifyListeners();
+  }
+
+  Future<void> toggleGroupScreenShare() async {
+    final call = activeGroupCall;
+    if (call == null) return;
+    final next = !_groupScreenSharing;
+    await call.backend.setScreensharingEnabled(call, next, '');
+    _groupScreenSharing = next;
+    notifyListeners();
+  }
+
+  Future<bool> switchGroupCamera() async {
+    final stream = activeGroupCall?.backend.localUserMediaStream?.stream;
+    final tracks = stream?.getVideoTracks();
+    if (tracks == null || tracks.isEmpty) return false;
+    try {
+      return await webrtc.Helper.switchCamera(tracks.first);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> leaveActiveGroupCall() async {
+    final call = _activeGroupCall;
+    if (call == null) return;
+    try {
+      await call.leave();
+    } finally {
+      if (_activeGroupCall == call) {
+        _clearActiveGroupCall(notify: true);
+      }
+    }
   }
 
   /// Resolves the remote peer [UserId] for 1:1 / two-member rooms so our own
@@ -323,6 +484,48 @@ class DetVoip extends ChangeNotifier {
     }
   }
 
+  void _trackGroupCall(GroupCallSession session) {
+    _groupCallSub?.cancel();
+    _activeGroupCall = session;
+    _groupCallConnectedAt ??= DateTime.now();
+    _groupScreenSharing = false;
+    _groupCallSub = session.matrixRTCEventStream.stream.listen((event) {
+      if (_activeGroupCall != session) return;
+      if (session.state == GroupCallState.ended) {
+        _clearActiveGroupCall(notify: true);
+        return;
+      }
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  void _onNewGroupCall(GroupCallSession session) {
+    if (_activeGroupCall != session) {
+      _trackGroupCall(session);
+    }
+    if (!_groupCallUiOpen) {
+      onOpenGroupCall?.call(session);
+    }
+  }
+
+  void _onGroupCallEnded(GroupCallSession session) {
+    if (_activeGroupCall == session) {
+      _clearActiveGroupCall(notify: true);
+    }
+  }
+
+  void _clearActiveGroupCall({required bool notify}) {
+    _groupCallSub?.cancel();
+    _groupCallSub = null;
+    _activeGroupCall = null;
+    _groupCallConnectedAt = null;
+    _groupScreenSharing = false;
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
   void _clearActiveCall({required bool notify}) {
     _stateSub?.cancel();
     _stateSub = null;
@@ -382,16 +585,21 @@ class _DetWebRTCDelegate implements WebRTCDelegate {
   }
 
   @override
-  Future<void> handleNewGroupCall(GroupCallSession groupCall) async {}
+  Future<void> handleNewGroupCall(GroupCallSession groupCall) async {
+    manager._onNewGroupCall(groupCall);
+  }
 
   @override
-  Future<void> handleGroupCallEnded(GroupCallSession groupCall) async {}
+  Future<void> handleGroupCallEnded(GroupCallSession groupCall) async {
+    manager._onGroupCallEnded(groupCall);
+  }
 
   @override
   bool get isWeb => kIsWeb;
 
   @override
-  bool get canHandleNewCall => !manager.hasActiveCall;
+  bool get canHandleNewCall =>
+      !manager.hasActiveCall && !manager.hasActiveGroupCall;
 
   @override
   EncryptionKeyProvider? get keyProvider => null;

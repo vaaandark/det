@@ -35,6 +35,7 @@ import 'composer_autocomplete.dart';
 import 'emoji_data.dart';
 import 'emoji_picker.dart';
 import 'forward_sheet.dart';
+import 'group_call_page.dart';
 import 'image_packs.dart';
 import 'jitsi_call.dart';
 import 'location_card.dart';
@@ -1378,6 +1379,16 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startOrJoinCall({required bool audioOnly}) async {
+    final existingGroup = DetVoip.instance.activeGroupCall;
+    if (existingGroup != null && existingGroup.room.id == widget.room.id) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => GroupCallPage(session: existingGroup),
+        ),
+      );
+      return;
+    }
     final existing = DetVoip.instance.activeCall;
     if (existing != null && existing.room.id == widget.room.id) {
       if (!mounted) return;
@@ -1388,6 +1399,21 @@ class _ChatPageState extends State<ChatPage> {
     }
     ActiveMediaCoordinator.pauseActive();
     try {
+      if (!widget.room.isDirectChat) {
+        final groupCall = await DetVoip.instance.joinOrStartGroupCall(
+          widget.room,
+          video: !audioOnly,
+        );
+        if (!mounted) return;
+        if (!DetVoip.instance.isGroupCallUiOpen) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => GroupCallPage(session: groupCall),
+            ),
+          );
+        }
+        return;
+      }
       final session = await DetVoip.instance.startCall(
         widget.room,
         video: !audioOnly,
@@ -2306,6 +2332,67 @@ class _ChatPageState extends State<ChatPage> {
               child: Column(
                 children: [
                   const ActiveNativeCallBar(),
+                  ActiveGroupCallBar(
+                    onTap: () {
+                      final active = DetVoip.instance.activeGroupCall;
+                      if (active == null) return;
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => GroupCallPage(session: active),
+                        ),
+                      );
+                    },
+                  ),
+                  Builder(
+                    builder: (context) {
+                      final count = DetVoip.instance
+                          .activeGroupCallParticipantCount(room);
+                      final alreadyIn =
+                          DetVoip.instance.activeGroupCall?.room.id == room.id;
+                      if (count <= 0 || alreadyIn) {
+                        return const SizedBox.shrink();
+                      }
+                      return Container(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                        decoration: BoxDecoration(
+                          color: palette.accent.withValues(alpha: 0.10),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: palette.accent.withValues(alpha: 0.3),
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.groups_rounded,
+                              size: 18,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.l10n.groupCallActiveBanner(count),
+                                style: textTheme.bodySmall,
+                              ),
+                            ),
+                            FilledButton(
+                              onPressed: () =>
+                                  _startOrJoinCall(audioOnly: true),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 30),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(context.l10n.groupCallJoin),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   if (!widget.embedded) ConnectionStatusBanner(client: _client),
                   if (room
                           .getState(EventTypes.RoomTombstone)
