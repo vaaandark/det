@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
@@ -30,6 +31,9 @@ class _CallPageState extends State<CallPage> {
   bool _frontCamera = true;
   bool _busyAction = false;
   bool _autoPopped = false;
+  Alignment _pipAlignment = Alignment.topRight;
+  Offset _pipDragOffset = Offset.zero;
+  bool _draggingPip = false;
 
   StreamSubscription<CallState>? _stateSub;
   StreamSubscription<CallSession>? _streamsSub;
@@ -221,6 +225,7 @@ class _CallPageState extends State<CallPage> {
 
   Future<void> _accept() async {
     if (_busyAction) return;
+    if (_isMobile) HapticFeedback.mediumImpact();
     setState(() => _busyAction = true);
     try {
       await DetVoip.instance.acceptActiveCall();
@@ -241,6 +246,7 @@ class _CallPageState extends State<CallPage> {
 
   Future<void> _declineOrHangup() async {
     if (_busyAction) return;
+    if (_isMobile) HapticFeedback.mediumImpact();
     setState(() => _busyAction = true);
     try {
       await DetVoip.instance.hangupOrRejectActive();
@@ -257,6 +263,7 @@ class _CallPageState extends State<CallPage> {
   }
 
   Future<void> _toggleMic() async {
+    if (_isMobile) HapticFeedback.selectionClick();
     try {
       await _session.setMicrophoneMuted(!_session.isMicrophoneMuted);
       if (mounted) setState(() {});
@@ -264,6 +271,7 @@ class _CallPageState extends State<CallPage> {
   }
 
   Future<void> _toggleCamera() async {
+    if (_isMobile) HapticFeedback.selectionClick();
     try {
       final currentlyOff = !_hasLocalVideo;
       if (currentlyOff) {
@@ -288,13 +296,25 @@ class _CallPageState extends State<CallPage> {
   }
 
   Future<void> _switchCamera() async {
+    if (_isMobile) HapticFeedback.selectionClick();
     final isFront = await DetVoip.instance.switchCamera();
     if (mounted) setState(() => _frontCamera = isFront);
   }
 
   Future<void> _toggleSpeaker() async {
+    if (_isMobile) HapticFeedback.selectionClick();
     await DetVoip.instance.setSpeakerphoneOn(!DetVoip.instance.speakerOn);
     if (mounted) setState(() {});
+  }
+
+  void _snapPipCorner(Offset globalPosition, Size screenSize) {
+    final onLeft = globalPosition.dx < screenSize.width / 2;
+    final onTop = globalPosition.dy < screenSize.height / 2;
+    setState(() {
+      _draggingPip = false;
+      _pipDragOffset = Offset.zero;
+      _pipAlignment = Alignment(onLeft ? -1.0 : 1.0, onTop ? -1.0 : 1.0);
+    });
   }
 
   @override
@@ -305,170 +325,213 @@ class _CallPageState extends State<CallPage> {
     final peerTitle = _peerTitle();
     final status = _statusLabel(context);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0E1210),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (showRemoteVideo)
-            webrtc.RTCVideoView(
-              _remoteRenderer,
-              objectFit:
-                  webrtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            )
-          else
-            _VoiceCallBackdrop(
-              room: _session.room,
-              title: peerTitle,
-              status: status,
-              accent: palette.accent,
-            ),
-          if (showRemoteVideo)
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.62),
-                      Colors.transparent,
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.72),
-                    ],
-                    stops: const [0.0, 0.24, 0.68, 1.0],
-                  ),
-                ),
+    const callBars = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Color(0xFF0E1210),
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarDividerColor: Colors.transparent,
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: callBars,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0E1210),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (showRemoteVideo)
+              webrtc.RTCVideoView(
+                _remoteRenderer,
+                objectFit:
+                    webrtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              )
+            else
+              _VoiceCallBackdrop(
+                room: _session.room,
+                title: peerTitle,
+                status: status,
+                accent: palette.accent,
               ),
-            ),
-          if (showLocalPip)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 64,
-              right: 16,
-              child: Container(
-                width: 112,
-                height: 158,
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.28),
-                    width: 1.5,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x66000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
+            if (showRemoteVideo)
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.62),
+                        Colors.transparent,
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.72),
+                      ],
+                      stops: const [0.0, 0.24, 0.68, 1.0],
                     ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: webrtc.RTCVideoView(
-                  _localRenderer,
-                  mirror: _frontCamera,
-                  objectFit:
-                      webrtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  ),
                 ),
               ),
-            ),
-          SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: context.l10n.callMinimize,
-                        onPressed: () {
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.12),
-                          foregroundColor: Colors.white,
+            if (showLocalPip)
+              Positioned.fill(
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 64, 16, 128),
+                    child: AnimatedAlign(
+                      alignment: _pipAlignment,
+                      duration: _draggingPip
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: Transform.translate(
+                        offset: _pipDragOffset,
+                        child: GestureDetector(
+                          onPanStart: (_) =>
+                              setState(() => _draggingPip = true),
+                          onPanUpdate: (details) {
+                            setState(() => _pipDragOffset += details.delta);
+                          },
+                          onPanEnd: (details) => _snapPipCorner(
+                            details.globalPosition,
+                            MediaQuery.sizeOf(context),
+                          ),
+                          onPanCancel: () => setState(() {
+                            _draggingPip = false;
+                            _pipDragOffset = Offset.zero;
+                          }),
+                          child: Container(
+                            width: 112,
+                            height: 158,
+                            decoration: BoxDecoration(
+                              color: Colors.black,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.28),
+                                width: 1.5,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x66000000),
+                                  blurRadius: 16,
+                                  offset: Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: webrtc.RTCVideoView(
+                              _localRenderer,
+                              mirror: _frontCamera,
+                              objectFit: webrtc
+                                  .RTCVideoViewObjectFit
+                                  .RTCVideoViewObjectFitCover,
+                            ),
+                          ),
                         ),
-                        icon: const Icon(Icons.keyboard_arrow_down, size: 24),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: showRemoteVideo
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    peerTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    status,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.78,
-                                      ),
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      if (showLocalPip && _isMobile)
+                    ),
+                  ),
+                ),
+              ),
+            SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
                         IconButton(
-                          tooltip: context.l10n.callSwitchCamera,
-                          onPressed: _switchCamera,
+                          tooltip: context.l10n.callMinimize,
+                          onPressed: () {
+                            if (Navigator.of(context).canPop()) {
+                              Navigator.of(context).pop();
+                            }
+                          },
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white.withValues(
                               alpha: 0.12,
                             ),
                             foregroundColor: Colors.white,
                           ),
-                          icon: const Icon(
-                            Icons.cameraswitch_outlined,
-                            size: 21,
+                          icon: const Icon(Icons.keyboard_arrow_down, size: 24),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: showRemoteVideo
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      peerTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      status,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        if (showLocalPip && _isMobile)
+                          IconButton(
+                            tooltip: context.l10n.callSwitchCamera,
+                            onPressed: _switchCamera,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.12,
+                              ),
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(
+                              Icons.cameraswitch_outlined,
+                              size: 21,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                  child: _isIncomingRinging
-                      ? _IncomingControls(
-                          isVideo: _session.type == CallType.kVideo,
-                          busy: _busyAction,
-                          onAccept: _accept,
-                          onDecline: _declineOrHangup,
-                        )
-                      : _ActiveControls(
-                          micMuted: _session.isMicrophoneMuted,
-                          cameraOn: _hasLocalVideo,
-                          speakerOn: DetVoip.instance.speakerOn,
-                          showSpeaker: _isMobile,
-                          ended: _session.callHasEnded,
-                          onToggleMic: _toggleMic,
-                          onToggleCamera: _toggleCamera,
-                          onToggleSpeaker: _toggleSpeaker,
-                          onHangup: _declineOrHangup,
-                        ),
-                ),
-              ],
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                    child: _isIncomingRinging
+                        ? _IncomingControls(
+                            isVideo: _session.type == CallType.kVideo,
+                            busy: _busyAction,
+                            onAccept: _accept,
+                            onDecline: _declineOrHangup,
+                          )
+                        : _ActiveControls(
+                            micMuted: _session.isMicrophoneMuted,
+                            cameraOn: _hasLocalVideo,
+                            speakerOn: DetVoip.instance.speakerOn,
+                            showSpeaker: _isMobile,
+                            ended: _session.callHasEnded,
+                            onToggleMic: _toggleMic,
+                            onToggleCamera: _toggleCamera,
+                            onToggleSpeaker: _toggleSpeaker,
+                            onHangup: _declineOrHangup,
+                          ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

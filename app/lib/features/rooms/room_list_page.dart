@@ -3420,7 +3420,12 @@ class _RoomTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        onLongPress: () => onShowMenu(null),
+        onLongPress: () {
+          if (!isDesktopUi(context)) {
+            HapticFeedback.selectionClick();
+          }
+          onShowMenu(null);
+        },
         onSecondaryTapUp: (details) => onShowMenu(details.globalPosition),
         hoverColor: selected ? palette.selected : palette.hover,
         borderRadius: BorderRadius.circular(12),
