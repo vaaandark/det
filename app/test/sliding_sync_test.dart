@@ -107,59 +107,140 @@ void main() {
     },
   );
 
-  test('buildSlidingSyncRequestBody sends full sticky params initially and lean deltas later', () {
-    final initial = buildSlidingSyncRequestBody(
+  test('buildSlidingSyncRequestBody matches Synapse MSC4186 stateless SlidingSyncBody schema', () {
+    final active = buildSlidingSyncRequestBody(
       connId: 'det-main',
-      includeStickyParams: true,
       roomRangeEnd: 29,
       activeSubscriptions: {'!active:example.org'},
       activeTypingRoomId: '!active:example.org',
-      toDeviceSince: 'td_1',
+      toDeviceSince: '1234',
     );
-    expect(initial['conn_id'], 'det-main');
-    expect((initial['lists'] as Map).keys, containsAll(['rooms', 'invites']));
-    expect((initial['room_subscriptions'] as Map).keys, [
-      '!active:example.org',
+    expect(active['conn_id'], 'det-main');
+    expect(active.containsKey('unsubscribe_rooms'), isFalse);
+
+    final lists = active['lists'] as Map;
+    expect(lists.keys, containsAll(['rooms', 'invites', 'spaces']));
+    for (final listName in ['rooms', 'invites', 'spaces']) {
+      final cfg = lists[listName] as Map;
+      expect(cfg['ranges'], isA<List>());
+      expect(cfg['required_state'], isA<List>());
+      expect(cfg['timeline_limit'], isA<int>());
+    }
+    expect(((lists['spaces'] as Map)['filters'] as Map)['room_types'], [
+      'm.space',
     ]);
-    final ext = initial['extensions'] as Map;
+
+    final subs = active['room_subscriptions'] as Map;
+    expect(subs.keys, ['!active:example.org']);
+    expect((subs['!active:example.org'] as Map)['required_state'], isA<List>());
+    expect((subs['!active:example.org'] as Map)['timeline_limit'], 20);
+
+    final ext = active['extensions'] as Map;
     expect((ext['e2ee'] as Map)['enabled'], isTrue);
-    expect((ext['to_device'] as Map)['since'], 'td_1');
+    expect((ext['to_device'] as Map)['enabled'], isTrue);
+    expect((ext['to_device'] as Map)['since'], '1234');
+    expect((ext['account_data'] as Map)['enabled'], isTrue);
+    expect((ext['receipts'] as Map)['enabled'], isTrue);
+    expect((ext['typing'] as Map)['enabled'], isTrue);
+    expect((ext['typing'] as Map)['lists'], isEmpty);
     expect((ext['typing'] as Map)['rooms'], ['!active:example.org']);
 
-    // Steady-state incremental poll with no changes sends only conn_id.
-    final steady = buildSlidingSyncRequestBody(
+    // When idle (no open room), room_subscriptions and typing are omitted,
+    // while lists and core extensions remain enabled on every POST.
+    final idle = buildSlidingSyncRequestBody(
       connId: 'det-main',
-      includeStickyParams: false,
-      roomRangeEnd: 29,
-      activeSubscriptions: {'!active:example.org'},
-      activeTypingRoomId: '!active:example.org',
+      roomRangeEnd: 99,
+      toDeviceSince: '1235',
     );
-    expect(steady, {'conn_id': 'det-main'});
+    expect(idle.containsKey('room_subscriptions'), isFalse);
+    expect(idle.containsKey('unsubscribe_rooms'), isFalse);
+    expect(((idle['lists'] as Map)['rooms'] as Map)['ranges'], [
+      [0, 99],
+    ]);
+    final idleExt = idle['extensions'] as Map;
+    expect(idleExt.containsKey('typing'), isFalse);
+    expect((idleExt['e2ee'] as Map)['enabled'], isTrue);
+    expect((idleExt['to_device'] as Map)['enabled'], isTrue);
+    expect((idleExt['to_device'] as Map)['since'], '1235');
+  });
 
-    // Incremental poll after switching active room sends only delta fields.
-    final switched = buildSlidingSyncRequestBody(
-      connId: 'det-main',
-      includeStickyParams: false,
-      roomRangeEnd: 79,
-      rangesChanged: true,
-      newSubscriptions: {'!room2:example.org'},
-      activeSubscriptions: {'!room2:example.org'},
-      unsubscribedRooms: {'!active:example.org'},
-      activeTypingRoomId: '!room2:example.org',
-      typingChanged: true,
-      toDeviceSince: 'td_2',
-      toDeviceSinceChanged: true,
+  test('translateSlidingSyncResponse handles stripped_state, hero name/avatar, and never resurrects left rooms', () {
+    final translated = translateSlidingSyncResponse({
+      'pos': 'pos_spec',
+      'rooms': {
+        '!hero_dm:example.org': {
+          'heroes': [
+            {
+              'user_id': '@peer:example.org',
+              'name': 'Peer Legacy',
+              'avatar': 'mxc://example.org/peer',
+            },
+          ],
+          'joined_count': 2,
+          'timeline': [],
+        },
+        '!spec_invite:example.org': {
+          'stripped_state': [
+            {
+              'type': 'm.room.name',
+              'state_key': '',
+              'sender': '@bob:example.org',
+              'content': {'name': 'Spec Invite'},
+            },
+          ],
+        },
+        '!left_room:example.org': {'membership': 'leave', 'timeline': []},
+      },
+      'extensions': {
+        'account_data': {
+          'rooms': {
+            '!left_room:example.org': [
+              {
+                'type': 'm.fully_read',
+                'content': {'event_id': r'$e1'},
+              },
+            ],
+            '!spec_invite:example.org': [
+              {
+                'type': 'm.tag',
+                'content': {'tags': {}},
+              },
+            ],
+          },
+        },
+        'receipts': {
+          'rooms': {
+            '!left_room:example.org': {'type': 'm.receipt', 'content': {}},
+          },
+        },
+        'typing': {
+          'rooms': {
+            '!left_room:example.org': {
+              'type': 'm.typing',
+              'content': {
+                'user_ids': ['@bob:example.org'],
+              },
+            },
+          },
+        },
+      },
+    }, currentUserId: '@alice:example.org');
+
+    final rooms = translated.syncUpdate.rooms!;
+    expect(rooms.invite?.containsKey('!spec_invite:example.org'), isTrue);
+    expect(rooms.leave?.containsKey('!left_room:example.org'), isTrue);
+    expect(
+      rooms.leave!['!left_room:example.org']!.accountData?.single.type,
+      'm.fully_read',
     );
-    expect(((switched['lists'] as Map)['rooms'] as Map)['ranges'], [
-      [0, 79],
-    ]);
-    expect(switched['unsubscribe_rooms'], ['!active:example.org']);
-    expect((switched['room_subscriptions'] as Map).keys, [
-      '!room2:example.org',
-    ]);
-    final swExt = switched['extensions'] as Map;
-    expect((swExt['to_device'] as Map)['since'], 'td_2');
-    expect((swExt['typing'] as Map)['rooms'], ['!room2:example.org']);
+    // Neither the left room nor the invite may be resurrected into rooms.join.
+    expect(rooms.join?.containsKey('!left_room:example.org'), isFalse);
+    expect(rooms.join?.containsKey('!spec_invite:example.org'), isFalse);
+
+    final heroState = rooms.join!['!hero_dm:example.org']!.state!;
+    expect(heroState.single.stateKey, '@peer:example.org');
+    expect(heroState.single.content['displayname'], 'Peer Legacy');
+    expect(heroState.single.content['avatar_url'], 'mxc://example.org/peer');
   });
 
   test('translateSlidingSyncResponse maps rooms, invites, leaves, e2ee, to_device, account_data, receipts, and typing', () {
