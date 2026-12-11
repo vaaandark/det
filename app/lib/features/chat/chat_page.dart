@@ -152,6 +152,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _missingKeysBannerDismissedLocal = false;
   bool _cryptoConnected = false;
   bool _pasting = false;
+  bool _showInlineEmoji = false;
   final Set<EventId> _selectedEvents = <EventId>{};
 
   bool get _selectionMode => _selectedEvents.isNotEmpty;
@@ -217,6 +218,7 @@ class _ChatPageState extends State<ChatPage> {
     _disposeWebPaste = listenWebPaste(_stageAttachments);
     HardwareKeyboard.instance.addHandler(_handlePageKey);
     _input.addListener(_updateAutocomplete);
+    _focus.addListener(_onInputFocusChanged);
     final initialDraft = RoomDrafts.instance.get(
       widget.room.id,
       userId: _client.userID,
@@ -259,6 +261,7 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _input.removeListener(_updateAutocomplete);
+    _focus.removeListener(_onInputFocusChanged);
     HardwareKeyboard.instance.removeHandler(_handlePageKey);
     _disposeWebPaste?.call();
     if (DetNotifications.activeRoomId.value == widget.room.id) {
@@ -514,25 +517,32 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _openEmojiPicker() async {
-    final desktop = isDesktopUi(context);
-    if (!desktop) {
-      _focus.unfocus();
+  void _onInputFocusChanged() {
+    if (_focus.hasFocus && _showInlineEmoji && mounted) {
+      setState(() => _showInlineEmoji = false);
     }
-    var inserted = false;
-    await showEmojiPicker(
-      context: context,
-      room: widget.room,
-      onText: (text) {
-        inserted = true;
-        _insertText(text);
-      },
-      onSticker: _sendSticker,
-      onPacksChanged: (packs) {
-        if (mounted) setState(() => _packs = packs);
-      },
-    );
-    if (mounted && (desktop || inserted)) _focus.requestFocus();
+  }
+
+  void _backspaceInput() {
+    final next = deleteLastGraphemeAtSelection(_input.value);
+    if (next == _input.value) return;
+    _input.value = next;
+    _onInputChanged(next.text);
+  }
+
+  void _openEmojiPicker() {
+    if (_showInlineEmoji) {
+      setState(() => _showInlineEmoji = false);
+      _focus.requestFocus();
+      return;
+    }
+    _focus.unfocus();
+    setState(() => _showInlineEmoji = true);
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      HapticFeedback.selectionClick();
+    }
   }
 
   Widget _emojiBoard(VoidCallback close) {
@@ -1288,9 +1298,11 @@ class _ChatPageState extends State<ChatPage> {
       _stopTyping();
       if (mounted) {
         setState(() => _sending = false);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _focus.requestFocus();
-        });
+        if (!_showInlineEmoji) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_showInlineEmoji) _focus.requestFocus();
+          });
+        }
       }
     }
   }
@@ -1367,6 +1379,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _startVoiceRecording() async {
     if (_sending || _recordingVoice) return;
+    if (_showInlineEmoji) {
+      setState(() => _showInlineEmoji = false);
+    }
     ActiveMediaCoordinator.pauseActive();
     try {
       await _voiceRecorder.start();
@@ -1478,6 +1493,9 @@ class _ChatPageState extends State<ChatPage> {
       );
     } else {
       _focus.unfocus();
+      if (_showInlineEmoji) {
+        setState(() => _showInlineEmoji = false);
+      }
       action = await showModalBottomSheet<String>(
         context: context,
         backgroundColor: context.det.surface,
@@ -1848,11 +1866,13 @@ class _ChatPageState extends State<ChatPage> {
     final canBatchDelete = selectedEvents.any(_canDeleteEvent);
 
     return PopScope(
-      canPop: !_selectionMode && !_recordingVoice,
+      canPop: !_selectionMode && !_recordingVoice && !_showInlineEmoji,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_recordingVoice) {
           unawaited(_cancelVoiceRecording());
+        } else if (_showInlineEmoji) {
+          setState(() => _showInlineEmoji = false);
         } else if (_selectionMode) {
           _clearSelection();
         }
@@ -2411,6 +2431,18 @@ class _ChatPageState extends State<ChatPage> {
                                 0,
                                 suggestions.length - 1,
                               );
+                        final inlineEmojiOpen =
+                            _showInlineEmoji &&
+                            MediaQuery.sizeOf(context).width < 700;
+                        final viewInsetsBottom = MediaQuery.viewInsetsOf(
+                          context,
+                        ).bottom;
+                        final availHeight =
+                            MediaQuery.sizeOf(context).height -
+                            viewInsetsBottom;
+                        final inlineEmojiHeight = viewInsetsBottom > 80
+                            ? (availHeight * 0.36).clamp(168.0, 220.0)
+                            : (availHeight * 0.40).clamp(240.0, 310.0);
                         return Column(
                           children: [
                             Expanded(
@@ -2520,6 +2552,7 @@ class _ChatPageState extends State<ChatPage> {
                               focusNode: _focus,
                               enabled: !_sending,
                               editing: _editing != null,
+                              emojiOpen: inlineEmojiOpen,
                               onSend: _send,
                               onEmoji: _openEmojiPicker,
                               onAttach: _pickAttachment,
@@ -2568,6 +2601,49 @@ class _ChatPageState extends State<ChatPage> {
                               typing: _typingText(context),
                               onChanged: _onInputChanged,
                             ),
+                            if (inlineEmojiOpen)
+                              Container(
+                                key: const ValueKey('inline_emoji_panel'),
+                                decoration: BoxDecoration(
+                                  color: palette.surface,
+                                  border: Border(
+                                    top: BorderSide(color: palette.line),
+                                  ),
+                                ),
+                                child: SafeArea(
+                                  top: false,
+                                  child: EmojiBoard(
+                                    room: widget.room,
+                                    height: inlineEmojiHeight,
+                                    closeOnText: false,
+                                    onText: (text) {
+                                      _insertText(text);
+                                      _onInputChanged(_input.text);
+                                    },
+                                    onBackspace: _backspaceInput,
+                                    onSticker: (sticker) async {
+                                      if (mounted) {
+                                        setState(
+                                          () => _showInlineEmoji = false,
+                                        );
+                                      }
+                                      await _sendSticker(sticker);
+                                    },
+                                    onPacksChanged: (packs) {
+                                      if (mounted) {
+                                        setState(() => _packs = packs);
+                                      }
+                                    },
+                                    onDismiss: () {
+                                      if (mounted) {
+                                        setState(
+                                          () => _showInlineEmoji = false,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
                           ],
                         );
                       },
@@ -4976,6 +5052,7 @@ class _Composer extends StatefulWidget {
     required this.focusNode,
     required this.enabled,
     this.editing = false,
+    this.emojiOpen = false,
     required this.onSend,
     required this.onEmoji,
     required this.onAttach,
@@ -5007,6 +5084,7 @@ class _Composer extends StatefulWidget {
   final FocusNode focusNode;
   final bool enabled;
   final bool editing;
+  final bool emojiOpen;
   final VoidCallback onSend;
   final VoidCallback onEmoji;
   final VoidCallback onAttach;
@@ -5177,6 +5255,7 @@ class _ComposerState extends State<_Composer> {
           required double size,
           required String tooltip,
           required VoidCallback? onPressed,
+          Color? color,
         }) {
           final btnHeight = compact ? 42.0 : 40.0;
           return SizedBox(
@@ -5191,7 +5270,7 @@ class _ComposerState extends State<_Composer> {
                 height: btnHeight,
               ),
               icon: Icon(icon, size: size),
-              color: palette.textDim,
+              color: color ?? palette.textDim,
             ),
           );
         }
@@ -5203,7 +5282,7 @@ class _ComposerState extends State<_Composer> {
               12,
               compact ? 8 : 9,
               12,
-              compact ? 12 : 9,
+              compact ? (widget.emojiOpen ? 8 : 12) : 9,
             ),
             decoration: BoxDecoration(
               color: palette.ink,
@@ -5211,6 +5290,7 @@ class _ComposerState extends State<_Composer> {
             ),
             child: SafeArea(
               top: false,
+              bottom: !widget.emojiOpen,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -5356,8 +5436,15 @@ class _ComposerState extends State<_Composer> {
                                         : () => _emojiPortal.isShowing
                                               ? _closeEmoji()
                                               : _emojiPortal.show(),
-                                    tooltip: context.l10n.emojiPicker,
-                                    icon: Icons.emoji_emotions_outlined,
+                                    tooltip: compact && widget.emojiOpen
+                                        ? context.l10n.showKeyboard
+                                        : context.l10n.emojiPicker,
+                                    icon: compact && widget.emojiOpen
+                                        ? Icons.keyboard_outlined
+                                        : Icons.emoji_emotions_outlined,
+                                    color: compact && widget.emojiOpen
+                                        ? palette.accent
+                                        : null,
                                     size: 20,
                                   ),
                                 ),
