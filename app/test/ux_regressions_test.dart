@@ -3569,41 +3569,40 @@ void main() {
     expect(beacon['org.matrix.msc3488.ts'], 1700000030000);
   });
 
-  test(
-    'loopback SsoSession ignores /favicon.ico and resolves on /sso-callback',
-    () async {
-      await HttpOverrides.runWithHttpOverrides(() async {
-        final session = await startSsoSession();
-        final waitFuture = session.waitForOidcUri();
-        final httpClient = HttpClient()..findProxy = (_) => 'DIRECT';
-        try {
-          final favReq = await httpClient.getUrl(
-            session.redirectUri.replace(path: '/favicon.ico'),
-          );
-          final favRes = await favReq.close();
-          await favRes.drain<void>();
-          expect(favRes.statusCode, HttpStatus.notFound);
+  test('loopback SsoSession ignores /favicon.ico and resolves on /sso-callback', () async {
+    Future<String> rawGet(int port, String target) async {
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+      socket.write(
+        'GET $target HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n',
+      );
+      await socket.flush();
+      final chunks = await socket.toList();
+      await socket.close();
+      return utf8.decode(chunks.expand((c) => c).toList());
+    }
 
-          final cbUri = session.redirectUri.replace(
-            queryParameters: {'code': 'auth_code_1', 'state': 'pkce_state_1'},
-          );
-          final cbReq = await httpClient.getUrl(cbUri);
-          final cbRes = await cbReq.close();
-          await cbRes.drain<void>();
-          expect(cbRes.statusCode, HttpStatus.ok);
+    final session = await startSsoSession();
+    final waitFuture = session.waitForOidcUri();
+    try {
+      final port = session.redirectUri.port;
+      final favRes = await rawGet(port, '/favicon.ico');
+      expect(favRes, startsWith('HTTP/1.1 404'));
 
-          final received = await waitFuture.timeout(const Duration(seconds: 5));
-          final parsed = parseOidcCallbackParams(received);
-          expect(parsed.isSuccess, isTrue);
-          expect(parsed.code, 'auth_code_1');
-          expect(parsed.state, 'pkce_state_1');
-        } finally {
-          httpClient.close(force: true);
-          await session.cancel();
-        }
-      }, _PassthroughHttpOverrides());
-    },
-  );
+      final cbRes = await rawGet(
+        port,
+        '/sso-callback?code=auth_code_1&state=pkce_state_1',
+      );
+      expect(cbRes, startsWith('HTTP/1.1 200'));
+
+      final received = await waitFuture.timeout(const Duration(seconds: 5));
+      final parsed = parseOidcCallbackParams(received);
+      expect(parsed.isSuccess, isTrue);
+      expect(parsed.code, 'auth_code_1');
+      expect(parsed.state, 'pkce_state_1');
+    } finally {
+      await session.cancel();
+    }
+  });
 
   test('live location beacons and MatrixRTC events format cleanly for notifications and push', () async {
     final client = await _makeClient('det_ux_beacon_rtc_labels');
@@ -3748,6 +3747,55 @@ void main() {
       await tester.runAsync(client.dispose);
     },
   );
-}
 
-class _PassthroughHttpOverrides extends HttpOverrides {}
+  test('DetVoip.countMatrixRtcStateMap counts MSC3401 and MSC4143 active members while ignoring expired/left', () {
+    final now = DateTime.utc(2026, 12, 11, 12, 0, 0);
+    final nowMs = now.millisecondsSinceEpoch;
+    final states = <String, Map<String, StrippedStateEvent>>{
+      'org.matrix.msc3401.call.member': {
+        '@alice:example.org': StrippedStateEvent(
+          type: 'org.matrix.msc3401.call.member',
+          stateKey: '@alice:example.org',
+          senderId: UserId('@alice:example.org'),
+          content: {
+            'memberships': [
+              {
+                'application': 'm.call',
+                'call_id': '',
+                'device_id': 'DEV_A',
+                'expires': 3600000,
+              },
+              {
+                'application': 'm.call',
+                'call_id': '',
+                'device_id': 'DEV_OLD',
+                'expires_ts': nowMs - 1000,
+              },
+            ],
+          },
+        ),
+      },
+      'm.call.member': {
+        '_@bob:example.org_DEV_B_m.call': StrippedStateEvent(
+          type: 'm.call.member',
+          stateKey: '_@bob:example.org_DEV_B_m.call',
+          senderId: UserId('@bob:example.org'),
+          content: {
+            'application': 'm.call',
+            'call_id': '',
+            'device_id': 'DEV_B',
+            'expires_ts': nowMs + 60000,
+          },
+        ),
+        '_@carol:example.org_DEV_C_m.call': StrippedStateEvent(
+          type: 'm.call.member',
+          stateKey: '_@carol:example.org_DEV_C_m.call',
+          senderId: UserId('@carol:example.org'),
+          content: const {},
+        ),
+      },
+    };
+
+    expect(DetVoip.countMatrixRtcStateMap(states, now: now), 2);
+  });
+}
