@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [0.3.0] - 2026-12-12
+
+### Added
+- **MSC4186 Simplified Sliding Sync**: Native `SlidingSyncController` + stateless Synapse-compatible `SlidingSyncBody` translator with dedicated `rooms`, `invites`, and `spaces` lists, dynamic room subscriptions, `M_UNKNOWN_POS` recovery, runtime 404 auto-fallback to `/v3/sync`, and DevTools sync engine switcher.
+- **Matrix Native OIDC / MAS (MSC2964 / MSC2966)**: PKCE login discovery and loopback/web callback flow with seamless fallback to legacy SSO and password login.
+- **MSC3814 Dehydrated Devices**: Automatic offline E2EE device hydration & recovery alongside SSSS secret storage.
+- **MatrixRTC / LiveKit (MSC4143) & Live Location (MSC3672)**: Well-known `rtc_foci` discovery, OpenID → `lk-jwt-service` token exchange, Element Call handoff, and live location beacon sharing with timeline collapsing.
+- **Android Native Enhancements**: `MessagingStyle` stacked per-room notifications with inline Reply & Mark-as-Read actions, plus Android launcher long-press Conversation Shortcuts.
+- **Testing & Performance Benchmark Architecture**:
+  - 4-layer Element X / Cinny test pyramid (233 tests) backed by stateful in-process `MockMatrixHomeserver`.
+  - Automated CI LCOV coverage reporting & non-regression gates (`Overall >= 52%`, `core >= 56%`, `ui >= 72%`; current real baseline **56.9% overall / 61.2% core / 78.5% ui / 93.6% search**).
+  - L5 performance benchmark suite (`make bench`) covering 4 Dart VM protocol benchmarks and 13 Flutter engine & UI scale benchmarks (120 rooms, 200-event timelines, 1,000-event search) with CI regression budgets.
+
+### Performance
+- **EmojiCatalog search**: Pre-cached lowercased labels/keywords and zero-allocation word-prefix matching cut 4-query Twemoji search p95 from `10.05 ms` to **`2.89 ms` (3.5× faster)**.
+- **RoomListPage**: Migrated eager `ListView(children: ...)` to lazy `ListView.builder` with pre-computed sort keys and single-pass section partitioning.
+- **MarkdownText**: Hoisted 10 per-line inline `RegExp` allocations to static compiled constants and added an ASCII fast-reject path in `countEmojiOnly`.
+
+### Fixed
+- Eliminated cold-start `/v3/sync` race before MSC4186 capability probe via `DetMatrixClient.suppressStandardSync` and routed all foreground refreshes through `SlidingSyncController.syncOnce`.
+- Fixed 4 `Timeline.cancelSubscriptions()` leaks, multi-account cache isolation, `SearchPage` concurrent query races, and `m.login.dummy` UIA device deletion.
+- Fixed `AppUpdater` clobbering `HttpOverrides` (in-app `DetProxy`), `CommandPalette` footer overflow, `DetVoip.detachClient` build-lock race, and `RoomListPage` long-press `RenderSliverList` menu anchoring.
+
+## [0.2.x] - 2026-12-09 – 2026-12-11
+
+### Highlights
+- Cross-platform Flutter release across **Android, Linux, Windows, and Web (Wasm/skwasm on GitHub Pages)**.
+- Built-in `vodozemac` E2EE on all 4 platforms, SAS emoji & QR verification, encrypted Megolm key import/export, and PIN + biometric App Lock.
+- Telegram-style link previews with SSRF protection, jumbo emojis, inline mobile emoji/sticker board (MSC2545), voice recording with waveforms (MSC3245), polls (MSC3381), threads (MSC3440), Spaces lobby, `Ctrl+K` command palette, 1:1 WebRTC & Jitsi calls, desktop HTTP proxy, UnifiedPush, and SHA-256 verified in-app updates.

@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a bug or crash in det
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities (E2EE, auth, SSRF), please use **GitHub Security Advisories** instead of a public issue.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - Windows
+        - Linux
+        - Web (Wasm / JS)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: det Version
+      placeholder: "e.g. v0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: homeserver
+    attributes:
+      label: Matrix Homeserver & Sync Mode
+      placeholder: "e.g. Synapse 1.120 (MSC4186 Sliding Sync) / Tuwunel / Dendrite"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Please redact access tokens, recovery keys, or private room IDs before pasting.
