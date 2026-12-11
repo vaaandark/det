@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
 import '../../ui/controllers.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import 'clipboard_paste.dart';
 import 'emoji_data.dart';
 import 'image_packs.dart';
@@ -322,9 +323,7 @@ class _EmojiBoardState extends State<EmojiBoard> {
       picked = await pickSinglePhoto();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.uploadFailed('$error'));
       return;
     }
     if (picked == null || !mounted) return;
@@ -376,13 +375,10 @@ class _EmojiBoardState extends State<EmojiBoard> {
       if (!mounted) return;
       setState(() => _packs = packs);
       widget.onPacksChanged(packs);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.packImageAdded)));
+      DetToast.show(context, context.l10n.packImageAdded);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.uploadFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.uploadFailed('$error'));
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -580,20 +576,15 @@ class _EmojiBoardState extends State<EmojiBoard> {
       if (!mounted) return;
       setState(() => _packs = packs);
       widget.onPacksChanged(packs);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            action == 'delete'
-                ? context.l10n.emojiRemoved
-                : context.l10n.emojiRenamed,
-          ),
-        ),
+      DetToast.show(
+        context,
+        action == 'delete'
+            ? context.l10n.emojiRemoved
+            : context.l10n.emojiRenamed,
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     }
   }
 

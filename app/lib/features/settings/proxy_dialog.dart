@@ -7,6 +7,7 @@ import '../../core/proxy_config.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Shows the outbound HTTP(S) proxy configuration dialog.
 ///
@@ -120,10 +121,8 @@ class _ProxySettingsDialogState extends State<_ProxySettingsDialog> {
     await DetProxy.apply(widget.settings);
     unawaited(DetNetworkController.instance.reconnectNow());
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final savedText = context.l10n.proxySaved;
+    DetToast.show(context, context.l10n.proxySaved);
     Navigator.pop(context);
-    messenger.showSnackBar(SnackBar(content: Text(savedText)));
   }
 
   @override

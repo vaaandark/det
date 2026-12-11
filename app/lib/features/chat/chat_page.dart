@@ -137,6 +137,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _typingSent = false;
   StreamSubscription<SyncUpdate>? _syncSub;
   EventId? _lastReceipt;
+  DateTime? _lastReceiptAt;
+  Timer? _markReadTimer;
   String? _unreadAnchorEventId;
   final Set<String> _threadProbed = {};
   ImagePacks _packs = const ImagePacks();
@@ -280,6 +282,7 @@ class _ChatPageState extends State<ChatPage> {
       DetNotifications.activeRoomId.value = null;
     }
     _typingTimer?.cancel();
+    _markReadTimer?.cancel();
     _highlightTimer?.cancel();
     _voiceTimer?.cancel();
     if (_recordingVoice) {
@@ -801,7 +804,7 @@ class _ChatPageState extends State<ChatPage> {
     required bool hideMembership,
   }) {
     final ignored = _client.ignoredUsers.toSet();
-    return timeline.events
+    final filtered = timeline.events
         .where(
           (event) =>
               !_isHiddenEvent(event) &&
@@ -809,6 +812,7 @@ class _ChatPageState extends State<ChatPage> {
               (!hideMembership || event.type != EventTypes.RoomMember),
         )
         .toList();
+    return collapseLiveBeacons(filtered);
   }
 
   Future<void> _jumpToEvent(String targetId) async {
@@ -899,7 +903,21 @@ class _ChatPageState extends State<ChatPage> {
     _markRead();
   }
 
-  Future<void> _markRead({bool force = false}) async {
+  void _markRead({bool force = false}) {
+    if (force) {
+      _markReadTimer?.cancel();
+      _markReadTimer = null;
+      unawaited(_markReadNow(force: true));
+      return;
+    }
+    if (_markReadTimer?.isActive == true) return;
+    _markReadTimer = Timer(const Duration(milliseconds: 350), () {
+      _markReadTimer = null;
+      if (mounted) unawaited(_markReadNow(force: false));
+    });
+  }
+
+  Future<void> _markReadNow({required bool force}) async {
     if (_markingRead) return;
     // Never silently mark messages read while the window / browser tab / mobile
     // app is backgrounded or while the user is scrolled up reading old history.
@@ -926,7 +944,15 @@ class _ChatPageState extends State<ChatPage> {
 
     final needsClear =
         widget.room.notificationCount > 0 || widget.room.markedUnread;
-    if (_lastReceipt == latest.eventId && !needsClear) return;
+    if (_lastReceipt == latest.eventId) {
+      if (!needsClear) return;
+      final lastAt = _lastReceiptAt;
+      if (!force &&
+          lastAt != null &&
+          DateTime.now().difference(lastAt) < const Duration(seconds: 3)) {
+        return;
+      }
+    }
 
     _markingRead = true;
     final targetId = latest.eventId;
@@ -946,6 +972,7 @@ class _ChatPageState extends State<ChatPage> {
         await widget.room.markUnread(false);
       }
       _lastReceipt = targetId;
+      _lastReceiptAt = DateTime.now();
       if (needsClear) {
         // Pull the cleared unread count immediately instead of waiting for the
         // next long-poll sync window.
@@ -958,6 +985,15 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  static bool _hasThreadSummary(Event event) {
+    final unsigned = event.unsigned;
+    if (unsigned == null) return false;
+    final relations = unsigned['m.relations'];
+    if (relations is! Map) return false;
+    final thread = relations['m.thread'];
+    return thread is Map && thread.isNotEmpty;
+  }
+
   Future<void> _probeThreads(Timeline timeline) async {
     final events = timeline.events
         .where(
@@ -966,7 +1002,8 @@ class _ChatPageState extends State<ChatPage> {
               event.relationshipType == null &&
               event.status.isSent &&
               event.eventId.startsWith(r'$') &&
-              !_threadProbed.contains(event.eventId),
+              !_threadProbed.contains(event.eventId) &&
+              _hasThreadSummary(event),
         )
         .take(15)
         .toList();

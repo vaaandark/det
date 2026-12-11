@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Computes a bounded physical-pixel decode width for inline chat thumbnails so
 /// multi-megapixel original photos don't consume tens of megabytes of GPU RAM
@@ -467,24 +468,21 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
     if (_saving) return;
     HapticFeedback.selectionClick();
     setState(() => _saving = true);
-    final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     final name = _activeFileName();
     try {
       final bytes = await _activeBytes();
       if (bytes == null || bytes.isEmpty) return;
       final result = await saveAttachment(name, bytes);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
-          ),
-        ),
+      if (!mounted) return;
+      DetToast.show(
+        context,
+        kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
       );
     } catch (error) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.downloadFailed('$error'))),
-      );
+      if (mounted) {
+        DetToast.show(context, l10n.downloadFailed('$error'), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -986,7 +984,6 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
   Future<void> _download() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     try {
       final file = await _loadOriginal(widget.event);
@@ -995,18 +992,16 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
           ? rawFilename
           : (widget.event.body.isEmpty ? l10n.attachment : widget.event.body);
       final result = await saveAttachment(name, file.bytes);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
-          ),
-        ),
+      if (!mounted) return;
+      DetToast.show(
+        context,
+        kIsWeb ? l10n.downloadStarted(name) : l10n.savedTo(result),
       );
     } catch (error) {
       _forget(widget.event);
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.downloadFailed('$error'))),
-      );
+      if (mounted) {
+        DetToast.show(context, l10n.downloadFailed('$error'), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -9,6 +9,7 @@ import '../../ui/format.dart';
 import '../../ui/qr_code.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../chat/member_profile_sheet.dart';
 import '../chat/photo_picker.dart';
 import '../settings/dev_tools_page.dart';
@@ -77,8 +78,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: _roomMatrixToUrl()));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.roomLinkCopied)));
+    DetToast.show(context, context.l10n.roomLinkCopied);
   }
 
   void _showRoomQr() {
@@ -146,13 +146,10 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await _client.setRoomAlias(alias, room.id);
       await _loadRoomMeta();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.aliasAdded)));
+      DetToast.show(context, context.l10n.aliasAdded);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -173,13 +170,10 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       }
       await _loadRoomMeta();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.aliasRemoved)));
+      DetToast.show(context, context.l10n.aliasRemoved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -211,13 +205,10 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     try {
       await action();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      DetToast.show(context, context.l10n.saved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -315,14 +306,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     try {
       await room.leave();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.roomLeftToast)));
+      DetToast.show(context, context.l10n.roomLeftToast);
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -383,14 +371,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await room.invite(UserId(target));
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.inviteSent)));
+      DetToast.show(context, context.l10n.inviteSent);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.inviteFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.inviteFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -431,14 +416,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await room.kick(member.id);
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -491,14 +473,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       );
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.banFailed('$error'))));
+      DetToast.show(context, context.l10n.banFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -510,14 +489,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await room.unban(member.id);
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saved)));
+      DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.unbanFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.unbanFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -608,18 +584,14 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       final newRoomId = await _client.upgradeRoom(room.id, selected);
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.roomUpgradeSuccess)));
+      DetToast.show(context, context.l10n.roomUpgradeSuccess);
       Navigator.of(context).pop();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         DetNotifications.onOpenRoom?.call(newRoomId);
       });
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -670,15 +642,11 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       await room.enableEncryption();
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.encryptionEnabledToast)),
-      );
+      DetToast.show(context, context.l10n.encryptionEnabledToast);
       setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.saveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -695,19 +663,14 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       }
       await _client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
-          ),
-        ),
+      DetToast.show(
+        context,
+        ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
       );
       setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -725,9 +688,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -879,11 +840,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                                       ClipboardData(text: idText),
                                     );
                                     if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(context.l10n.copied),
-                                      ),
-                                    );
+                                    DetToast.show(context, context.l10n.copied);
                                   },
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(

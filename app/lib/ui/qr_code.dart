@@ -5,6 +5,7 @@ import 'package:qr/qr.dart';
 import '../l10n/l10n.dart';
 import 'adaptive_overlay.dart';
 import 'theme.dart';
+import 'toast.dart';
 
 /// Pure-Dart QR code widget supporting both UTF-8 text (`matrix.to` links) and
 /// raw binary payloads (Matrix cross-signing / device verification QR data).
@@ -140,10 +141,9 @@ Future<void> showQrCodeSheet({
                     await Clipboard.setData(ClipboardData(text: link));
                     if (!sheet.mounted) return;
                     Navigator.pop(sheet);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(copiedMessage ?? context.l10n.copied),
-                      ),
+                    DetToast.show(
+                      context,
+                      copiedMessage ?? context.l10n.copied,
                     );
                   },
                   icon: const Icon(Icons.copy, size: 17),

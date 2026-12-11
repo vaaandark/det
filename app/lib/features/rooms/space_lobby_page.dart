@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../chat/chat_page.dart';
 import 'room_info_page.dart';
 
@@ -163,9 +164,7 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _joining.remove(chunk.roomId));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.joinFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.joinFailed('$error'));
     }
   }
 

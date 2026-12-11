@@ -5,6 +5,7 @@ import '../../core/network_monitor.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/det_switch.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Manage Matrix `PushRuleKind.content` keyword notification & highlight rules.
 class KeywordRulesPage extends StatefulWidget {
@@ -84,13 +85,10 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
       _input.clear();
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.keywordAdded)));
+      DetToast.show(context, context.l10n.keywordAdded);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -108,9 +106,7 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -123,13 +119,10 @@ class _KeywordRulesPageState extends State<KeywordRulesPage> {
       await widget.client.deletePushRule(PushRuleKind.content, rule.ruleId);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.keywordRemoved)));
+      DetToast.show(context, context.l10n.keywordRemoved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

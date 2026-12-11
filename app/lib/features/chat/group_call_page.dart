@@ -11,6 +11,7 @@ import '../../core/voip_manager.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 import '../../ui/room_avatar.dart';
+import '../../ui/toast.dart';
 
 /// Full-screen MatrixRTC group voice/video call surface supporting multi-party
 /// participant grid, screen share stage, mute/camera/speaker controls, and
@@ -144,8 +145,7 @@ class _GroupCallPageState extends State<GroupCallPage> {
       final message = error is CallPermissionDeniedException
           ? context.l10n.callPermissionDenied
           : context.l10n.callFailed('$error');
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      DetToast.show(context, message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

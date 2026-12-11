@@ -5,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../ui/controllers.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 /// Displays and edits the account's `m.ignored_user_list`.
 class IgnoredUsersPage extends StatefulWidget {
@@ -56,14 +57,11 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
       await widget.client.ignoreUser(UserId(target));
       await widget.client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.userIgnored)));
+      DetToast.show(context, context.l10n.userIgnored);
       setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -75,14 +73,11 @@ class _IgnoredUsersPageState extends State<IgnoredUsersPage> {
       await widget.client.unignoreUser(userId);
       await widget.client.oneShotSync();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.userUnignored)));
+      DetToast.show(context, context.l10n.userUnignored);
       setState(() {});
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

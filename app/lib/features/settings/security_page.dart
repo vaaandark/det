@@ -15,6 +15,7 @@ import '../../ui/controllers.dart';
 import '../../ui/format.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import 'app_lock_screen.dart';
 import 'crypto_recovery.dart';
 import 'ignored_users_page.dart';
@@ -366,8 +367,7 @@ class _SecurityPageState extends State<SecurityPage> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: key));
               if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+                DetToast.show(context, context.l10n.copied);
               }
             },
             icon: const Icon(Icons.copy, size: 16),
@@ -697,8 +697,7 @@ class _SecurityPageState extends State<SecurityPage> {
   }
 
   void _info(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    DetToast.show(context, message);
   }
 
   void _fail(String message) {

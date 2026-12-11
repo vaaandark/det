@@ -7,6 +7,7 @@ import '../../ui/controllers.dart';
 import '../../ui/qr_code.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 import '../chat/photo_picker.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -56,14 +57,10 @@ class _ProfilePageState extends State<ProfilePage> {
       await _client.delete3pidFromAccount(item.address, item.medium);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.contactAddressRemoved)),
-      );
+      DetToast.show(context, context.l10n.contactAddressRemoved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -223,13 +220,10 @@ class _ProfilePageState extends State<ProfilePage> {
         logoutDevices: logoutOthers,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.passwordChanged)));
+      DetToast.show(context, context.l10n.passwordChanged);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.passwordChangeFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.passwordChangeFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -328,15 +322,11 @@ class _ProfilePageState extends State<ProfilePage> {
       }
       await _client.clear();
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.accountDeactivated)));
+      DetToast.show(context, context.l10n.accountDeactivated);
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.actionFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.actionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -348,13 +338,10 @@ class _ProfilePageState extends State<ProfilePage> {
       await action();
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.profileSaved)));
+      DetToast.show(context, context.l10n.profileSaved);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.profileSaveFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.profileSaveFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -469,12 +456,9 @@ class _ProfilePageState extends State<ProfilePage> {
                                         ClipboardData(text: userId),
                                       );
                                       if (!context.mounted) return;
-                                      ScaffoldMessenger.of(
+                                      DetToast.show(
                                         context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(context.l10n.copied),
-                                        ),
+                                        context.l10n.copied,
                                       );
                                     },
                               child: Padding(

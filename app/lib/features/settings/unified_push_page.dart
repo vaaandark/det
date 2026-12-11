@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/push_service.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 class UnifiedPushPage extends StatelessWidget {
   const UnifiedPushPage({super.key});
@@ -13,9 +14,7 @@ class UnifiedPushPage extends StatelessWidget {
       await PushService.enable();
     } catch (error) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.unifiedPushFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.unifiedPushFailed('$error'));
     }
   }
 
@@ -24,9 +23,7 @@ class UnifiedPushPage extends StatelessWidget {
       await PushService.disable();
     } catch (error) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.unifiedPushFailed('$error'))),
-      );
+      DetToast.show(context, context.l10n.unifiedPushFailed('$error'));
     }
   }
 
@@ -109,14 +106,9 @@ class UnifiedPushPage extends StatelessWidget {
                                   await PushService.selectDistributor(dist);
                                 } catch (error) {
                                   if (!context.mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        context.l10n.unifiedPushFailed(
-                                          '$error',
-                                        ),
-                                      ),
-                                    ),
+                                  DetToast.show(
+                                    context,
+                                    context.l10n.unifiedPushFailed('$error'),
                                   );
                                 }
                               },
@@ -189,8 +181,7 @@ class UnifiedPushPage extends StatelessWidget {
         HapticFeedback.selectionClick();
         await Clipboard.setData(ClipboardData(text: value));
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+        DetToast.show(context, context.l10n.copied);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
+import '../../ui/toast.dart';
 
 typedef SharedLocation = ({
   double latitude,
@@ -292,8 +293,7 @@ class LocationCard extends StatelessWidget {
     HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    DetToast.show(context, context.l10n.copied);
   }
 
   @override

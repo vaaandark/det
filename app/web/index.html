@@ -44,16 +44,82 @@
 
   <title>det</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #F3F5F0;
+    }
+    #det-boot-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #F3F5F0;
+      color: #4C6B00;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      z-index: 9999;
+      transition: opacity 200ms ease-out;
+    }
+    #det-boot-loader .mark {
+      width: 52px;
+      height: 52px;
+      border-radius: 15px;
+      border: 2.5px solid #4C6B00;
+      background: #E8EFE0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      animation: detPulse 1.4s ease-in-out infinite;
+    }
+    #det-boot-loader .bar {
+      width: 4px;
+      height: 20px;
+      border-radius: 999px;
+      background: #4C6B00;
+    }
+    #det-boot-loader .label {
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      opacity: 0.72;
+    }
+    @keyframes detPulse {
+      0%, 100% { transform: scale(1); opacity: 0.92; }
+      50% { transform: scale(1.05); opacity: 1; }
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body, #det-boot-loader {
+        background: #141712;
+        color: #A6D440;
+      }
+      #det-boot-loader .mark {
+        border-color: #A6D440;
+        background: #1F261A;
+      }
+      #det-boot-loader .bar {
+        background: #A6D440;
+      }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="det-boot-loader" aria-label="Loading det">
+    <div class="mark"><span class="bar"></span><span class="bar"></span></div>
+    <div class="label">det</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('det-boot-loader');
+      if (!el) return;
+      el.style.opacity = '0';
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
