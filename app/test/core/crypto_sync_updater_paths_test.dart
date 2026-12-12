@@ -8,7 +8,10 @@ import 'package:det/features/settings/megolm_key_file.dart';
 import 'package:det/l10n/app_localizations_en.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matrix/encryption/encryption.dart';
+import 'package:matrix/encryption/key_manager.dart';
 import 'package:matrix/encryption/ssss.dart';
+import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/mock_homeserver.dart';
@@ -27,6 +30,82 @@ Uint8List _testXorAesCtr({
     out[i] = input[i] ^ key[i % key.length] ^ iv[i % iv.length];
   }
   return out;
+}
+
+class _FakeKeyManager extends Fake implements KeyManager {
+  final List<String> importedSessionIds = [];
+  bool throwOnBadSession = false;
+
+  @override
+  Future<void> setInboundGroupSession(
+    RoomId roomId,
+    String sessionId,
+    String senderKey,
+    Map<String, dynamic> content, {
+    bool forwarded = false,
+    Map<String, String>? senderClaimedKeys,
+    bool uploaded = false,
+    Map<String, Map<String, int>>? allowedAtIndex,
+  }) async {
+    if (throwOnBadSession && sessionId == 'bad_sess') {
+      throw Exception('corrupt session');
+    }
+    importedSessionIds.add(sessionId);
+  }
+
+  @override
+  Future<void> loadAllKeys({bool force = false}) async {}
+}
+
+class _FakeSsss extends Fake implements SSSS {
+  _FakeSsss(this.defaultKeyId, this.validKeys);
+
+  @override
+  final String? defaultKeyId;
+
+  final Set<String> validKeys;
+
+  @override
+  bool isKeyValid(String keyId) => validKeys.contains(keyId);
+}
+
+class _FakeEncryption extends Fake implements Encryption {
+  _FakeEncryption(this.keyManager, this.ssss);
+
+  @override
+  final _FakeKeyManager keyManager;
+
+  @override
+  final _FakeSsss ssss;
+}
+
+class _FakeCryptoClient extends Fake implements Client {
+  _FakeCryptoClient({
+    required this.encryption,
+    Map<String, BasicEvent>? accountData,
+  }) : accountData = accountData ?? <String, BasicEvent>{};
+
+  @override
+  final _FakeEncryption? encryption;
+
+  @override
+  final Map<String, BasicEvent> accountData;
+
+  @override
+  UserId? get userID => UserId('@alice:hs.test');
+
+  @override
+  Future<Map<String, Object?>> getAccountData(
+    String userId,
+    String type,
+  ) async {
+    final existing = accountData[type];
+    if (existing != null) return Map<String, Object?>.from(existing.content);
+    throw MatrixException.fromJson({
+      'errcode': 'M_NOT_FOUND',
+      'error': 'not found',
+    });
+  }
 }
 
 void main() {
@@ -122,6 +201,64 @@ void main() {
         throwsA(isA<FormatException>()),
       );
     });
+
+    test('exportClientRoomKeys and importClientRoomKeys enforce encryption guard and import valid sessions while skipping invalid ones', () async {
+      final noCryptoClient = _FakeCryptoClient(encryption: null);
+      await expectLater(
+        exportClientRoomKeys(noCryptoClient, 'pw', aesCtr: _testXorAesCtr),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        importClientRoomKeys(
+          noCryptoClient,
+          Uint8List(0),
+          'pw',
+          aesCtr: _testXorAesCtr,
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final km = _FakeKeyManager()..throwOnBadSession = true;
+      final cryptoClient = _FakeCryptoClient(
+        encryption: _FakeEncryption(km, _FakeSsss(null, const {})),
+      );
+      final armored = await encryptMegolmKeyFile(
+        [
+          {
+            'algorithm': AlgorithmTypes.megolmV1AesSha2,
+            'room_id': '!r1:hs.test',
+            'session_id': 'good_sess',
+            'session_key': 'key1',
+            'sender_key': 'sk1',
+            'sender_claimed_keys': {'ed25519': 'ed1'},
+            'forwarding_curve25519_key_chain': ['hop1'],
+          },
+          {
+            'algorithm': 'm.unknown.v0',
+            'room_id': '!r1:hs.test',
+            'session_id': 'ignored_algo',
+          },
+          {
+            'algorithm': AlgorithmTypes.megolmV1AesSha2,
+            'room_id': '!r1:hs.test',
+            'session_id': 'bad_sess',
+            'session_key': 'key2',
+            'sender_key': 'sk2',
+          },
+        ],
+        'batch-pass',
+        iterations: 50,
+        aesCtr: _testXorAesCtr,
+      );
+      final count = await importClientRoomKeys(
+        cryptoClient,
+        Uint8List.fromList(utf8.encode(armored)),
+        'batch-pass',
+        aesCtr: _testXorAesCtr,
+      );
+      expect(count, 1);
+      expect(km.importedSessionIds, ['good_sess']);
+    });
   });
 
   group(
@@ -196,6 +333,34 @@ void main() {
         );
         await expectLater(refreshSecretStorageAccountData(client), completes);
         expect(candidateSsssKeyIds(client), isEmpty);
+      });
+
+      test('candidateSsssKeyIds prioritizes defaultKeyId, deduplicates, and filters invalid SSSS keys', () async {
+        final km = _FakeKeyManager();
+        final ssss = _FakeSsss('key_default', {'key_default', 'key_backup'});
+        final fakeClient = _FakeCryptoClient(
+          encryption: _FakeEncryption(km, ssss),
+          accountData: {
+            'm.secret_storage.default_key': BasicEvent(
+              type: 'm.secret_storage.default_key',
+              content: {'key': 'key_default'},
+            ),
+            'm.secret_storage.key.key_default': BasicEvent(
+              type: 'm.secret_storage.key.key_default',
+              content: {'algorithm': 'm.secret_storage.v1.aes-hmac-sha2'},
+            ),
+            'm.secret_storage.key.key_backup': BasicEvent(
+              type: 'm.secret_storage.key.key_backup',
+              content: {'algorithm': 'm.secret_storage.v1.aes-hmac-sha2'},
+            ),
+            'm.secret_storage.key.key_invalid': BasicEvent(
+              type: 'm.secret_storage.key.key_invalid',
+              content: {},
+            ),
+          },
+        );
+        await refreshSecretStorageAccountData(fakeClient);
+        expect(candidateSsssKeyIds(fakeClient), ['key_default', 'key_backup']);
       });
     },
   );

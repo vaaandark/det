@@ -177,8 +177,9 @@ Future<List<Map<String, Object?>>> decryptMegolmKeyFile(
 /// encrypted Matrix key file protected by [passphrase].
 Future<({Uint8List bytes, int count})> exportClientRoomKeys(
   Client client,
-  String passphrase,
-) async {
+  String passphrase, {
+  AesCtrFn aesCtr = _defaultAesCtr,
+}) async {
   final encryption = client.encryption;
   if (encryption == null) {
     throw StateError('Encryption is not enabled');
@@ -216,7 +217,11 @@ Future<({Uint8List bytes, int count})> exportClientRoomKeys(
   if (exported.isEmpty) {
     return (bytes: Uint8List(0), count: 0);
   }
-  final armored = await encryptMegolmKeyFile(exported, passphrase);
+  final armored = await encryptMegolmKeyFile(
+    exported,
+    passphrase,
+    aesCtr: aesCtr,
+  );
   return (
     bytes: Uint8List.fromList(utf8.encode(armored)),
     count: exported.length,
@@ -227,8 +232,9 @@ Future<({Uint8List bytes, int count})> exportClientRoomKeys(
 Future<int> importClientRoomKeys(
   Client client,
   Uint8List fileBytes,
-  String passphrase,
-) async {
+  String passphrase, {
+  AesCtrFn aesCtr = _defaultAesCtr,
+}) async {
   final encryption = client.encryption;
   if (encryption == null) {
     throw StateError('Encryption is not enabled');
@@ -236,6 +242,7 @@ Future<int> importClientRoomKeys(
   final sessions = await decryptMegolmKeyFile(
     utf8.decode(fileBytes),
     passphrase,
+    aesCtr: aesCtr,
   );
   var imported = 0;
   for (final item in sessions) {
