@@ -13,6 +13,8 @@ import '../../ui/det_switch.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 
+import '../../core/error_log.dart';
+
 /// Cinny-style Developer Tools for inspecting Room State Events, Room Account
 /// Data, and Global Account Data, and sending custom state events.
 class DevToolsPage extends StatefulWidget {
@@ -57,7 +59,8 @@ class _DevToolsPageState extends State<DevToolsPage> {
         ];
         _loadingState = false;
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('dev_tools_page:60', e, s);
       // Fall back to locally cached room.states when offline or in tests.
       if (mounted) setState(() => _loadingState = false);
     }
@@ -258,7 +261,8 @@ class _DevToolsPageState extends State<DevToolsPage> {
                         key: keyCtrl.text,
                         content: Map<String, Object?>.from(decoded),
                       ));
-                    } catch (_) {
+                    } on Object catch (e, s) {
+                      DetErrorLog.warn('dev_tools_page:261', e, s);
                       setDialogState(
                         () => errorText = dialogContext.l10n.invalidJson,
                       );

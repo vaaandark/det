@@ -1,5 +1,6 @@
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
 import '../../core/notifications.dart';
 import '../../core/sliding_sync.dart';
 import '../../l10n/app_localizations.dart';
@@ -165,7 +166,8 @@ Future<SlashCommandOutcome> executeSlashCommand({
       if (args.isEmpty) {
         throw Exception(l10n.commandUsage('/me <action>'));
       }
-      await room.sendTextEvent(
+      await MessageOutbox.instance.sendText(
+        room,
         args,
         msgtype: MessageTypes.Emote,
         inReplyTo: replyTo,
@@ -175,24 +177,40 @@ Future<SlashCommandOutcome> executeSlashCommand({
 
     case 'shrug':
       final body = args.isEmpty ? r'¯\_(ツ)_/¯' : '$args ¯\\_(ツ)_/¯';
-      await room.sendTextEvent(body, inReplyTo: replyTo, parseCommands: false);
+      await MessageOutbox.instance.sendText(
+        room,
+        body,
+        inReplyTo: replyTo,
+        parseCommands: false,
+      );
       return const SlashCommandOutcome();
 
     case 'tableflip':
       final body = args.isEmpty ? '(╯°□°)╯︵ ┻━┻' : '$args (╯°□°)╯︵ ┻━┻';
-      await room.sendTextEvent(body, inReplyTo: replyTo, parseCommands: false);
+      await MessageOutbox.instance.sendText(
+        room,
+        body,
+        inReplyTo: replyTo,
+        parseCommands: false,
+      );
       return const SlashCommandOutcome();
 
     case 'unflip':
       final body = args.isEmpty ? '┬─┬ノ( º _ ºノ)' : '$args ┬─┬ノ( º _ ºノ)';
-      await room.sendTextEvent(body, inReplyTo: replyTo, parseCommands: false);
+      await MessageOutbox.instance.sendText(
+        room,
+        body,
+        inReplyTo: replyTo,
+        parseCommands: false,
+      );
       return const SlashCommandOutcome();
 
     case 'spoiler':
       if (args.isEmpty) {
         throw Exception(l10n.commandUsage('/spoiler <text>'));
       }
-      await room.sendTextEvent(
+      await MessageOutbox.instance.sendText(
+        room,
         '||$args||',
         inReplyTo: replyTo,
         parseCommands: false,

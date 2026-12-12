@@ -5,6 +5,8 @@ import 'package:web/web.dart' as web;
 
 import 'voice_recorder.dart';
 
+import '../../core/error_log.dart';
+
 VoiceRecorder createVoiceRecorder() => _WebVoiceRecorder();
 
 bool get isVoiceRecorderSupported => true;
@@ -101,7 +103,9 @@ class _WebVoiceRecorder implements VoiceRecorder {
     if (recorder != null && recorder.state != 'inactive') {
       try {
         recorder.stop();
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('voice_recorder_web:104', e, s);
+      }
     }
     _recorder = null;
     _startedAt = null;

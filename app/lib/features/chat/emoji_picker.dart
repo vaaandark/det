@@ -18,6 +18,8 @@ import 'emoji_data.dart';
 import 'image_packs.dart';
 import 'photo_picker.dart';
 
+import '../../core/error_log.dart';
+
 /// Merges local MRU recent emojis with remote `io.element.recent_emoji`
 /// frequency counts (Element / Cinny compatible), preserving local recency at
 /// the front and appending high-frequency synced emojis without duplicates.
@@ -102,7 +104,9 @@ class RecentEmojis extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_prefKey, merged);
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('emoji_picker:105', e, s);
+    }
   }
 
   Future<void> ensureLoaded() async {
@@ -115,7 +119,9 @@ class RecentEmojis extends ChangeNotifier {
         _emojis = List<String>.unmodifiable(saved.take(maxItems));
         notifyListeners();
       }
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('emoji_picker:118', e, s);
+    }
   }
 
   Future<void> record(String emoji) async {
@@ -130,7 +136,9 @@ class RecentEmojis extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_prefKey, next);
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('emoji_picker:133', e, s);
+    }
 
     final client = _client;
     if (client != null && client.isLogged()) {
@@ -152,7 +160,8 @@ class RecentEmojis extends ChangeNotifier {
         counts[emoji] = (counts[emoji] ?? 0) + 1;
       }
       await client.setRecentEmojiData(counts);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('emoji_picker:155', e, s);
       // Account data sync is best effort.
     }
   }
@@ -354,7 +363,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
         final codec = await ui.instantiateImageCodec(bytes);
         decoded = (await codec.getNextFrame()).image;
         codec.dispose();
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.debug('emoji_picker:357', e, s);
         // Dimensions are only metadata; the upload can proceed without them.
       }
       await ImagePacks.addImage(
@@ -375,7 +385,8 @@ class _EmojiBoardState extends State<EmojiBoard> {
           widget.room.client,
           timeout: const Duration(seconds: 10),
         );
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('emoji_picker:378', e, s);
         // The import already succeeded; a stale picker can resync later.
       }
       final packs = await ImagePacks.load(widget.room.client, widget.room);
@@ -579,7 +590,9 @@ class _EmojiBoardState extends State<EmojiBoard> {
           widget.room.client,
           timeout: const Duration(seconds: 10),
         );
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('emoji_picker:582', e, s);
+      }
       final packs = await ImagePacks.load(widget.room.client, widget.room);
       if (!mounted) return;
       setState(() => _packs = packs);

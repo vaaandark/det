@@ -11,6 +11,8 @@ import 'background_client.dart';
 import 'conversation_shortcuts.dart';
 import 'notifications.dart';
 
+import 'error_log.dart';
+
 /// Parsed fields extracted from a Matrix UnifiedPush / Sygnal HTTP payload.
 class UnifiedPushPayload {
   const UnifiedPushPayload({
@@ -52,7 +54,8 @@ UnifiedPushPayload? parseUnifiedPushPayload(Uint8List content) {
           : senderName?.trim(),
       body: body?.trim().isEmpty == true ? null : body?.trim(),
     );
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('push_service_io:55', e, s);
     return null;
   }
 }
@@ -269,14 +272,18 @@ abstract final class PushService {
     await prefs.setBool(_enabledPref, false);
     try {
       await UnifiedPush.unregister();
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('push_service_io:272', e, s);
+    }
     final client = _client;
     final pushkey = endpoint;
     endpoint = null;
     if (client != null && pushkey != null) {
       try {
         await client.deletePusher(PusherId(appId: _appId, pushkey: pushkey));
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('push_service_io:279', e, s);
+      }
     }
     status.value = PushStatus.disabled;
   }
@@ -358,7 +365,8 @@ abstract final class PushService {
       await client
           .oneShotSync(timeout: Duration.zero)
           .timeout(const Duration(seconds: 4));
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('push_service_io:361', e, s);
       // Fall back to cached room metadata or payload fields.
     }
 
@@ -377,7 +385,9 @@ abstract final class PushService {
         event = await room
             .getEventById(EventId(payload.eventId!))
             .timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('push_service_io:380', e, s);
+      }
     }
     event ??= room?.lastEvent;
 
@@ -418,7 +428,9 @@ abstract final class PushService {
         if (downloaded.bytes.isNotEmpty) {
           imagePreviewBytes = downloaded.bytes;
         }
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('push_service_io:421', e, s);
+      }
     }
 
     await DetNotifications.show(

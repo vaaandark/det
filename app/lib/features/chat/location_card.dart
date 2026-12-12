@@ -9,6 +9,8 @@ import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 
+import '../../core/error_log.dart';
+
 typedef SharedLocation = ({
   double latitude,
   double longitude,
@@ -74,7 +76,8 @@ class _ShareLocationDialogState extends State<_ShareLocationDialog> {
             timeLimit: Duration(seconds: 12),
           ),
         );
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('location_card:77', e, s);
         final fallback = await Geolocator.getLastKnownPosition();
         if (fallback == null) rethrow;
         position = fallback;
@@ -275,7 +278,9 @@ class LocationCard extends StatelessWidget {
         if (await launchUrl(geoUri, mode: LaunchMode.externalApplication)) {
           return;
         }
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('location_card:278', e, s);
+      }
     }
 
     final uri = Uri.https('www.openstreetmap.org', '/', {
@@ -284,7 +289,8 @@ class LocationCard extends StatelessWidget {
     });
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('location_card:287', e, s);
       // No URL handler available.
     }
   }

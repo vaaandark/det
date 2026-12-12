@@ -10,6 +10,8 @@ import 'det_client.dart';
 import 'proxy_config.dart';
 import 'sliding_sync_translator.dart';
 
+import 'error_log.dart';
+
 /// User-selectable sync transport strategy.
 enum SyncTransportMode {
   /// Automatically probe `/_matrix/client/versions` for MSC4186 Simplified
@@ -407,7 +409,9 @@ class SlidingSyncController extends ChangeNotifier {
     if (existing != null) {
       try {
         existing.close();
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.debug('sliding_sync:410', e, s);
+      }
     }
   }
 
@@ -461,12 +465,15 @@ class SlidingSyncController extends ChangeNotifier {
           : false;
       _capabilityCache[key] = _CapabilityCacheEntry(supported, DateTime.now());
       return supported;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('sliding_sync:464', e, s);
       return false;
     } finally {
       try {
         probeClient.close();
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.debug('sliding_sync:469', e, s);
+      }
     }
   }
 
@@ -479,7 +486,8 @@ class SlidingSyncController extends ChangeNotifier {
       final prefix = _prefPrefix(client);
       _pos = prefs.getString('$prefix.pos');
       _toDeviceSince = prefs.getString('$prefix.to_device_since');
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('sliding_sync:482', e, s);
       _pos = null;
       _toDeviceSince = null;
     }
@@ -501,7 +509,9 @@ class SlidingSyncController extends ChangeNotifier {
       if (toDeviceSince != null && toDeviceSince.isNotEmpty) {
         await prefs.setString('$prefix.to_device_since', toDeviceSince);
       }
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('sliding_sync:504', e, s);
+    }
   }
 
   Future<void> _clearPersistedTokens(Client client) async {
@@ -510,7 +520,9 @@ class SlidingSyncController extends ChangeNotifier {
       final prefix = _prefPrefix(client);
       await prefs.remove('$prefix.pos');
       await prefs.remove('$prefix.to_device_since');
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('sliding_sync:513', e, s);
+    }
   }
 
   Future<void> _runLoop(Client client, int gen) async {
@@ -644,7 +656,9 @@ class SlidingSyncController extends ChangeNotifier {
             errcode = errJson['errcode'] as String?;
             errorMsg = errJson['error'] as String?;
           }
-        } catch (_) {}
+        } on Object catch (e, s) {
+          DetErrorLog.warn('sliding_sync:647', e, s);
+        }
 
         if (isUnknownSlidingSyncPosError(
           statusCode: response.statusCode,
@@ -720,7 +734,9 @@ class SlidingSyncController extends ChangeNotifier {
         }
         try {
           httpClient.close();
-        } catch (_) {}
+        } on Object catch (e, s) {
+          DetErrorLog.debug('sliding_sync:723', e, s);
+        }
       }
     }
   }
@@ -741,6 +757,8 @@ class SlidingSyncController extends ChangeNotifier {
     }
     try {
       await client.processToDeviceQueue();
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('sliding_sync:744', e, s);
+    }
   }
 }

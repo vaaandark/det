@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:matrix/matrix.dart';
 
+import 'error_log.dart';
+
 /// A LiveKit SFU focus advertised via MSC4143 (`org.matrix.msc4143.rtc_foci`).
 class LiveKitFocus {
   const LiveKitFocus({required this.serviceUrl, this.type = 'livekit'});
@@ -52,7 +54,8 @@ Future<LiveKitFocus?> discoverLiveKitFocus(Client client) async {
     if (decoded is! Map) return null;
     final foci = parseRtcFociFromWellKnown(Map<String, Object?>.from(decoded));
     return foci.isEmpty ? null : foci.first;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('matrix_rtc_livekit:55', e, s);
     return null;
   }
 }

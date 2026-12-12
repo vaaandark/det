@@ -14,6 +14,8 @@ import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 
+import '../../core/error_log.dart';
+
 /// Full-screen native in-app WebRTC voice & video call screen.
 class CallPage extends StatefulWidget {
   const CallPage({super.key, required this.session});
@@ -73,7 +75,8 @@ class _CallPageState extends State<CallPage> {
       _renderersReady = true;
       _syncStreams();
       setState(() {});
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('call_page:76', e, s);
       // Allow UI to stay functional even if video renderer init fails.
     }
   }
@@ -247,7 +250,8 @@ class _CallPageState extends State<CallPage> {
     setState(() => _busyAction = true);
     try {
       await DetVoip.instance.hangupOrRejectActive();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('call_page:250', e, s);
       // Fall through and close UI.
     } finally {
       if (mounted) {
@@ -264,7 +268,9 @@ class _CallPageState extends State<CallPage> {
     try {
       await _session.setMicrophoneMuted(!_session.isMicrophoneMuted);
       if (mounted) setState(() {});
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('call_page:267', e, s);
+    }
   }
 
   Future<void> _toggleCamera() async {

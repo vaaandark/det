@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/error_log.dart';
+
 /// Returns `true` only for the loopback callback path (`/sso-callback`),
 /// ignoring browser side-requests such as `/favicon.ico`.
 bool isSsoCallbackPath(Uri uri) => uri.path == '/sso-callback';
@@ -79,7 +81,8 @@ class SsoSession {
     _closed = true;
     try {
       await _server.close(force: true);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('sso_session_io:82', e, s);
       // Already closed.
     }
   }

@@ -16,6 +16,8 @@ import 'network_bridge.dart';
 import 'proxy_config.dart';
 import 'sliding_sync.dart';
 
+import 'error_log.dart';
+
 /// High-level connectivity state surfaced to the UI.
 enum SyncConnectionState {
   /// First sync after launch is in flight.
@@ -213,7 +215,8 @@ class DetNetworkController extends ChangeNotifier {
       if (raw != null) {
         _handleNativeNetworkPayload(raw);
       }
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('network_monitor:216', e, s);
       // Safe fallback in headless tests or unsupported hosts.
     }
   }

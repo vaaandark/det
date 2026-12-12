@@ -3,6 +3,7 @@ import 'dart:ui' show Offset;
 
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
 import 'attachments.dart';
 import 'voice_recorder_web.dart'
     if (dart.library.io) 'voice_recorder_io.dart'
@@ -68,9 +69,18 @@ Future<void> sendVoiceMessage(Room room, RecordedVoice voice) async {
     mimeType: voice.mimeType,
     duration: voice.durationMs,
   );
-  final txid = room.client.generateUniqueTransactionId();
+  final fp = MessageOutbox.fingerprintFor('file', [
+    file.name,
+    '${file.bytes.length}',
+    file.mimeType,
+  ]);
+  final txid = await MessageOutbox.instance.acquireTxid(
+    roomId: room.id,
+    fingerprint: fp,
+  );
   primeAttachmentCache(txid, file);
-  final eventId = await room.sendFileEvent(
+  final eventId = await MessageOutbox.instance.sendFile(
+    room,
     file,
     txid: txid,
     extraContent: {

@@ -7,6 +7,8 @@ import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import 'member_profile_sheet.dart';
 
+import '../../core/error_log.dart';
+
 /// Right-hand members sidebar (Cinny / Discord style) grouped by role with
 /// instant filtering and quick DM / ignore actions.
 class MembersDrawer extends StatefulWidget {
@@ -46,7 +48,9 @@ class _MembersDrawerState extends State<MembersDrawer> {
     try {
       await widget.room.requestParticipants();
       if (mounted) setState(() {});
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('members_drawer:49', e, s);
+    }
   }
 
   @override

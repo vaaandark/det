@@ -17,6 +17,8 @@ import '../settings/dev_tools_page.dart';
 import 'permissions_page.dart';
 import 'room_media_page.dart';
 
+import '../../core/error_log.dart';
+
 class RoomInfoPage extends StatefulWidget {
   const RoomInfoPage({super.key, required this.room});
 
@@ -103,7 +105,9 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         _aliases = results[0] as List<String>;
         _directoryVisibility = results[1] as Visibility?;
       });
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_info_page:106', e, s);
+    }
   }
 
   Future<void> _addAlias() async {
@@ -321,7 +325,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     final PickedPhoto? picked;
     try {
       picked = await pickSinglePhoto();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_info_page:324', e, s);
       return;
     }
     if (picked == null) return;
@@ -512,7 +517,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         versions = roomVersions.available.keys.toList()..sort();
         defaultVersion = roomVersions.default$;
       }
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_info_page:515', e, s);
       // Fall back to the current version if capabilities are unavailable.
     }
     if (!mounted) return;
@@ -715,7 +721,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     setState(() => _busy = true);
     try {
       await room.requestParticipants();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_info_page:718', e, s);
       // Keep the cached list on failure.
     } finally {
       if (mounted) setState(() => _busy = false);

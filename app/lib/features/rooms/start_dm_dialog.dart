@@ -8,6 +8,8 @@ import '../../l10n/l10n.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 
+import '../../core/error_log.dart';
+
 /// Opens a dialog to search the user directory or enter a Matrix ID and start
 /// (or jump to an existing) direct message room. Returns the resulting room ID.
 Future<String?> showStartDmDialog({
@@ -74,7 +76,8 @@ class _StartDmDialogState extends State<_StartDmDialog> {
             .toList();
         _searching = false;
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('start_dm_dialog:77', e, s);
       if (!mounted) return;
       setState(() {
         _results = const [];

@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:matrix/matrix.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import '../../core/error_log.dart';
+
 const _kHeader = '-----BEGIN MEGOLM SESSION DATA-----';
 const _kFooter = '-----END MEGOLM SESSION DATA-----';
 const _kVersion = 1;
@@ -206,7 +208,8 @@ Future<({Uint8List bytes, int count})> exportClientRoomKeys(
         'session_id': item.sessionId,
         'session_key': sessionKey,
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('megolm_key_file:209', e, s);
       // Skip corrupted or unreadable individual sessions.
     }
   }
@@ -278,7 +281,8 @@ Future<int> importClientRoomKeys(
         senderClaimedKeys: claimed,
       );
       imported++;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('megolm_key_file:281', e, s);
       // Skip individual invalid keys without aborting the batch.
     }
   }

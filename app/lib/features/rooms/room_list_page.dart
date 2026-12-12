@@ -12,6 +12,7 @@ import '../../core/accounts.dart';
 import '../../core/app_updater.dart';
 import '../../core/conversation_shortcuts.dart';
 import '../../core/drafts.dart';
+import '../../core/message_outbox.dart';
 import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';
 import '../../core/proxy_config.dart';
@@ -53,6 +54,8 @@ import '../settings/security_page.dart';
 import '../settings/unified_push_page.dart';
 import '../settings/update_dialog.dart';
 import '../settings/verification_page.dart';
+
+import '../../core/error_log.dart';
 
 enum _AddRoomAction { startDm, create, join, explore, scanQr }
 
@@ -326,7 +329,7 @@ class _RoomListPageState extends State<RoomListPage> {
     if (room == null) return;
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    await room.sendTextEvent(trimmed);
+    await MessageOutbox.instance.sendText(room, trimmed);
     final last = room.lastEvent;
     if (last != null && last.status.isSent && !last.eventId.startsWith('~')) {
       try {
@@ -335,12 +338,16 @@ class _RoomListPageState extends State<RoomListPage> {
           mRead: last.eventId,
           public: widget.settings.sendPublicReceipts,
         );
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('room_list_page:339', e, s);
+      }
     }
     if (room.markedUnread) {
       try {
         await room.markUnread(false);
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('room_list_page:344', e, s);
+      }
     }
   }
 
@@ -649,7 +656,8 @@ class _RoomListPageState extends State<RoomListPage> {
       if (!_visibleRooms().any((candidate) => candidate.id == room.id)) return;
       _restoredLastRoom = true;
       setState(() => _selectedRoom = room);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_list_page:653', e, s);
       // Remembering the last room is best effort.
     }
   }
@@ -760,7 +768,8 @@ class _RoomListPageState extends State<RoomListPage> {
         if (downloaded.bytes.isNotEmpty) {
           imagePreviewBytes = downloaded.bytes;
         }
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('room_list_page:764', e, s);
         // Best effort image preview; fall back cleanly to MessagingStyle.
       }
     }
@@ -1484,7 +1493,8 @@ class _RoomListPageState extends State<RoomListPage> {
           await widget.client
               .waitForRoomInSync(roomId, join: true)
               .timeout(const Duration(seconds: 6));
-        } catch (_) {
+        } on Object catch (e, s) {
+          DetErrorLog.warn('room_list_page:1488', e, s);
           await SlidingSyncController.syncOnce(widget.client)
               .catchError((_) {});
         }
@@ -2416,7 +2426,8 @@ class _RoomListPageState extends State<RoomListPage> {
           );
         }
       }
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_list_page:2420', e, s);
       // Silent startup check: never bother user on transient offline failures.
     }
   }

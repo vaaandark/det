@@ -14,6 +14,8 @@ import 'package:webrtc_interface/webrtc_interface.dart' as webrtc_if;
 
 import 'notifications.dart';
 
+import 'error_log.dart';
+
 /// Thrown when the user declines microphone or camera permissions for a call.
 class CallPermissionDeniedException implements Exception {
   const CallPermissionDeniedException();
@@ -179,7 +181,9 @@ class DetVoip extends ChangeNotifier {
         for (final id in ids) {
           meshCount += room.groupCallParticipantCount(id, voip);
         }
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('voip_manager:182', e, s);
+      }
     }
     final rtcCount = countMatrixRtcStateParticipants(room);
     return meshCount > rtcCount ? meshCount : rtcCount;
@@ -231,7 +235,9 @@ class DetVoip extends ChangeNotifier {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       await _permChannel.invokeMethod<bool>('startRingtone');
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('voip_manager:234', e, s);
+    }
   }
 
   /// Stops any active native incoming call ringtone.
@@ -239,7 +245,9 @@ class DetVoip extends ChangeNotifier {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       await _permChannel.invokeMethod<bool>('stopRingtone');
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('voip_manager:242', e, s);
+    }
   }
 
   /// Starts an outgoing native Matrix WebRTC voice or video call in [room].
@@ -318,7 +326,9 @@ class DetVoip extends ChangeNotifier {
           true,
           MediaInputKind.videoinput,
         );
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('voip_manager:321', e, s);
+      }
     }
     notifyListeners();
     return groupCall;
@@ -366,7 +376,8 @@ class DetVoip extends ChangeNotifier {
     if (tracks == null || tracks.isEmpty) return false;
     try {
       return await webrtc.Helper.switchCamera(tracks.first);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('voip_manager:369', e, s);
       return false;
     }
   }
@@ -446,7 +457,8 @@ class DetVoip extends ChangeNotifier {
     }
     try {
       await webrtc.Helper.setSpeakerphoneOn(enabled);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('voip_manager:449', e, s);
       // Ignore on unsupported audio routes.
     }
   }
@@ -457,7 +469,8 @@ class DetVoip extends ChangeNotifier {
     if (tracks == null || tracks.isEmpty) return false;
     try {
       return await webrtc.Helper.switchCamera(tracks.first);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('voip_manager:460', e, s);
       return false;
     }
   }
@@ -700,7 +713,9 @@ class _SafeMediaDevices extends webrtc_if.MediaDevices {
     if (_deviceChangeBound) {
       try {
         webrtc.navigator.mediaDevices.ondevicechange = value;
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('voip_manager:703', e, s);
+      }
     }
   }
 

@@ -8,6 +8,8 @@ import 'det_client.dart';
 import 'proxy_config.dart';
 import 'settings.dart';
 
+import 'error_log.dart';
+
 Future<void> _headlessChain = Future<void>.value();
 
 /// Opens a short-lived, serialized headless Matrix [Client] for the active
@@ -54,12 +56,15 @@ Future<T?> runWithHeadlessClient<T>(
           }
           final result = await task(client, settings.sendPublicReceipts);
           completer.complete(result);
-        } catch (_) {
+        } on Object catch (e, s) {
+          DetErrorLog.warn('background_client_io:57', e, s);
           if (!completer.isCompleted) completer.complete(null);
         } finally {
           try {
             await client?.dispose();
-          } catch (_) {}
+          } on Object catch (e, s) {
+            DetErrorLog.debug('background_client_io:62', e, s);
+          }
         }
       })
       .catchError((_) {

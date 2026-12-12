@@ -10,6 +10,8 @@ import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 import '../chat/photo_picker.dart';
 
+import '../../core/error_log.dart';
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.client});
 
@@ -45,7 +47,8 @@ class _ProfilePageState extends State<ProfilePage> {
         _threePids = (results[1] as List<ThirdPartyIdentifier>?) ?? const [];
         _loading = false;
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('profile_page:48', e, s);
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -109,7 +112,8 @@ class _ProfilePageState extends State<ProfilePage> {
     final PickedPhoto? picked;
     try {
       picked = await pickSinglePhoto();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('profile_page:112', e, s);
       return;
     }
     if (picked == null) return;

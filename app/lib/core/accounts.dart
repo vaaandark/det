@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_log.dart';
+
 class Account {
   const Account({
     required this.id,
@@ -59,7 +61,8 @@ class AccountManager {
         await manager._persist();
       }
       return manager;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AccountManager.load', e, s);
       return AccountManager(accounts: []);
     }
   }
@@ -161,8 +164,8 @@ class AccountManager {
       } else {
         await prefs.setString(_activeKey, active);
       }
-    } catch (_) {
-      // Persistence is best effort.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AccountManager.persist', e, s);
     }
   }
 }

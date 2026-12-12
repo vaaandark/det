@@ -6,6 +6,8 @@ import 'package:matrix/matrix.dart';
 
 import '../../l10n/app_localizations.dart';
 
+import '../../core/error_log.dart';
+
 final RegExp _invisibleChars = RegExp(
   r'[\u200B\u200C\u200D\u2060\uFEFF\u00A0]',
 );
@@ -40,7 +42,8 @@ Future<void> refreshSecretStorageAccountData(Client client) async {
       client.accountData[type] = BasicEvent(type: type, content: content);
     } on MatrixException catch (e) {
       if (e.error != MatrixError.M_NOT_FOUND) rethrow;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('crypto_recovery:43', e, s);
       // Best-effort refresh; fall back to cached account data.
     }
   }

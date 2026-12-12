@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'error_log.dart';
+
 const List<String> _staleTopLevelPrefixes = <String>[
   'det_pick_',
   'det_share_',
@@ -16,7 +18,8 @@ Future<int> pruneStaleTempFilesImpl({required Duration maxAge}) async {
   try {
     final tempDir = await getTemporaryDirectory();
     return await pruneStaleTempFilesInDir(tempDir, maxAge: maxAge);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('temp_cleanup_io:19', e, s);
     return 0;
   }
 }
@@ -42,7 +45,8 @@ Future<int> pruneStaleTempFilesInDir(
         deleted++;
       }
     }
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('temp_cleanup_io:45', e, s);
     // Best-effort sweep.
   }
 
@@ -61,11 +65,14 @@ Future<int> pruneStaleTempFilesInDir(
             try {
               await entity.delete(recursive: true);
               deleted++;
-            } catch (_) {}
+            } on Object catch (e, s) {
+              DetErrorLog.debug('temp_cleanup_io:64', e, s);
+            }
           }
         }
       }
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('temp_cleanup_io:68', e, s);
       // Best-effort sweep.
     }
   }
@@ -79,7 +86,8 @@ Future<bool> _deleteIfOlder(File file, DateTime cutoff) async {
     if (!stat.modified.isBefore(cutoff)) return false;
     await file.delete();
     return true;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.debug('temp_cleanup_io:82', e, s);
     return false;
   }
 }

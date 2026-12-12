@@ -4,10 +4,13 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import 'attachments.dart';
 import 'clipboard_paste.dart';
+
+import '../../core/error_log.dart';
 
 /// Uploads an image or generic file to [room] **without re-encoding or
 /// downscaling** the original bytes, while decoding exact `width` and `height`
@@ -34,7 +37,8 @@ Future<void> sendOriginalAttachment(
       height = frame.image.height;
       frame.image.dispose();
       codec.dispose();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('clipboard_attachments_bar:38', e, s);
       // Proceed with original bytes even if dimension decoding fails.
     }
     file = MatrixImageFile(
@@ -48,9 +52,19 @@ Future<void> sendOriginalAttachment(
     file = MatrixFile.fromMimeType(bytes: bytes, name: name, mimeType: mime);
   }
 
-  final txid = room.client.generateUniqueTransactionId();
+  final fp = MessageOutbox.fingerprintFor('file', [
+    file.name,
+    '${file.bytes.length}',
+    file.mimeType,
+    inReplyTo?.eventId,
+  ]);
+  final txid = await MessageOutbox.instance.acquireTxid(
+    roomId: room.id,
+    fingerprint: fp,
+  );
   primeAttachmentCache(txid, file);
-  final eventId = await room.sendFileEvent(
+  final eventId = await MessageOutbox.instance.sendFile(
+    room,
     file,
     txid: txid,
     inReplyTo: inReplyTo,

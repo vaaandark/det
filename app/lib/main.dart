@@ -12,11 +12,14 @@ import 'core/push_service.dart';
 import 'core/settings.dart';
 import 'core/temp_cleanup.dart';
 
+import 'core/error_log.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     MediaKit.ensureInitialized();
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('main:19', e, s);
     // Never let media backend init block the app from rendering its first frame.
   }
   if (kIsWeb) {

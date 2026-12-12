@@ -6,6 +6,8 @@ import 'clipboard_paste_stub.dart'
     if (dart.library.js_interop) 'clipboard_paste_web.dart'
     as impl;
 
+import '../../core/error_log.dart';
+
 /// A single image or file read from the system clipboard.
 class PastedAttachment {
   const PastedAttachment({
@@ -73,7 +75,8 @@ Future<({Uint8List bytes, String mimeType})> normalizeClipboardImage(
         mimeType: 'image/png',
       );
     }
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('clipboard_paste:76', e, s);
     // Fall back to the original bytes if decoding fails.
   }
   return (bytes: bytes, mimeType: mimeType);

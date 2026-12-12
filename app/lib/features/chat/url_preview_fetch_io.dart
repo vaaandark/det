@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/error_log.dart';
+
 class HtmlHeadResponse {
   const HtmlHeadResponse({required this.finalUri, required this.html});
 
@@ -50,7 +52,8 @@ Future<bool> _isSafeHost(String host) async {
     final addrs = await InternetAddress.lookup(lower).timeout(_timeout);
     if (addrs.isEmpty) return false;
     return addrs.every((a) => !_isPrivateOrLocalAddress(a));
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('url_preview_fetch_io:53', e, s);
     return false;
   }
 }
@@ -144,7 +147,8 @@ Future<HtmlHeadResponse?> fetchHtmlHeadDirect(Uri url) async {
       return HtmlHeadResponse(finalUri: current, html: html);
     }
     return null;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('url_preview_fetch_io:147', e, s);
     return null;
   } finally {
     client.close(force: true);

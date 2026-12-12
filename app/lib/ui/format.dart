@@ -4,6 +4,8 @@ import 'package:matrix/matrix.dart';
 
 import '../l10n/app_localizations.dart';
 
+import '../core/error_log.dart';
+
 /// Deterministic, readable avatar for a room or user id, tuned for both dark
 /// and light surfaces.
 class InitialAvatar extends StatelessWidget {
@@ -104,7 +106,8 @@ String formatStamp(DateTime time, String locale) {
     if (sameDay) return DateFormat.Hm(locale).format(local);
     if (now.year == local.year) return DateFormat.Md(locale).format(local);
     return DateFormat.yMd(locale).format(local);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('format:107', e, s);
     // Date symbols may not be loaded yet; a fixed format is still readable.
     final hh = local.hour.toString().padLeft(2, '0');
     final mm = local.minute.toString().padLeft(2, '0');
@@ -121,7 +124,8 @@ String formatTimeOnly(DateTime time, String locale) {
   final local = time.toLocal();
   try {
     return DateFormat.Hm(locale).format(local);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('format:124', e, s);
     final hh = local.hour.toString().padLeft(2, '0');
     final mm = local.minute.toString().padLeft(2, '0');
     return '$hh:$mm';
@@ -140,7 +144,8 @@ String formatDayDivider(DateTime time, String locale, AppLocalizations l10n) {
   try {
     if (now.year == local.year) return DateFormat.MMMd(locale).format(local);
     return DateFormat.yMMMd(locale).format(local);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('format:143', e, s);
     final month = local.month.toString().padLeft(2, '0');
     final d = local.day.toString().padLeft(2, '0');
     if (now.year == local.year) return '$month-$d';
