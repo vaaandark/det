@@ -42,6 +42,6 @@ Status legend: ✅ Supported · 🟡 Partial · ⬜ Planned
 | Spec / MSC | Feature | Status | Implementation |
 | --- | --- | :---: | --- |
 | **MSC2746** | 1:1 WebRTC voice & video calls (camera/speaker switch, PiP, active call banner) | ✅ | `core/voip_manager.dart`, `features/chat/call_page.dart` |
-| **MSC4143 / MSC4195 / MSC3401** | MatrixRTC / LiveKit SFU discovery (`rtc_foci`), OpenID → `lk-jwt-service` credentials, Element Call launch & group call state | ✅ | `core/matrix_rtc_livekit.dart`, `features/chat/group_call_page.dart` |
+| **MSC4143 / MSC4195 / MSC3401** | MatrixRTC / LiveKit SFU discovery (`rtc_foci`), OpenID → `lk-jwt-service` credentials & Element Call handoff (native in-app SFU media rendering not yet implemented) | 🟡 | `core/matrix_rtc_livekit.dart`, `features/chat/group_call_page.dart` |
 | **Jitsi Widgets** | `im.vector.modular.widgets` / `m.widget` group conferences | ✅ | `features/chat/jitsi_call.dart` |
 | **UnifiedPush** | Android UnifiedPush distributor registration & Matrix HTTP pusher (`event_id_only` + headless E2EE decrypt) | ✅ | `core/push_service_io.dart`, `core/background_client_io.dart` |

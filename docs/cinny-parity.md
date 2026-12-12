@@ -17,7 +17,8 @@
 | 设备验证（SAS 表情/数字 & 二维码） | ✅ | 支持生成与确认验证二维码，Android 支持相机实时扫码验证 |
 | 密钥文件导出 / 导入 | ✅ | 兼容 Element / Cinny 的加密 Megolm 密钥文件（PBKDF2 + AES-256-CTR + HMAC） |
 | 设备管理 / 资料 / 密码 / 注销 / 3PID / 屏蔽列表 | ✅ | 支持 `m.login.dummy` 与密码 UIA、设备踢出/改名、3PID 解绑与 `m.ignored_user_list` |
-| 应用锁（PIN + 生物识别） | ✅ | 4–6 位 PIN、可配置后台超时自动锁定、系统指纹/面容解锁 |
+| 应用锁（PIN + 生物识别） | ✅ | 4–6 位 PIN（PBKDF2-HMAC-SHA256 100k 轮 + OS 密钥库 + 退避锁定 + fail-closed）、可配置后台超时自动锁定、系统指纹/面容解锁 |
+| 本地数据库静态加密（SQLCipher） | ⬜ | 当前依赖系统应用沙箱隔离，SQLite 尚未启用 SQLCipher 落盘加密（详见 [SECURITY.md](../SECURITY.md)） |
 
 ## 2. 房间、私聊与空间
 
@@ -49,14 +50,15 @@
 | 能力 | 状态 | 说明 |
 | --- | :---: | --- |
 | 1:1 语音 / 视频通话（WebRTC） | ✅ | 内置 `flutter_webrtc` + MSC2746，支持摄像头/扬声器切换、画中画与活跃通话浮窗 |
-| 群组通话（MatrixRTC / LiveKit + Jitsi） | ✅ | MSC4143 `rtc_foci` 发现、OpenID JWT 鉴权、Element Call 接入与 Jitsi Widget 会议 |
+| 群组通话（MatrixRTC / LiveKit + Jitsi） | 🟡 | 已实现 MSC4143 `rtc_foci` 发现、OpenID JWT 鉴权、Element Call 外部跳转联动与 Jitsi Widget；应用内原生 LiveKit 媒体轨道渲染尚未实现 |
 | 搜索与命令面板 | ✅ | 服务端 `/search` + 本地已解密 E2EE 时间线混合搜索、`Ctrl/Cmd+K` 全局命令面板 |
 | 通知、UnifiedPush 与 Android 快捷方式 | ✅ | Android `MessagingStyle` 堆叠通知（通知栏直接回复/标为已读）、长按图标会话快捷方式、UnifiedPush 后台解密推送 |
-| 质量保障（测试金字塔 + 性能基准） | ✅ | L1–L5 测试体系（233 项测试）、CI LCOV 门禁（56.9% 实测）与 17 项协议/UI 性能基准预算 |
+| 质量保障（测试金字塔 + 真 Synapse 互操作 + 性能基准） | ✅ | L1–L5 测试体系、真实 Docker Synapse 双向 E2EE CI 门禁、分层 + 核心模块 LCOV 门禁、静默 catch 清零门禁与性能基准预算（实时数据见 CI 产物与 [TESTING.md](TESTING.md)） |
 | 注册多阶段 UIA（条款/邮箱/验证码）与 PWA 离线缓存 | 🟡 | 已支持无 UIA 与 `registration_token`；Web 端 Service Worker 离线缓存与高级注册 UIA 待补 |
 
 ## 后续规划
 
-1. **内置原生 MatrixRTC 媒体轨道渲染**：在应用内直接承载 LiveKit SFU 多人音视频网格（当前已支持 MSC4143 发现/鉴权与 Element Call 联动）。
-2. **注册多阶段 UIA**：补全条款同意、邮箱验证与 reCAPTCHA 交互注册流程。
-3. **Web PWA 离线体验**：引入 Service Worker 静态资源缓存与 Web Push 通知协作。
+1. **内置原生 MatrixRTC 媒体轨道渲染**：在应用内直接承载 LiveKit SFU 多人音视频网格（当前为 MSC4143 发现/鉴权 + Element Call 外部跳转）。
+2. **SQLCipher 本地数据库落盘加密**：将 `MatrixSdkDatabase` 的 SQLite 文件迁移至密钥库派生的 SQLCipher 加密存储。
+3. **注册多阶段 UIA**：补全条款同意、邮箱验证与 reCAPTCHA 交互注册流程。
+4. **Web PWA 离线体验与 `dart2wasm` 评估**：引入 Service Worker 静态资源缓存；待上游 `flutter_rust_bridge` 修复 `DcoCodec` 转换问题后重新评估 `dart2wasm`。

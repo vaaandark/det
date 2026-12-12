@@ -45,6 +45,6 @@ All notable changes to **det** are documented in this file. Format follows [Keep
 ## [0.2.x] - 2026-12-09 – 2026-12-11
 
 ### Highlights
-- Cross-platform Flutter release across **Android, Linux, Windows, and Web (Wasm/skwasm on GitHub Pages)**.
+- Cross-platform Flutter release across **Android, Linux, Windows, and Web (CanvasKit + `vodozemac` Wasm on GitHub Pages)**.
 - Built-in `vodozemac` E2EE on all 4 platforms, SAS emoji & QR verification, encrypted Megolm key import/export, and PIN + biometric App Lock.
 - Telegram-style link previews with SSRF protection, jumbo emojis, inline mobile emoji/sticker board (MSC2545), voice recording with waveforms (MSC3245), polls (MSC3381), threads (MSC3440), Spaces lobby, `Ctrl+K` command palette, 1:1 WebRTC & Jitsi calls, desktop HTTP proxy, UnifiedPush, and SHA-256 verified in-app updates.

@@ -81,6 +81,7 @@ flutter:
 
 
 dependency_overrides:
-  # The upstream plugin sets Kotlin language 1.7, which Kotlin 2.4 rejects.
+  # TODO(sdk-debt): Remove vendored override once upstream `unifiedpush_android`
+  # bumps Kotlin languageVersion >= 1.9 (Kotlin 2.4 rejects its 1.7 setting).
   unifiedpush_android:
     path: third_party/unifiedpush_android
