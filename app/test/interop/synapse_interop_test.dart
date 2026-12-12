@@ -8,6 +8,7 @@ import 'package:det/core/det_client.dart';
 import 'package:det/core/message_outbox.dart';
 import 'package:det/core/secure_store.dart';
 import 'package:det/core/sliding_sync.dart';
+import 'package:det/features/settings/megolm_key_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
@@ -572,6 +573,36 @@ void main() {
       );
       expect(decryptedOnAlice!.body, bobSecret);
       expect(decryptedOnAlice!.isUnableToDecrypt, isFalse);
+
+      // Real Rust vodozemac AES-256-CTR Megolm key file export -> wrong
+      // passphrase rejection -> real decrypt -> import roundtrip (no XOR stub).
+      final exportPassphrase = 'RealMegolmBackup!$runId';
+      final exported = await exportClientRoomKeys(alice, exportPassphrase);
+      expect(exported.count, greaterThanOrEqualTo(1));
+      final armored = utf8.decode(exported.bytes);
+      expect(armored, contains('-----BEGIN MEGOLM SESSION DATA-----'));
+
+      await expectLater(
+        decryptMegolmKeyFile(armored, 'wrong-passphrase'),
+        throwsA(isA<FormatException>()),
+      );
+
+      final decryptedSessions = await decryptMegolmKeyFile(
+        armored,
+        exportPassphrase,
+      );
+      expect(
+        decryptedSessions.any((s) => s['room_id'] == encRoomId),
+        isTrue,
+        reason: 'Exported Megolm key file must contain session for $encRoomId',
+      );
+
+      final importedCount = await importClientRoomKeys(
+        bob,
+        exported.bytes,
+        exportPassphrase,
+      );
+      expect(importedCount, greaterThanOrEqualTo(1));
     });
 
     test('7. Multi-device UIA deletion (m.login.password) on real Synapse', () async {
