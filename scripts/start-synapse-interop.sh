@@ -12,9 +12,14 @@ DATA_DIR="${SYNAPSE_DATA_DIR:-$(mktemp -d)}"
 
 chmod 0777 "$DATA_DIR"
 
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+
 echo "Generating Synapse config in $DATA_DIR for $SERVER_NAME..."
 docker run --rm \
   -v "$DATA_DIR:/data" \
+  -e "UID=$HOST_UID" \
+  -e "GID=$HOST_GID" \
   -e "SYNAPSE_SERVER_NAME=$SERVER_NAME" \
   -e "SYNAPSE_REPORT_STATS=no" \
   "$IMAGE" generate
@@ -56,6 +61,8 @@ docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 docker run -d \
   --name "$CONTAINER_NAME" \
   -p "127.0.0.1:${PORT}:8008" \
+  -e "UID=$HOST_UID" \
+  -e "GID=$HOST_GID" \
   -v "$DATA_DIR:/data" \
   "$IMAGE"
 
