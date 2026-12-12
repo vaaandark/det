@@ -58,6 +58,8 @@ check:
 	cd $(APP) && flutter analyze
 	python3 scripts/check-silent-catches.py --self-test
 	python3 scripts/check-silent-catches.py --root app/lib --max-allowed 0
+	python3 scripts/check-claims.py --self-test
+	python3 scripts/check-claims.py --require-pinned-actions
 	python3 scripts/extract-changelog.py --self-test
 	cd $(APP) && flutter test
 	./scripts/check-secrets.sh
