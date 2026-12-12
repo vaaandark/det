@@ -1,7 +1,7 @@
 name: det
 description: "Det — a small, multi-platform Matrix client."
 publish_to: 'none'
-version: 0.3.0+106
+version: 0.4.0+107
 
 environment:
   sdk: ^3.14.0
@@ -38,6 +38,7 @@ dependencies:
   webrtc_interface: ^1.6.0
   http: ^1.6.0
   qr: ^3.0.2
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:
