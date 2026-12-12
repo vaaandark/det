@@ -7,7 +7,9 @@ set -euo pipefail
 CONTAINER_NAME="${SYNAPSE_CONTAINER_NAME:-det-interop-synapse}"
 PORT="${SYNAPSE_PORT:-8008}"
 SERVER_NAME="${SYNAPSE_SERVER_NAME:-interop.local}"
-IMAGE="${SYNAPSE_IMAGE:-matrixdotorg/synapse:latest}"
+# Pin an exact verified Synapse digest so upstream tag moves never destabilize
+# the release gate. Override via SYNAPSE_IMAGE when intentionally upgrading.
+IMAGE="${SYNAPSE_IMAGE:-matrixdotorg/synapse@sha256:e2fe2a5087ace65923dee10611996212f56219bccc56888e3585b95426dd0044}"
 DATA_DIR="${SYNAPSE_DATA_DIR:-$(mktemp -d)}"
 
 chmod 0777 "$DATA_DIR"

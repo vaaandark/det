@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,16 +13,20 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
 
 /// End-to-end interoperability suite executed against a **real** Matrix Synapse
-/// homeserver (spun up via Docker in CI using `scripts/start-synapse-interop.sh`).
+/// homeserver (spun up via Docker in CI using `scripts/start-synapse-interop.sh`)
+/// with real Rust `vodozemac` Olm + Megolm E2EE.
 ///
 /// Automatically skipped during local offline unit test runs when
-/// `DET_INTEROP_HOMESERVER` is unset. In CI (`interop` job), the variable is
-/// set to `http://127.0.0.1:8008` and every single test must pass.
+/// `DET_INTEROP_HOMESERVER` is unset. In CI (`real synapse interop` job), both
+/// `DET_INTEROP_HOMESERVER` and `DET_VODOZEMAC_LIB` are set and every single
+/// test must pass.
 void main() {
   final homeserverUrl =
       Platform.environment['DET_INTEROP_HOMESERVER']?.trim() ?? '';
+  final vodLibDir = Platform.environment['DET_VODOZEMAC_LIB']?.trim() ?? '';
   final skipReason = homeserverUrl.isEmpty
       ? 'Set DET_INTEROP_HOMESERVER (e.g. http://127.0.0.1:8008) to run live Synapse interop tests'
       : null;
@@ -27,6 +34,7 @@ void main() {
   HttpOverrides? previousHttpOverrides;
   late http.Client rawHttp;
   late String runId;
+  bool vodozemacReady = false;
 
   late DetMatrixClient alice;
   late DetMatrixClient bob;
@@ -90,6 +98,7 @@ void main() {
       database: db,
       httpClient: http.Client(),
       syncFilter: buildDetSyncFilter(),
+      shareKeysWith: ShareKeysWith.all,
       importantStateEvents: {
         EventTypes.RoomPowerLevels,
         EventTypes.RoomTopic,
@@ -116,30 +125,37 @@ void main() {
 
   Future<void> waitUntil(
     Future<bool> Function() predicate, {
-    Duration timeout = const Duration(seconds: 15),
+    Duration timeout = const Duration(seconds: 25),
     String? reason,
   }) async {
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       if (await predicate()) return;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     fail(reason ?? 'Timed out waiting for condition after $timeout');
   }
 
   group('Live Matrix Synapse Interoperability', skip: skipReason, () {
     setUpAll(() async {
-      // flutter_test installs a blocking HttpOverrides by default; restore real
-      // dart:io sockets strictly for live interop tests.
+      // flutter_test installs a blocking HttpOverrides by default; restore
+      // real dart:io sockets strictly for live interop tests.
       previousHttpOverrides = HttpOverrides.current;
       HttpOverrides.global = null;
+
+      if (vodLibDir.isNotEmpty) {
+        await vod.init(
+          libraryPath: vodLibDir.endsWith('/') ? vodLibDir : '$vodLibDir/',
+        );
+        vodozemacReady = true;
+      }
 
       SharedPreferences.setMockInitialValues({});
       SecureStore.setBackendForTest(MemorySecureKeyValueStore());
       MessageOutbox.instance.resetForTest();
       SlidingSyncController.clearCapabilityCache();
       SlidingSyncController.instance.httpClientFactory = http.Client.new;
-      SlidingSyncController.instance.pollTimeout = const Duration(seconds: 3);
+      SlidingSyncController.instance.pollTimeout = const Duration(seconds: 5);
       SlidingSyncController.instance.initialBackoff = const Duration(
         milliseconds: 300,
       );
@@ -425,7 +441,140 @@ void main() {
       );
     });
 
-    test('6. Multi-device UIA deletion (m.login.password) & encrypted room state on real Synapse', () async {
+    test('6. Real E2EE (vodozemac Olm + Megolm) bidirectional encrypted messaging over real Synapse & MSC4186', () async {
+      expect(
+        vodozemacReady,
+        isTrue,
+        reason: 'DET_VODOZEMAC_LIB must be provided in CI to prove real Olm/Megolm E2EE',
+      );
+      expect(alice.encryptionEnabled, isTrue);
+      expect(bob.encryptionEnabled, isTrue);
+
+      // Ensure both devices have uploaded Olm device & one-time keys.
+      await SlidingSyncController.syncOnce(alice);
+      await bob.oneShotSync(timeout: Duration.zero);
+
+      final encRoomId = RoomId(
+        await alice.createRoom(
+          name: 'Encrypted E2EE Interop $runId',
+          invite: [bob.userID!],
+          initialState: [
+            StateEvent(
+              type: EventTypes.Encryption,
+              stateKey: '',
+              content: {'algorithm': 'm.megolm.v1.aes-sha2'},
+            ),
+          ],
+        ),
+      );
+
+      // Bob joins the encrypted room.
+      await bob.oneShotSync(timeout: Duration.zero);
+      await bob.joinRoomById(encRoomId);
+      await bob.oneShotSync(timeout: Duration.zero);
+
+      // Alice observes the encrypted room and Bob's membership via MSC4186.
+      await waitUntil(() async {
+        await SlidingSyncController.syncOnce(alice);
+        final r = alice.getRoomById(encRoomId);
+        if (r == null || !r.encrypted) return false;
+        final members = await r.requestParticipants();
+        return members.any(
+          (m) => m.id == bob.userID && m.membership == Membership.join,
+        );
+      }, reason: 'Alice did not see encrypted room + Bob join via MSC4186');
+
+      final aliceEncRoom = alice.getRoomById(encRoomId)!;
+      final bobEncRoom = bob.getRoomById(encRoomId)!;
+      expect(aliceEncRoom.encrypted, isTrue);
+      expect(bobEncRoom.encrypted, isTrue);
+      SlidingSyncController.instance.subscribeRoom(encRoomId);
+
+      // Alice encrypts & sends secret plaintext through MessageOutbox.
+      final aliceSecret = 'E2EE_ALICE_SECRET_$runId';
+      final encEventId = await MessageOutbox.instance.sendText(
+        aliceEncRoom,
+        aliceSecret,
+      );
+      expect(encEventId, isNotNull);
+
+      // Wire-level proof on real Synapse: event MUST be m.room.encrypted
+      // with Megolm ciphertext and ZERO plaintext leakage.
+      final rawMsgsResp = await rawHttp.get(
+        Uri.parse(
+          '$homeserverUrl/_matrix/client/v3/rooms/${Uri.encodeComponent(encRoomId)}/messages?dir=b&limit=20',
+        ),
+        headers: {'authorization': 'Bearer ${alice.accessToken}'},
+      );
+      expect(rawMsgsResp.statusCode, 200, reason: rawMsgsResp.body);
+      expect(
+        rawMsgsResp.body,
+        isNot(contains(aliceSecret)),
+        reason: 'Plaintext MUST NEVER appear on wire in an E2EE room',
+      );
+      final rawChunk = ((jsonDecode(rawMsgsResp.body) as Map)['chunk'] as List)
+          .cast<Map<String, dynamic>>();
+      final rawEncrypted = rawChunk.firstWhere(
+        (e) => e['event_id'] == encEventId,
+      );
+      expect(rawEncrypted['type'], EventTypes.Encrypted);
+      final rawContent = (rawEncrypted['content'] as Map)
+          .cast<String, dynamic>();
+      expect(rawContent['algorithm'], 'm.megolm.v1.aes-sha2');
+      expect((rawContent['ciphertext'] as String?)?.isNotEmpty, isTrue);
+
+      // Bob syncs Olm to-device m.room_key + Megolm event & decrypts plaintext.
+      Event? decryptedOnBob;
+      await waitUntil(() async {
+        await bob.oneShotSync(timeout: Duration.zero);
+        await bob.processToDeviceQueue();
+        final tl = await bobEncRoom.getTimeline();
+        for (final e in tl.events) {
+          if (e.eventId == encEventId &&
+              !e.isUnableToDecrypt &&
+              e.body == aliceSecret) {
+            decryptedOnBob = e;
+            return true;
+          }
+        }
+        return false;
+      }, reason: 'Bob failed to decrypt Alice Megolm message on real Synapse');
+      expect(decryptedOnBob!.body, aliceSecret);
+      expect(decryptedOnBob!.isUnableToDecrypt, isFalse);
+
+      // Reverse direction: Bob encrypts a reply -> Alice receives Olm
+      // to-device room key + Megolm ciphertext via MSC4186 Sliding Sync
+      // and decrypts it back to plaintext!
+      final bobSecret = 'E2EE_BOB_REPLY_$runId';
+      final bobEncEventId = await MessageOutbox.instance.sendText(
+        bobEncRoom,
+        bobSecret,
+      );
+      expect(bobEncEventId, isNotNull);
+
+      Event? decryptedOnAlice;
+      await waitUntil(
+        () async {
+          await SlidingSyncController.syncOnce(alice);
+          final tl = await aliceEncRoom.getTimeline();
+          for (final e in tl.events) {
+            if (e.eventId == bobEncEventId &&
+                !e.isUnableToDecrypt &&
+                e.body == bobSecret) {
+              decryptedOnAlice = e;
+              return true;
+            }
+          }
+          return false;
+        },
+        reason:
+            'Alice failed to decrypt Bob Megolm reply via MSC4186 Sliding Sync',
+      );
+      expect(decryptedOnAlice!.body, bobSecret);
+      expect(decryptedOnAlice!.isUnableToDecrypt, isFalse);
+    });
+
+    test('7. Multi-device UIA deletion (m.login.password) on real Synapse', () async {
       // Login a second device for Alice.
       final loginResp = await rawHttp.post(
         Uri.parse('$homeserverUrl/_matrix/client/v3/login'),
@@ -478,70 +627,39 @@ void main() {
 
       final devicesAfter = await alice.getDevices() ?? const <Device>[];
       expect(devicesAfter.any((d) => d.deviceId == secondDeviceId), isFalse);
-
-      // Encrypted room creation (m.megolm.v1.aes-sha2) & /keys/query verification.
-      final encRoomId = await alice.createRoom(
-        name: 'Encrypted Interop $runId',
-        initialState: [
-          StateEvent(
-            type: EventTypes.Encryption,
-            stateKey: '',
-            content: {'algorithm': 'm.megolm.v1.aes-sha2'},
-          ),
-        ],
-      );
-      final encStateResp = await rawHttp.get(
-        Uri.parse(
-          '$homeserverUrl/_matrix/client/v3/rooms/${Uri.encodeComponent(encRoomId)}'
-          '/state/m.room.encryption/',
-        ),
-        headers: {'authorization': 'Bearer ${alice.accessToken}'},
-      );
-      expect(encStateResp.statusCode, 200, reason: encStateResp.body);
-      expect(
-        (jsonDecode(encStateResp.body) as Map)['algorithm'],
-        'm.megolm.v1.aes-sha2',
-      );
-
-      final keysResp = await rawHttp.post(
-        Uri.parse('$homeserverUrl/_matrix/client/v3/keys/query'),
-        headers: authHeaders,
-        body: jsonEncode({
-          'device_keys': {alice.userID!: <Object?>[], bob.userID!: <Object?>[]},
-        }),
-      );
-      expect(keysResp.statusCode, 200, reason: keysResp.body);
     });
 
-    test(
-      '7. Clean fallback to standard /_matrix/client/v3/sync on real Synapse',
-      () async {
-        await SlidingSyncController.instance.setMode(
-          SyncTransportMode.standardOnly,
-        );
-        expect(
-          SlidingSyncController.instance.activeTransport,
-          ActiveSyncTransport.standard,
-        );
-        expect(SlidingSyncController.instance.isSlidingSyncActive, isFalse);
+    test('8. Clean fallback to standard /_matrix/client/v3/sync on real Synapse without blocking on background long-poll', () async {
+      await SlidingSyncController.instance.setMode(
+        SyncTransportMode.standardOnly,
+      );
+      expect(
+        SlidingSyncController.instance.activeTransport,
+        ActiveSyncTransport.standard,
+      );
+      expect(SlidingSyncController.instance.isSlidingSyncActive, isFalse);
 
-        final bobRoom = bob.getRoomById(sharedRoomId)!;
-        final fallbackMsgId = await MessageOutbox.instance.sendText(
-          bobRoom,
-          'Standard sync message $runId',
-        );
-        expect(fallbackMsgId, isNotNull);
+      final bobRoom = bob.getRoomById(sharedRoomId)!;
+      final fallbackMsgId = await MessageOutbox.instance.sendText(
+        bobRoom,
+        'Standard sync message $runId',
+      );
+      expect(fallbackMsgId, isNotNull);
 
-        final aliceRoom = alice.getRoomById(sharedRoomId)!;
-        await waitUntil(
-          () async {
-            await SlidingSyncController.syncOnce(alice);
-            final tl = await aliceRoom.getTimeline();
-            return tl.events.any((e) => e.eventId == fallbackMsgId);
-          },
-          reason: 'Alice did not receive message via /v3/sync fallback on real Synapse',
-        );
-      },
-    );
+      final aliceRoom = alice.getRoomById(sharedRoomId)!;
+      final sw = Stopwatch()..start();
+      await waitUntil(
+        () async {
+          await SlidingSyncController.syncOnce(alice);
+          final tl = await aliceRoom.getTimeline();
+          return tl.events.any((e) => e.eventId == fallbackMsgId);
+        },
+        reason: 'Alice did not receive message via /v3/sync fallback on real Synapse',
+      );
+      sw.stop();
+      // Regression guard for the 30s backgroundSync long-poll deadlock fixed
+      // in SlidingSyncController.syncOnce: fallback sync should finish fast.
+      expect(sw.elapsed, lessThan(const Duration(seconds: 15)));
+    });
   });
 }
