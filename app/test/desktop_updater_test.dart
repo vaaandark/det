@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:det/core/app_updater.dart';
 import 'package:det/core/app_updater_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -211,4 +212,51 @@ void main() {
         .toList();
     expect(remainingScripts, isEmpty);
   }, skip: !Platform.isWindows);
+
+  test('AppUpdater stable channel ignores prereleases and drafts', () {
+    final rcPayload = {
+      'tag_name': 'v0.4.0-rc.1',
+      'prerelease': true,
+      'draft': false,
+      'html_url': 'https://github.com/vaaandark/det/releases/tag/v0.4.0-rc.1',
+      'body': 'RC notes',
+      'assets': const [],
+    };
+    final onStable = AppUpdater.parseReleaseJson(
+      rcPayload,
+      currentVersion: '0.3.0',
+    );
+    expect(onStable.isPrerelease, isTrue);
+    expect(onStable.hasUpdate, isFalse);
+
+    final onRc = AppUpdater.parseReleaseJson(
+      rcPayload,
+      currentVersion: '0.4.0-rc.0',
+    );
+    expect(onRc.hasUpdate, isTrue);
+
+    final optedIn = AppUpdater.parseReleaseJson(
+      rcPayload,
+      currentVersion: '0.3.0',
+      allowPrerelease: true,
+    );
+    expect(optedIn.hasUpdate, isTrue);
+
+    final draftPayload = {
+      'tag_name': 'v0.4.0',
+      'prerelease': false,
+      'draft': true,
+      'html_url': 'https://github.com/vaaandark/det/releases/tag/v0.4.0',
+      'body': 'Draft',
+      'assets': const [],
+    };
+    expect(
+      AppUpdater.parseReleaseJson(
+        draftPayload,
+        currentVersion: '0.3.0',
+        allowPrerelease: true,
+      ).hasUpdate,
+      isFalse,
+    );
+  });
 }

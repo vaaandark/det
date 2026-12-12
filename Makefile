@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := app
 
-.PHONY: help setup run run-web gen analyze format test test-core test-ui test-integration test-perf bench coverage check smoke smoke-crypto smoke-features seed-demo \
+.PHONY: help setup run run-web gen analyze format test test-core test-ui test-integration test-interop test-perf bench coverage check check-catches smoke smoke-crypto smoke-features seed-demo \
 	build-linux win-build win-run win-shot build-web apk verify-apk fonts check-secrets hooks clean
 
 help:
@@ -16,6 +16,8 @@ help:
 	@echo "  make test-core     L1 核心协议与状态机测试"
 	@echo "  make test-ui       L2 组件与页面交互测试"
 	@echo "  make test-integration L3 端到端 Mock Homeserver 集成测试"
+	@echo "  make test-interop  真实 Docker Matrix Synapse 互操作测试"
+	@echo "  make check-catches 静默 catch (_) 静态门禁检查"
 	@echo "  make test-perf     L5 引擎热点与大规模 UI 性能基准测试"
 	@echo "  make bench         运行 Dart VM 协议基准 + UI 规模基准并校验性能预算"
 	@echo "  make coverage      采集 LCOV 覆盖率并运行分层覆盖率门禁"
@@ -54,8 +56,20 @@ check:
 	cd $(APP) && files=$$(find lib test tool -name '*.dart' ! -name 'app_localizations*.dart') && \
 		dart format --output=none --set-exit-if-changed $$files
 	cd $(APP) && flutter analyze
+	python3 scripts/check-silent-catches.py --self-test
+	python3 scripts/check-silent-catches.py --root app/lib --max-allowed 0
+	python3 scripts/extract-changelog.py --self-test
 	cd $(APP) && flutter test
 	./scripts/check-secrets.sh
+
+check-catches:
+	python3 scripts/check-silent-catches.py --self-test
+	python3 scripts/check-silent-catches.py --root app/lib --max-allowed 0
+
+test-interop:
+	./scripts/start-synapse-interop.sh
+	cd $(APP) && DET_INTEROP_HOMESERVER=http://127.0.0.1:8008 flutter test --reporter expanded test/interop/synapse_interop_test.dart; \
+		rc=$$?; docker rm -f det-interop-synapse >/dev/null 2>&1 || true; exit $$rc
 
 format:
 	cd $(APP) && dart format lib test tool
