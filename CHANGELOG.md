@@ -2,6 +2,22 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-12
+
+### Security
+- **OS Keystore / Keychain Vault (`SecureStore`)**: Added `flutter_secure_storage` (Android Keystore, iOS/macOS Keychain, Linux `libsecret`, Windows Credential Manager, WebCrypto) to store App Lock PIN verifiers, lockout counters, and per-account session token backups.
+- **PBKDF2-HMAC-SHA256 PIN KDF & Lockout**: Upgraded `AppLockService` from single-round SHA-256 to RFC 2898 **PBKDF2-HMAC-SHA256 (100,000 iterations, 128-bit CSPRNG salt, 256-bit derived key)** with transparent migration from legacy `SharedPreferences` hashes, persisted exponential lockout backoff (30s → 60s → 120s → 300s after 5 wrong PINs), and **fail-closed** enforcement on keystore read errors.
+
+### Added
+- **Real Matrix Synapse CI Interoperability Suite**: Added an automated `real synapse interop` GitHub Actions release gate (`scripts/start-synapse-interop.sh` + `app/test/interop/synapse_interop_test.dart`) running 7 end-to-end two-user suites against an ephemeral Docker `matrixdotorg/synapse:latest` server: MSC4186 Simplified Sliding Sync Pydantic validation, room create/invite/join, send/reply/edit/react/redact, duplicate-`txid` idempotency proof, Spaces, server-side search, password UIA device deletion, encrypted room state + `/keys/query`, and `/v3/sync` fallback.
+- **Explicit `txid` Send Idempotency (`MessageOutbox`)**: Routed outgoing text, edits, replies, threads, attachments, voice notes, stickers, locations, reactions, forwards, and redactions through client-managed `det_tx_*` transaction IDs with in-flight double-tap coalescing and persisted failure-retry `txid` reuse across restarts.
+- **Zero Silent Catch Guardrail**: Added `DetErrorLog` structured logging and CI script `scripts/check-silent-catches.py --max-allowed 0` to prevent silent `catch (_)` or empty `catch (...) {}` regressions.
+- **Automated Release Notes & Update Channel Discipline**: Added `scripts/extract-changelog.py` to populate GitHub Releases directly from `CHANGELOG.md`, automatically flag `-rc`/`-beta` tags as prereleases, and keep `AppUpdater` stable-channel builds from prompting on draft or prerelease builds.
+
+### Changed
+- **Modularized `chat_page.dart`**: Split the 6,307-line monolith into 5 cohesive modules (`chat_page.dart`, `chat_page_actions.dart`, `chat_event_row.dart`, `chat_reactions.dart`, `chat_composer.dart`).
+- **Eliminated 180 Silent `catch (_)` Blocks**: Replaced every silent `catch (_)` across `app/lib/` with structured `DetErrorLog.warn` / `DetErrorLog.debug` diagnostics.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
