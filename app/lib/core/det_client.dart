@@ -59,6 +59,9 @@ class DetMatrixClient extends Client {
     super.backgroundSync = enable;
   }
 
+  // TODO(sdk-debt): Remove this `Client.sync()` override once `package:matrix`
+  // exposes an official hook to start `Client.init()` without triggering an
+  // unconditional `/_matrix/client/v3/sync` call (re-verify on matrix >= 20.x).
   @override
   Future<SyncUpdate> sync({
     String? filter,

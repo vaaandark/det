@@ -43,7 +43,10 @@ app/lib/
 │   ├── background_client*.dart   Headless isolate Matrix client for background push & inline reply
 │   ├── voip_manager.dart         MSC2746 1:1 WebRTC call state machine
 │   ├── matrix_rtc_livekit.dart   MSC4143/MSC4195 LiveKit SFU discovery & OpenID JWT exchange
-│   ├── app_lock.dart             Salted PIN hash, inactivity timeout & OS biometrics
+│   ├── app_lock.dart             PBKDF2-HMAC-SHA256 PIN KDF, lockout backoff, fail-closed & OS biometrics
+│   ├── secure_store.dart         OS Keystore / Keychain vault (`flutter_secure_storage`) for PIN & session backup
+│   ├── message_outbox.dart       Explicit `det_tx_*` send idempotency, double-tap coalescing & persisted retries
+│   ├── error_log.dart            Structured `DetErrorLog` replacing silent `catch (_)` blocks
 │   ├── app_updater*.dart         GitHub Release check, SHA-256 verification & self-replace updater
 │   ├── share_receiver*.dart      Android share intent receiver
 │   ├── drafts.dart               Per-account / per-room persisted composer drafts
