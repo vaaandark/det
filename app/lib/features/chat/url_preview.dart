@@ -9,6 +9,8 @@ import '../../ui/theme.dart';
 import 'url_preview_fetch_stub.dart'
     if (dart.library.io) 'url_preview_fetch_io.dart';
 
+import '../../core/error_log.dart';
+
 /// Parsed metadata used to render a Telegram-style link preview card.
 class UrlPreviewData {
   const UrlPreviewData({
@@ -366,7 +368,8 @@ class UrlPreviewService {
             .timeout(const Duration(seconds: 5));
         final parsed = await _fromMatrixPreview(client, url, preview);
         if (parsed != null) return parsed;
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('url_preview:369', e, s);
         // Homeserver may have url_preview_enabled=false; fall through.
       }
     }
@@ -412,7 +415,9 @@ class UrlPreviewService {
             height: 480,
           );
           needsAuth = true;
-        } catch (_) {}
+        } on Object catch (e, s) {
+          DetErrorLog.warn('url_preview:415', e, s);
+        }
       } else if (ogMxc.scheme == 'http' || ogMxc.scheme == 'https') {
         imageUrl = ogMxc;
       }
@@ -503,7 +508,9 @@ class _UrlPreviewCardState extends State<UrlPreviewCard> {
   Future<void> _open() async {
     try {
       await launchUrl(widget.url, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('url_preview:506', e, s);
+    }
   }
 
   @override

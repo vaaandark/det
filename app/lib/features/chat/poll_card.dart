@@ -7,6 +7,8 @@ import '../../l10n/l10n.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 
+import '../../core/error_log.dart';
+
 /// Renders an MSC3381 poll and lets the user vote or end it.
 class PollCard extends StatefulWidget {
   const PollCard({super.key, required this.event, required this.timeline});
@@ -30,7 +32,8 @@ class _PollCardState extends State<PollCard> {
     super.initState();
     try {
       _poll = _event.parsedPollEventContent;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('poll_card:33', e, s);
       _poll = null;
     }
     DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
@@ -50,7 +53,8 @@ class _PollCardState extends State<PollCard> {
   Future<void> _loadResponses() async {
     try {
       await _event.fetchPollResponses(widget.timeline);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('poll_card:53', e, s);
       // Aggregated responses from sync still render even if this fails.
     }
     if (mounted) setState(() {});

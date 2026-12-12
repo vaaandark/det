@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart' show Client;
 
 import '../app.dart';
 import 'app_updater_stub.dart' if (dart.library.io) 'app_updater_io.dart';
+import 'error_log.dart';
 
 /// Thrown when the downloaded release artifact fails SHA-256 verification.
 class UpdateChecksumMismatchException implements Exception {
@@ -51,6 +52,7 @@ class AppUpdateInfo {
     required this.hasUpdate,
     required this.releaseNotes,
     required this.htmlUrl,
+    this.isPrerelease = false,
     this.platformAsset,
     this.checksumsAsset,
   });
@@ -61,6 +63,7 @@ class AppUpdateInfo {
   final bool hasUpdate;
   final String releaseNotes;
   final Uri htmlUrl;
+  final bool isPrerelease;
   final ReleaseAsset? platformAsset;
   final ReleaseAsset? checksumsAsset;
 }
@@ -150,7 +153,8 @@ class AppUpdater {
         'supportedAbis',
       );
       return abis ?? const <String>[];
-    } catch (_) {
+    } on Object catch (e) {
+      DetErrorLog.debug('AppUpdater.androidSupportedAbis', e);
       return const <String>[];
     }
   }
@@ -186,10 +190,15 @@ class AppUpdater {
     return out;
   }
 
-  /// Parses the GitHub `/releases/latest` JSON payload into [AppUpdateInfo].
+  /// Parses a GitHub Release JSON payload into [AppUpdateInfo].
+  ///
+  /// Drafts and prereleases (GitHub `prerelease: true` or semver `-rc`/`-beta`
+  /// suffix) are never offered on the stable channel unless [allowPrerelease]
+  /// is enabled or [currentVersion] itself is already a prerelease build.
   static AppUpdateInfo parseReleaseJson(
     Map<String, dynamic> json, {
     String currentVersion = detVersion,
+    bool allowPrerelease = false,
     bool? isWebOverride,
     TargetPlatform? platformOverride,
     List<String>? androidAbis,
@@ -198,6 +207,14 @@ class AppUpdater {
     final cleanVersion = tag.startsWith('v') || tag.startsWith('V')
         ? tag.substring(1)
         : tag;
+    final isDraft = json['draft'] == true;
+    final parsedTarget = _ParsedVersion.parse(cleanVersion);
+    final parsedCurrent = _ParsedVersion.parse(currentVersion);
+    final isPrerelease =
+        json['prerelease'] == true || parsedTarget.prerelease != null;
+    final channelAllows =
+        !isDraft &&
+        (!isPrerelease || allowPrerelease || parsedCurrent.prerelease != null);
     final htmlRaw = (json['html_url'] as String? ?? '').trim();
     final htmlUrl = Uri.tryParse(htmlRaw) ?? releasesPageUrl;
     final notes = (json['body'] as String? ?? '').trim();
@@ -236,6 +253,7 @@ class AppUpdater {
     }
 
     final hasUpdate =
+        channelAllows &&
         cleanVersion.isNotEmpty &&
         compareVersions(cleanVersion, currentVersion) > 0;
 
@@ -246,6 +264,7 @@ class AppUpdater {
       hasUpdate: hasUpdate,
       releaseNotes: notes,
       htmlUrl: htmlUrl,
+      isPrerelease: isPrerelease,
       platformAsset: platformAsset,
       checksumsAsset: checksumsAsset,
     );
@@ -302,7 +321,9 @@ class AppUpdater {
       await _androidChannel.invokeMethod<void>(
         'openInstallUnknownAppsSettings',
       );
-    } catch (_) {}
+    } on Object catch (e) {
+      DetErrorLog.debug('AppUpdater.openInstallUnknownAppsSettings', e);
+    }
   }
 
   static Future<void> installAndroidApk(String filePath) async {

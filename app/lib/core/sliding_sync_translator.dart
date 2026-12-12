@@ -1,5 +1,7 @@
 import 'package:matrix/matrix.dart';
 
+import 'error_log.dart';
+
 /// Official MSC4186 unstable feature flag advertised in `/_matrix/client/versions`.
 const String kSimplifiedSlidingSyncFeature = 'org.matrix.simplified_msc3575';
 
@@ -373,7 +375,9 @@ TranslatedSlidingSync translateSlidingSyncResponse(
               parsed.add(
                 BasicEventWithSender.fromJson(_asStringKeyedMap(item)),
               );
-            } catch (_) {}
+            } on Object catch (e) {
+              DetErrorLog.debug('SlidingSyncTranslator.toDeviceEvent', e);
+            }
           }
         }
         if (parsed.isNotEmpty) {
@@ -472,7 +476,9 @@ void _mergeEphemeralExtension(
     if (payload is Map) {
       try {
         events.add(BasicEvent.fromJson(_asStringKeyedMap(payload)));
-      } catch (_) {}
+      } on Object catch (e) {
+        DetErrorLog.debug('SlidingSyncTranslator.accountDataEvent', e);
+      }
     } else if (payload is List) {
       events.addAll(_parseBasicEvents(payload));
     }
@@ -524,7 +530,9 @@ void _hydrateHeroMemberProfiles({
         }),
       );
       existingMembers.add(userId);
-    } catch (_) {}
+    } on Object catch (e) {
+      DetErrorLog.debug('SlidingSyncTranslator.heroMemberEvent', e);
+    }
   }
 }
 
@@ -595,7 +603,9 @@ List<MatrixEvent> _parseMatrixEvents(Object? raw) {
     if (item is! Map) continue;
     try {
       out.add(MatrixEvent.fromJson(_asStringKeyedMap(item)));
-    } catch (_) {}
+    } on Object catch (e) {
+      DetErrorLog.debug('SlidingSyncTranslator.matrixEvent', e);
+    }
   }
   return out;
 }
@@ -606,7 +616,9 @@ List<StrippedStateEvent> _parseStrippedState(List<Object?> raw) {
     if (item is! Map) continue;
     try {
       out.add(StrippedStateEvent.fromJson(_asStringKeyedMap(item)));
-    } catch (_) {}
+    } on Object catch (e) {
+      DetErrorLog.debug('SlidingSyncTranslator.strippedStateEvent', e);
+    }
   }
   return out;
 }
@@ -617,7 +629,9 @@ List<BasicEvent> _parseBasicEvents(List<Object?> raw) {
     if (item is! Map) continue;
     try {
       out.add(BasicEvent.fromJson(_asStringKeyedMap(item)));
-    } catch (_) {}
+    } on Object catch (e) {
+      DetErrorLog.debug('SlidingSyncTranslator.basicEvent', e);
+    }
   }
   return out;
 }

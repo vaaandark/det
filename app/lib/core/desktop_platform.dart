@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart'
     show Brightness, TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
+import 'error_log.dart';
+
 /// Windows Internet Settings proxy snapshot from the Win32 registry.
 class WindowsSystemProxy {
   const WindowsSystemProxy({
@@ -42,7 +44,8 @@ abstract final class DetDesktopPlatform {
         server: (raw['server'] as String?)?.trim() ?? '',
         bypass: (raw['bypass'] as String?)?.trim() ?? '',
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('desktop_platform:45', e, s);
       return null;
     }
   }
@@ -55,7 +58,8 @@ abstract final class DetDesktopPlatform {
     _lastDarkTitleBar = dark;
     try {
       await _channel.invokeMethod<void>('setDarkTitleBar', {'dark': dark});
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('desktop_platform:58', e, s);
       // Ignore in tests or older Windows builds without immersive dark mode.
     }
   }

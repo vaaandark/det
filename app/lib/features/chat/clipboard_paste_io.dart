@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 
 import 'clipboard_paste.dart';
 
+import '../../core/error_log.dart';
+
 const MethodChannel _channel = MethodChannel('top.vaaandark.det/clipboard');
 
 // Ignore single clipboard files larger than 100 MB to avoid locking up the UI.
@@ -59,7 +61,8 @@ Future<List<PastedAttachment>> readClipboardAttachments() async {
     // Platform runner does not expose the clipboard channel (e.g. unit tests).
   } on PlatformException {
     // Clipboard unavailable; caller falls back to standard text paste.
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('clipboard_paste_io:62', e, s);
     // Best effort: never block normal text pasting.
   }
   return const [];

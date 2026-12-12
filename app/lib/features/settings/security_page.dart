@@ -22,6 +22,8 @@ import 'ignored_users_page.dart';
 import 'megolm_key_file.dart';
 import 'verification_page.dart';
 
+import '../../core/error_log.dart';
+
 typedef _IdentityState = ({
   bool keyBackupEnabled,
   bool crossSigningEnabled,
@@ -476,7 +478,8 @@ class _SecurityPageState extends State<SecurityPage> {
           ),
         ],
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('security_page:479', e, s);
       return;
     }
     if (picked == null || !mounted) return;

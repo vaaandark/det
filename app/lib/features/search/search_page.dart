@@ -8,6 +8,8 @@ import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../chat/chat_page.dart';
 
+import '../../core/error_log.dart';
+
 /// Matches decrypted message events in a local [Timeline] against a lowercase
 /// [needle]. Exposed for testing so both single-room and global E2EE search
 /// share identical filtering and reply-fallback stripping.
@@ -209,7 +211,8 @@ class _SearchPageState extends State<SearchPage> {
         try {
           timeline = await room.getTimeline();
           localEncryptedHits.addAll(searchTimelineLocally(timeline, _query));
-        } catch (_) {
+        } on Object catch (e, s) {
+          DetErrorLog.warn('search_page:212', e, s);
           // Skip rooms whose local cache cannot be read yet.
         } finally {
           timeline?.cancelSubscriptions();

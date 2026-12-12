@@ -5,6 +5,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../error_log.dart';
+
 /// Opens an isolated sqlite file named `<name>.sqlite` on every native target.
 ///
 /// Desktop builds have no sqflite plugin, so they go through the FFI factory.
@@ -31,7 +33,7 @@ Future<void> deleteDetDatabase(String name) async {
     } else {
       await sqflite.deleteDatabase(path);
     }
-  } catch (_) {
-    // Cleanup is best effort.
+  } on Object catch (e, s) {
+    DetErrorLog.warn('DatabaseIO.deleteDetDatabase($name)', e, s);
   }
 }

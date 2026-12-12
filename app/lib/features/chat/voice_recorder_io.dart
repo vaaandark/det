@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 
 import 'voice_recorder.dart';
 
+import '../../core/error_log.dart';
+
 const _channel = MethodChannel('top.vaaandark.det/voice_recorder');
 
 VoiceRecorder createVoiceRecorder() => _IoVoiceRecorder();
@@ -82,7 +84,8 @@ class _IoVoiceRecorder implements VoiceRecorder {
     try {
       final res = await Process.run('which', [cmd]);
       return res.exitCode == 0;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('voice_recorder_io:85', e, s);
       return false;
     }
   }
@@ -157,7 +160,9 @@ class _IoVoiceRecorder implements VoiceRecorder {
     if (Platform.isAndroid) {
       try {
         await _channel.invokeMethod<dynamic>('cancel');
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.debug('voice_recorder_io:160', e, s);
+      }
       return;
     }
     final proc = _linuxProc;

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
@@ -11,6 +12,8 @@ import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
+
+import '../../core/error_log.dart';
 
 class ThreadPage extends StatefulWidget {
   const ThreadPage({
@@ -77,7 +80,8 @@ class _ThreadPageState extends State<ThreadPage> {
       if (encryption != null) {
         try {
           event = await encryption.decryptRoomEvent(event);
-        } catch (_) {
+        } on Object catch (e, s) {
+          DetErrorLog.warn('thread_page:81', e, s);
           // Keep undecrypted placeholder event so the user sees why it failed.
         }
       }
@@ -166,7 +170,8 @@ class _ThreadPageState extends State<ThreadPage> {
     _input.clear();
     setState(() => _sending = true);
     try {
-      await room.sendTextEvent(
+      await MessageOutbox.instance.sendText(
+        room,
         text,
         threadRootEventId: widget.root.eventId,
         threadLastEventId: _replies.isEmpty ? null : _replies.last.eventId,

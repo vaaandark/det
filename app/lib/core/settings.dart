@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_log.dart';
+
 import '../ui/theme.dart';
 import 'sliding_sync.dart' show SyncTransportMode;
 
@@ -124,8 +126,8 @@ class AppSettings extends ChangeNotifier {
         'en' => const Locale('en'),
         _ => null,
       };
-    } catch (_) {
-      // Defaults are fine when preferences are unavailable.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AppSettings.load', e, s);
     }
     return AppSettings(
       themeId: themeId,
@@ -175,8 +177,8 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_fontScaleKey, clamped);
-    } catch (_) {
-      // In-memory value still applies.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AppSettings.setFontScale', e, s);
     }
   }
 
@@ -216,7 +218,9 @@ class AppSettings extends ChangeNotifier {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_skippedUpdateTagKey);
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('AppSettings.clearSkippedUpdateTag', e, s);
+      }
       return;
     }
     await _write(_skippedUpdateTagKey, tag);
@@ -276,8 +280,8 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(key, value);
-    } catch (_) {
-      // In-memory value still applies.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AppSettings.writeStringList($key)', e, s);
     }
   }
 
@@ -285,8 +289,8 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(key, value);
-    } catch (_) {
-      // In-memory value still applies.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AppSettings.write($key)', e, s);
     }
   }
 
@@ -294,8 +298,8 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(key, value);
-    } catch (_) {
-      // In-memory value still applies.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('AppSettings.writeBool($key)', e, s);
     }
   }
 }

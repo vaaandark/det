@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
 import '../../core/share_receiver.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/adaptive_overlay.dart';
@@ -40,7 +41,7 @@ Future<void> forwardEventToRoom(Event event, Room target) async {
   if (msgtype == MessageTypes.Location) {
     final geoUri = event.content['geo_uri'] as String?;
     if (geoUri != null && geoUri.isNotEmpty) {
-      await target.sendEvent({
+      await MessageOutbox.instance.sendEvent(target, {
         'msgtype': MessageTypes.Location,
         'body': event.body,
         'geo_uri': geoUri,
@@ -56,11 +57,14 @@ Future<void> forwardEventToRoom(Event event, Room target) async {
   if (body.isEmpty) return;
 
   if (msgtype == MessageTypes.Emote) {
-    await target.sendEvent({'msgtype': MessageTypes.Emote, 'body': body});
+    await MessageOutbox.instance.sendEvent(target, {
+      'msgtype': MessageTypes.Emote,
+      'body': body,
+    });
     return;
   }
 
-  await target.sendTextEvent(body, parseCommands: false);
+  await MessageOutbox.instance.sendText(target, body, parseCommands: false);
 }
 
 /// Opens a searchable room picker to forward [event] to another joined room.
@@ -152,7 +156,7 @@ Future<void> showShareTargetSheet({
     }
     final text = share.text?.trim();
     if (text != null && text.isNotEmpty) {
-      await target.sendTextEvent(text, parseCommands: false);
+      await MessageOutbox.instance.sendText(target, text, parseCommands: false);
     }
     if (!context.mounted) return;
     DetToast.show(context, context.l10n.sharedToast(roomName(target)));

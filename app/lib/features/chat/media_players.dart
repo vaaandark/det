@@ -12,6 +12,8 @@ import 'media_prepare.dart';
 import 'media_prepare_common.dart';
 import 'voice_recorder.dart';
 
+import '../../core/error_log.dart';
+
 /// Descriptor for a registered voice message used by sequential auto-play.
 class VoiceQueueEntry {
   const VoiceQueueEntry({
@@ -942,7 +944,8 @@ class _VoicePreviewBarState extends State<VoicePreviewBar> {
         _player = player;
         _loading = false;
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('media_players:945', e, s);
       if (mounted) setState(() => _loading = false);
     }
   }

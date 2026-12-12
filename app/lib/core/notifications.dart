@@ -9,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_client.dart';
 import 'linux_dbus.dart';
+import 'message_outbox.dart';
+
+import 'error_log.dart';
 
 /// Top-level background entry point invoked by Android when the user taps
 /// "Mark as read" or submits an inline "Reply" from a notification while the
@@ -34,13 +37,15 @@ Future<void> detNotificationBackgroundHandler(
         await client
             .oneShotSync(timeout: Duration.zero)
             .timeout(const Duration(seconds: 4));
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('notifications:38', e, s);
+      }
       room = client.getRoomById(RoomId(roomId));
     }
     if (room == null) return;
 
     if (actionId == DetNotifications.actionReply) {
-      await room.sendTextEvent(replyText);
+      await MessageOutbox.instance.sendText(room, replyText);
     }
 
     final last = room.lastEvent;
@@ -51,12 +56,16 @@ Future<void> detNotificationBackgroundHandler(
           mRead: last.eventId,
           public: sendPublicReceipts,
         );
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('notifications:55', e, s);
+      }
     }
     if (room.markedUnread) {
       try {
         await room.markUnread(false);
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('notifications:60', e, s);
+      }
     }
   });
 
@@ -64,7 +73,9 @@ Future<void> detNotificationBackgroundHandler(
     await FlutterLocalNotificationsPlugin().cancel(
       id: DetNotifications.roomNotificationId(roomId),
     );
-  } catch (_) {}
+  } on Object catch (e, s) {
+    DetErrorLog.debug('notifications:68', e, s);
+  }
 }
 
 /// A single entry in a room's stacked Android `MessagingStyle` notification.
@@ -307,7 +318,8 @@ abstract final class DetNotifications {
         try {
           ok = await _initializeWithAndroidIcon(_defaultAndroidIcon);
           if (ok) _androidIcon = _defaultAndroidIcon;
-        } catch (_) {
+        } on Object catch (e, s) {
+          DetErrorLog.warn('notifications:311', e, s);
           ok = false;
         }
         if (!ok && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -326,7 +338,8 @@ abstract final class DetNotifications {
             _pendingRoomId = payload;
           }
         }
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('notifications:330', e, s);
         _initialized = false;
       }
     } else {
@@ -336,7 +349,8 @@ abstract final class DetNotifications {
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = prefs.getBool(_prefKey) ?? false;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:340', e, s);
       _enabled = false;
     }
     _syncEnabledNotifier();
@@ -376,7 +390,8 @@ abstract final class DetNotifications {
     for (final channel in channels) {
       try {
         await android.createNotificationChannel(channel);
-      } catch (_) {
+      } on Object catch (e, s) {
+        DetErrorLog.warn('notifications:380', e, s);
         // Best effort channel setup.
       }
     }
@@ -438,7 +453,8 @@ abstract final class DetNotifications {
         fallbackBody: text,
         silentUpdate: true,
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:442', e, s);
       // Best effort inline reply; avoid leaving a stuck RemoteInput spinner.
       await cancelRoom(roomId);
     }
@@ -463,7 +479,8 @@ abstract final class DetNotifications {
         _pendingEnableAfterSettings = true;
       }
       return opened;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:467', e, s);
       return false;
     }
   }
@@ -483,7 +500,8 @@ abstract final class DetNotifications {
         return await android.areNotificationsEnabled() ?? false;
       }
       return true;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:487', e, s);
       return false;
     }
   }
@@ -502,7 +520,8 @@ abstract final class DetNotifications {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefKey, enabled);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:506', e, s);
       // Preferences are best effort; keep the in-memory value.
     }
     return true;
@@ -559,7 +578,8 @@ abstract final class DetNotifications {
       }
       // Linux and Windows do not gate notifications behind a permission.
       return true;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:563', e, s);
       return false;
     }
   }
@@ -769,7 +789,8 @@ abstract final class DetNotifications {
         payload: roomId,
         notificationDetails: details,
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:773', e, s);
       // A failed notification must never break syncing.
     }
   }
@@ -783,7 +804,9 @@ abstract final class DetNotifications {
     if (_activeRooms.length < 2) {
       try {
         await _plugin.cancel(id: _summaryId);
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.debug('notifications:787', e, s);
+      }
       return;
     }
 
@@ -834,7 +857,8 @@ abstract final class DetNotifications {
         body: summaryText,
         notificationDetails: details,
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:838', e, s);
       // Best effort summary.
     }
   }
@@ -903,7 +927,8 @@ abstract final class DetNotifications {
         payload: callPayload,
         notificationDetails: details,
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:907', e, s);
       // Best effort call alert.
     }
   }
@@ -913,7 +938,9 @@ abstract final class DetNotifications {
     if (!_initialized) return;
     try {
       await _plugin.cancel(id: _callNotificationId);
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('notifications:917', e, s);
+    }
   }
 
   /// Clears any displayed system notification and stacked history for [roomId].
@@ -922,7 +949,8 @@ abstract final class DetNotifications {
     if (!_initialized || roomId.isEmpty) return;
     try {
       await _plugin.cancel(id: roomNotificationId(roomId));
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('notifications:926', e, s);
       // Best effort cleanup.
     }
     await _updateGroupSummary();
@@ -937,7 +965,8 @@ abstract final class DetNotifications {
     if (!_initialized) return;
     try {
       await _plugin.cancelAll();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('notifications:941', e, s);
       // Best effort cleanup.
     }
   }

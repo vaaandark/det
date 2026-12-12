@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/message_outbox.dart';
+
 /// Matrix "image pack" support as used by Element and Cinny
 /// (MSC2545: `im.ponies.user_emotes` / `im.ponies.room_emotes`).
 ///
@@ -278,7 +280,7 @@ class ImagePacks {
 
   /// Sends an `m.sticker` event pointing at the pack image.
   static Future<void> sendSticker(Room room, EmoteImage sticker) {
-    return room.sendEvent({
+    return MessageOutbox.instance.sendEvent(room, {
       'body': sticker.label,
       'url': sticker.url.toString(),
       'info': ?sticker.info,

@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'error_log.dart';
+
 /// Result of downloading an update file locally.
 class DownloadedUpdate {
   const DownloadedUpdate({
@@ -95,7 +97,8 @@ Future<String?> fetchTextDirect(Uri url) async {
       (acc, chunk) => acc..addAll(chunk),
     );
     return utf8.decode(bytes, allowMalformed: true);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('app_updater_io:98', e, s);
     return null;
   } finally {
     client.close(force: true);
@@ -136,7 +139,9 @@ Future<DownloadedUpdate> downloadUpdateAsset({
               entity.path.endsWith('.tar.gz'))) {
         try {
           await entity.delete();
-        } catch (_) {}
+        } on Object catch (e, s) {
+          DetErrorLog.debug('app_updater_io:139', e, s);
+        }
       }
     }
   }
@@ -184,7 +189,8 @@ Future<DownloadedUpdate> downloadUpdateAsset({
       sha256Hex: digestSink.value!.toString().toLowerCase(),
       bytes: received,
     );
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('app_updater_io:187', e, s);
     await sink?.close().catchError((_) {});
     if (await partFile.exists()) {
       await partFile.delete().catchError((_) => partFile);
@@ -201,7 +207,9 @@ Future<void> deleteFileQuietly(String path) async {
     if (await file.exists()) {
       await file.delete();
     }
-  } catch (_) {}
+  } on Object catch (e, s) {
+    DetErrorLog.debug('app_updater_io:204', e, s);
+  }
 }
 
 Future<void> deleteDirQuietly(String path) async {
@@ -210,7 +218,9 @@ Future<void> deleteDirQuietly(String path) async {
     if (await dir.exists()) {
       await dir.delete(recursive: true);
     }
-  } catch (_) {}
+  } on Object catch (e, s) {
+    DetErrorLog.debug('app_updater_io:213', e, s);
+  }
 }
 
 /// Returns true when running as a standalone Windows (`det.exe`) or Linux
@@ -257,10 +267,13 @@ Future<bool> _isDirectoryWritable(String dirPath) async {
     await probe.writeAsString('ok', flush: true);
     await probe.delete();
     return true;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.debug('app_updater_io:260', e, s);
     try {
       if (await probe.exists()) await probe.delete();
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('app_updater_io:263', e, s);
+    }
     return false;
   }
 }
@@ -349,7 +362,8 @@ Future<ExtractedDesktopUpdate> extractDesktopUpdate({
       );
     }
     return ExtractedDesktopUpdate(stageDir: stageDir, payloadRoot: payloadRoot);
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('app_updater_io:352', e, s);
     await deleteDirQuietly(stageDir);
     rethrow;
   }
@@ -579,7 +593,9 @@ Future<void> revealFileInManager(String filePath) async {
         filePath,
       ], mode: ProcessStartMode.detached);
     }
-  } catch (_) {}
+  } on Object catch (e, s) {
+    DetErrorLog.warn('app_updater_io:582', e, s);
+  }
 }
 
 class _DownloadCancelled implements Exception {

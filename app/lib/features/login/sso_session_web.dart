@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:web/web.dart' as web;
 
+import '../../core/error_log.dart';
+
 const _ssoHomeserverKey = 'det_sso_homeserver';
 const _oidcPendingKey = 'det_oidc_pending';
 
@@ -111,6 +113,8 @@ consumeWebOidcCallback() {
         callbackUri: current,
       );
     }
-  } catch (_) {}
+  } on Object catch (e, s) {
+    DetErrorLog.warn('sso_session_web:114', e, s);
+  }
   return null;
 }

@@ -12,6 +12,8 @@ import '../../ui/qr_code.dart';
 import '../../ui/theme.dart';
 import 'crypto_recovery.dart';
 
+import '../../core/error_log.dart';
+
 /// Drives a single in-flight Matrix SAS verification, incoming or outgoing.
 class VerificationPage extends StatefulWidget {
   const VerificationPage({super.key, required this.request});
@@ -128,7 +130,8 @@ class _VerificationPageState extends State<VerificationPage> {
   List<KeyVerificationEmoji> _safeSasEmojis() {
     try {
       return _request.sasEmojis;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('verification_page:131', e, s);
       return const [];
     }
   }
@@ -136,7 +139,8 @@ class _VerificationPageState extends State<VerificationPage> {
   List<int> _safeSasNumbers() {
     try {
       return _request.sasNumbers;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('verification_page:139', e, s);
       return const [];
     }
   }
@@ -146,7 +150,8 @@ class _VerificationPageState extends State<VerificationPage> {
       final raw = _request.qrCode?.qrDataRawBytes;
       if (raw == null || raw.isEmpty) return null;
       return Uint8List.fromList(raw);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('verification_page:149', e, s);
       return null;
     }
   }

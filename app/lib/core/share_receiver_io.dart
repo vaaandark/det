@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'error_log.dart';
+
 Future<Uint8List?> readAndDeleteSharedTempFile(String path) async {
   final file = File(path);
   try {
@@ -8,9 +10,12 @@ Future<Uint8List?> readAndDeleteSharedTempFile(String path) async {
     final bytes = await file.readAsBytes();
     try {
       await file.delete();
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('share_receiver_io:11', e, s);
+    }
     return bytes;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.debug('share_receiver_io:13', e, s);
     return null;
   }
 }

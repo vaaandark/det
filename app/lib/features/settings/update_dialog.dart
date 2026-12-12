@@ -11,6 +11,8 @@ import '../../ui/det_mark.dart';
 import '../../ui/markdown_text.dart';
 import '../../ui/theme.dart';
 
+import '../../core/error_log.dart';
+
 enum _UpdatePhase {
   idle,
   downloading,
@@ -216,7 +218,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
   Future<void> _openReleasePage() async {
     try {
       await launchUrl(_info.htmlUrl, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('update_dialog:219', e, s);
+    }
   }
 
   String _progressText() {

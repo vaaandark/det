@@ -6,6 +6,8 @@ import 'package:matrix/matrix.dart';
 
 import '../ui/format.dart';
 
+import 'error_log.dart';
+
 /// Pure room selection helper for Android Dynamic / Conversation Shortcuts.
 ///
 /// Picks up to [limit] joined, non-space rooms ordered by favourite status
@@ -121,7 +123,8 @@ class ConversationShortcuts {
       }
       _avatarCache[key] = bytes;
       return bytes;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('conversation_shortcuts:124', e, s);
       return null;
     }
   }
@@ -151,7 +154,8 @@ class ConversationShortcuts {
       }
       await _channel.invokeMethod<bool>('publishConversations', payload);
       _lastPublishedFingerprint = fingerprint;
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('conversation_shortcuts:154', e, s);
       // Best effort launcher shortcuts.
     } finally {
       _syncInFlight = false;
@@ -170,7 +174,8 @@ class ConversationShortcuts {
         'isDirectChat': room.isDirectChat,
         'avatarBytes': avatarBytes,
       });
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('conversation_shortcuts:173', e, s);
       // Best effort.
     }
     return avatarBytes;
@@ -183,6 +188,8 @@ class ConversationShortcuts {
     if (!_isAndroid) return;
     try {
       await _channel.invokeMethod<bool>('clearConversations');
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.debug('conversation_shortcuts:186', e, s);
+    }
   }
 }

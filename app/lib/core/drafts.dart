@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_log.dart';
+
 /// Persists unsent composer text per room so users can leave a conversation
 /// and come back without losing half-written messages (matching Element X).
 ///
@@ -43,8 +45,8 @@ class RoomDrafts extends ChangeNotifier {
         }
         if (changed) notifyListeners();
       }
-    } catch (_) {
-      // Ignore corrupt or unavailable preferences; memory drafts still work.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('DraftStore.load', e, s);
     }
   }
 
@@ -98,8 +100,8 @@ class RoomDrafts extends ChangeNotifier {
       } else {
         await prefs.setString(_storageKey, jsonEncode(_drafts));
       }
-    } catch (_) {
-      // Best-effort persistence.
+    } on Object catch (e, s) {
+      DetErrorLog.warn('DraftStore.persist', e, s);
     }
   }
 

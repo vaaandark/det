@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../core/error_log.dart';
+
 /// Matrix MSC3489 / MSC3672 Live Location Beacon event types.
 const String kBeaconInfoEventType = 'org.matrix.msc3672.beacon_info';
 const String kBeaconEventType = 'org.matrix.msc3672.beacon';
@@ -170,7 +172,8 @@ class LiveLocationController extends ChangeNotifier {
         type: kBeaconEventType,
       );
       notifyListeners();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('live_location_service:173', e, s);
       // Keep the session alive and try again on the next interval.
       notifyListeners();
     }
@@ -195,7 +198,8 @@ class LiveLocationController extends ChangeNotifier {
           description: session.description,
         ),
       );
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('live_location_service:198', e, s);
       // Best effort stop state event.
     }
   }
@@ -226,7 +230,9 @@ class LiveLocationController extends ChangeNotifier {
             description: session.description,
           ),
         );
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.warn('live_location_service:229', e, s);
+      }
     }
   }
 

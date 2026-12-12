@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'attachments.dart';
 import 'media_prepare_common.dart';
 
+import '../../core/error_log.dart';
+
 /// Writes raw media [bytes] to a sanitized temporary file safe on Windows,
 /// Linux, and Android and returns a [PreparedMedia] that deletes it on cleanup.
 Future<PreparedMedia> prepareMediaBytes(
@@ -31,7 +33,8 @@ Future<PreparedMedia> prepareMediaBytes(
   return PreparedMedia(Media(path), () async {
     try {
       await File(path).delete();
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.debug('media_prepare_io:34', e, s);
       // The cache cleanup is best effort.
     }
   });

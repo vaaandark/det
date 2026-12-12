@@ -11,6 +11,8 @@ import '../../ui/theme.dart';
 import '../../ui/toast.dart';
 import '../settings/verification_page.dart';
 
+import '../../core/error_log.dart';
+
 /// Shows a member profile & E2EE verification sheet with live device key
 /// status, cross-user SAS verification, DM shortcut, and ignore toggle.
 Future<void> showMemberProfileSheet({
@@ -61,7 +63,8 @@ class _MemberProfileSheetState extends State<_MemberProfileSheet> {
     setState(() => _loadingKeys = true);
     try {
       await _client.updateUserDeviceKeys(additionalUsers: {_member.id});
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('member_profile_sheet:64', e, s);
       // Best-effort refresh; cached keys still render below.
     } finally {
       if (mounted) setState(() => _loadingKeys = false);

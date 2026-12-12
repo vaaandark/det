@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../features/chat/image_packs.dart';
 
+import '../core/error_log.dart';
+
 /// Block + inline Markdown renderer tailored for Matrix chat messages:
 /// fenced code blocks (with copy button), blockquotes, headings, lists,
 /// horizontal rules, bold/italic/strikethrough/inline code, Markdown & bare
@@ -579,7 +581,8 @@ class MarkdownText extends StatelessWidget {
     if (uri == null) return;
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('markdown_text:582', e, s);
       // Ignore: no handler for this scheme.
     }
   }

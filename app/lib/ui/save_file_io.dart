@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/error_log.dart';
+
 const _mediaChannel = MethodChannel('top.vaaandark.det/media_picker');
 
 /// Infers a MIME type from [name] for public Android MediaStore placement
@@ -96,13 +98,16 @@ Future<String?> _trySaveAndroidPublic(String safeName, Uint8List bytes) async {
       'name': safeName,
       'mimeType': inferSaveMimeType(safeName),
     });
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('save_file_io:99', e, s);
     return null;
   } finally {
     if (tempFile != null) {
       try {
         if (await tempFile.exists()) await tempFile.delete();
-      } catch (_) {}
+      } on Object catch (e, s) {
+        DetErrorLog.debug('save_file_io:105', e, s);
+      }
     }
   }
 }

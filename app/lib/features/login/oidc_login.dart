@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/error_log.dart';
+
 /// Parsed OAuth 2.0 / OIDC authorization callback parameters.
 class OidcCallbackParams {
   const OidcCallbackParams({
@@ -29,7 +31,8 @@ OidcCallbackParams parseOidcCallbackParams(Uri uri) {
   if (uri.fragment.isNotEmpty) {
     try {
       params.addAll(Uri.splitQueryString(uri.fragment));
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('oidc_login:32', e, s);
       // Ignore non-query fragments.
     }
   }
@@ -71,7 +74,8 @@ abstract final class OidcClientCache {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       return OidcClientData.fromJson(Map<String, Object?>.from(decoded));
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('oidc_login:74', e, s);
       return null;
     }
   }
@@ -91,7 +95,9 @@ abstract final class OidcClientCache {
           ...data.clientInformation.toJson(),
         }),
       );
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('oidc_login:94', e, s);
+    }
   }
 
   static Future<void> clear({
@@ -102,7 +108,9 @@ abstract final class OidcClientCache {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_cacheKey(issuer, appType, redirectBase));
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('oidc_login:105', e, s);
+    }
   }
 }
 
@@ -116,7 +124,8 @@ Future<GetAuthMetadataResponse?> discoverOidcMetadata(Client client) async {
       return null;
     }
     return meta;
-  } catch (_) {
+  } on Object catch (e, s) {
+    DetErrorLog.warn('oidc_login:119', e, s);
     return null;
   }
 }

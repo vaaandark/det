@@ -4,6 +4,8 @@ import 'package:web/web.dart' as web;
 
 import 'clipboard_paste.dart';
 
+import '../../core/error_log.dart';
+
 Future<List<PastedAttachment>> readClipboardAttachments() async => const [];
 
 void Function() listenWebPaste(
@@ -83,7 +85,8 @@ Future<List<PastedAttachment>> _readWebFiles(List<web.File> files) async {
           ? file.name.trim()
           : pastedImageFilename(mime);
       result.add(PastedAttachment(name: name, bytes: bytes, mimeType: mime));
-    } catch (_) {
+    } on Object catch (e, s) {
+      DetErrorLog.warn('clipboard_paste_web:86', e, s);
       // Skip unreadable entries.
     }
   }

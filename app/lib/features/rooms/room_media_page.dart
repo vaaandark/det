@@ -10,6 +10,8 @@ import '../../ui/toast.dart';
 import '../chat/attachments.dart';
 import '../chat/media_players.dart';
 
+import '../../core/error_log.dart';
+
 /// Filterable gallery of photos, videos, files, and audio clips shared in a
 /// room. Uses the Matrix `Timeline` so both unencrypted and E2EE encrypted
 /// rooms decrypt and paginate identically.
@@ -112,7 +114,9 @@ class _RoomMediaPageState extends State<RoomMediaPage> {
         widget.room.client,
         timeout: const Duration(seconds: 10),
       );
-    } catch (_) {}
+    } on Object catch (e, s) {
+      DetErrorLog.warn('room_media_page:115', e, s);
+    }
     if (!mounted) return;
     if (_timeline == null) {
       await _init();
