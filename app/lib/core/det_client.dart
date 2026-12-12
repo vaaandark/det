@@ -48,6 +48,17 @@ class DetMatrixClient extends Client {
 
   bool suppressStandardSync = false;
 
+  bool _backgroundSyncEnabled = true;
+
+  /// Whether standard SDK background `/v3/sync` looping is currently enabled.
+  bool get isBackgroundSyncEnabled => _backgroundSyncEnabled;
+
+  @override
+  set backgroundSync(bool enable) {
+    _backgroundSyncEnabled = enable;
+    super.backgroundSync = enable;
+  }
+
   @override
   Future<SyncUpdate> sync({
     String? filter,

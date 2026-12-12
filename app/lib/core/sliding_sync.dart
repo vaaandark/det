@@ -287,6 +287,28 @@ class SlidingSyncController extends ChangeNotifier {
   }) async {
     final ctrl = instance;
     if (!identical(ctrl._client, client) || !ctrl.isSlidingSyncActive) {
+      // `Client.oneShotSync()` returns any already-in-flight background
+      // `/v3/sync?timeout=30000` Future without overriding its timeout. When
+      // the caller requests an immediate sync (`timeout == Duration.zero`)
+      // while backgroundSync is active, abort the idle long-poll first so we
+      // never block up to 30 seconds waiting on an empty poll.
+      final wasBackgroundSync = client is DetMatrixClient
+          ? client.isBackgroundSyncEnabled
+          : (identical(ctrl._client, client) && client.isLogged());
+      if (timeout == Duration.zero && wasBackgroundSync) {
+        await client.abortSync();
+        try {
+          await client.oneShotSync(timeout: Duration.zero);
+        } finally {
+          final shouldResumeStandard =
+              client.isLogged() &&
+              (!identical(ctrl._client, client) || !ctrl.isSlidingSyncActive);
+          if (shouldResumeStandard) {
+            client.backgroundSync = true;
+          }
+        }
+        return;
+      }
       await client.oneShotSync(timeout: timeout);
       return;
     }
