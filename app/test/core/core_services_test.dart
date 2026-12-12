@@ -4,6 +4,7 @@ import 'package:det/core/app_lock.dart';
 import 'package:det/core/desktop_platform.dart';
 import 'package:det/core/drafts.dart';
 import 'package:det/core/proxy_config.dart';
+import 'package:det/core/secure_store.dart';
 import 'package:det/core/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Brightness;
@@ -155,8 +156,13 @@ void main() {
   group('AppLockService PIN lifecycle', () {
     test('enables, verifies, rejects wrong PINs, locks on background, and disables cleanly', () async {
       SharedPreferences.setMockInitialValues({});
+      SecureStore.setBackendForTest(MemorySecureKeyValueStore());
+      addTearDown(() {
+        AppLockService.instance.resetForTest();
+        SecureStore.setBackendForTest(null);
+      });
       final lock = AppLockService.instance;
-      lock.resetForTest();
+      lock.resetForTest(pbkdf2Iterations: 1000);
       await lock.ensureLoaded();
       await lock.disable();
       expect(lock.enabled, isFalse);

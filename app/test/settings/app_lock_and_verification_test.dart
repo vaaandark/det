@@ -1,4 +1,5 @@
 import 'package:det/core/app_lock.dart';
+import 'package:det/core/secure_store.dart';
 import 'package:det/features/settings/app_lock_screen.dart';
 import 'package:det/features/settings/verification_page.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,11 +132,13 @@ void main() {
   group('AppLockGate & showAppLockSettingsSheet', () {
     setUp(() {
       SharedPreferences.setMockInitialValues({});
-      AppLockService.instance.resetForTest();
+      SecureStore.setBackendForTest(MemorySecureKeyValueStore());
+      AppLockService.instance.resetForTest(pbkdf2Iterations: 1000);
     });
 
     tearDown(() {
       AppLockService.instance.resetForTest();
+      SecureStore.setBackendForTest(null);
     });
 
     testWidgets(

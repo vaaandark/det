@@ -6,8 +6,8 @@ Security fixes are backported to the latest minor release line only:
 
 | Version | Supported |
 | --- | :---: |
-| `0.3.x` | ✅ |
-| `< 0.3.0` | ❌ |
+| `0.4.x` | ✅ |
+| `< 0.4.0` | ❌ |
 
 ## Reporting a Vulnerability
 
@@ -31,4 +31,4 @@ We aim to acknowledge reports within **72 hours** and coordinate disclosure once
 - **URL Preview SSRF Protection**: Client-side OpenGraph fallback validates URL schemes (`http`/`https` only), resolves host DNS before connecting, blocks loopback, private RFC1918, CGNAT, link-local, and `.local`/`.internal` hosts, and caps downloaded bytes.
 - **Verified In-App Updates**: Release downloads are verified against `SHA256SUMS` before Android APK installation or Windows/Linux staging and atomic replacement.
 - **Log Redaction & Release Signing**: Release builds reduce Matrix SDK logging to `warning` to prevent leaking room IDs, homeserver URLs, or metadata; Android release APKs require signed release keystores verified by `scripts/verify-apk-signing.sh`.
-- **App Lock**: Optional 4–6 digit PIN (salted hash) + OS biometric unlock with configurable background auto-lock timeout.
+- **OS Keystore & App Lock**: Sensitive App Lock PIN verifiers, failed-attempt lockout counters, and per-account session token backups are stored via `flutter_secure_storage` (Android Keystore, iOS/macOS Keychain, Linux `libsecret`, Windows Credential Manager, WebCrypto). Optional 4–6 digit PINs are derived with **PBKDF2-HMAC-SHA256 (100,000 iterations, 128-bit CSPRNG salt)** with persisted exponential lockout backoff (30s–300s), fail-closed storage error handling, and OS biometric unlock.

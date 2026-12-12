@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,17 +77,35 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
   bool _error = false;
   bool _biometricAvailable = false;
   bool _promptedOnce = false;
+  Timer? _cooldownTimer;
 
   @override
   void initState() {
     super.initState();
     _checkBiometrics();
+    _syncCooldownTimer();
   }
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _keyFocus.dispose();
     super.dispose();
+  }
+
+  void _syncCooldownTimer() {
+    _cooldownTimer?.cancel();
+    if (!AppLockService.instance.isLockedOut()) return;
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (!AppLockService.instance.isLockedOut()) {
+        timer.cancel();
+      }
+      setState(() {});
+    });
   }
 
   Future<void> _checkBiometrics() async {
@@ -110,19 +130,24 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
   }
 
   void _addDigit(String digit) {
-    if (_pin.length >= 6) return;
+    if (_pin.length >= 6 || AppLockService.instance.isLockedOut()) return;
     HapticFeedback.selectionClick();
     final next = '$_pin$digit';
     setState(() {
       _pin = next;
       _error = false;
     });
-    if (next.length >= 4 && AppLockService.instance.unlockWithPin(next)) {
+    if (next.length >= 4 &&
+        AppLockService.instance.unlockWithPin(
+          next,
+          recordFailure: next.length == 6,
+        )) {
       HapticFeedback.lightImpact();
       return;
     }
     if (next.length == 6) {
       HapticFeedback.heavyImpact();
+      _syncCooldownTimer();
       setState(() {
         _error = true;
         _pin = '';
@@ -140,9 +165,10 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
   }
 
   void _submit() {
-    if (_pin.length < 4) return;
+    if (_pin.length < 4 || AppLockService.instance.isLockedOut()) return;
     if (!AppLockService.instance.unlockWithPin(_pin)) {
       HapticFeedback.heavyImpact();
+      _syncCooldownTimer();
       setState(() {
         _error = true;
         _pin = '';
@@ -194,14 +220,27 @@ class _PinUnlockOverlayState extends State<_PinUnlockOverlay> {
                     const SizedBox(height: 8),
                     SizedBox(
                       height: 20,
-                      child: _error
-                          ? Text(
-                              context.l10n.appLockWrongPin,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: palette.danger,
-                              ),
-                            )
-                          : null,
+                      child: () {
+                        final remaining = AppLockService.instance
+                            .remainingLockout();
+                        if (remaining > Duration.zero) {
+                          return Text(
+                            '${context.l10n.appLockWrongPin} (${remaining.inSeconds + 1}s)',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.danger,
+                            ),
+                          );
+                        }
+                        if (_error) {
+                          return Text(
+                            context.l10n.appLockWrongPin,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.danger,
+                            ),
+                          );
+                        }
+                        return null;
+                      }(),
                     ),
                     const SizedBox(height: 14),
                     _NumericPad(

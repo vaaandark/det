@@ -13,6 +13,7 @@ import 'core/desktop_platform.dart';
 import 'core/det_client.dart';
 import 'core/network_monitor.dart';
 import 'core/notifications.dart';
+import 'core/secure_store.dart';
 import 'core/settings.dart';
 import 'core/sliding_sync.dart';
 import 'l10n/app_localizations.dart';
@@ -25,7 +26,7 @@ import 'features/settings/app_lock_screen.dart';
 import 'ui/det_mark.dart';
 import 'ui/theme.dart';
 
-const String detVersion = '0.3.0';
+const String detVersion = '0.4.0';
 
 /// Owns the active [Client] and swaps it when the user changes accounts.
 class DetRoot extends StatefulWidget {
@@ -146,6 +147,10 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
           homeserver: client.homeserver?.toString() ?? '',
         );
         widget.manager.upsert(account);
+        final token = client.accessToken;
+        if (token != null && token.isNotEmpty) {
+          unawaited(SecureStore.storeSessionToken(account.id, token));
+        }
       }
 
       _loginSub = client.onLoginStateChanged.stream.listen((state) {
@@ -195,9 +200,14 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
         widget.manager.upsert(updated);
         setState(() => _account = updated);
       }
+      final token = client.accessToken;
+      if (token != null && token.isNotEmpty) {
+        unawaited(SecureStore.storeSessionToken(updated.id, token));
+      }
     } else if (state == LoginState.loggedOut) {
       final current = _account;
       if (current == null || !current.registered) return;
+      unawaited(SecureStore.deleteSessionToken(current.id));
       widget.manager.remove(current.id);
       _afterLogout(loggedOutId: current.id);
     }

@@ -13,6 +13,7 @@ import 'package:det/core/notifications.dart';
 import 'package:det/core/proxy_config.dart';
 import 'package:det/core/push_service_io.dart';
 import 'package:det/core/qr_scanner.dart';
+import 'package:det/core/secure_store.dart';
 import 'package:det/core/settings.dart';
 import 'package:det/core/share_receiver.dart';
 import 'package:det/core/temp_cleanup_io.dart';
@@ -1768,8 +1769,13 @@ void main() {
     'AppLockService hashes PIN with salt, enforces timeout, and unlocks',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
+      SecureStore.setBackendForTest(MemorySecureKeyValueStore());
       final lock = AppLockService.instance;
-      lock.resetForTest();
+      lock.resetForTest(pbkdf2Iterations: 1000);
+      addTearDown(() {
+        lock.resetForTest();
+        SecureStore.setBackendForTest(null);
+      });
       await lock.ensureLoaded();
       expect(lock.enabled, isFalse);
       expect(lock.locked, isFalse);
@@ -1804,12 +1810,16 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    SecureStore.setBackendForTest(MemorySecureKeyValueStore());
     final lock = AppLockService.instance;
-    lock.resetForTest();
+    lock.resetForTest(pbkdf2Iterations: 1000);
     await lock.ensureLoaded();
     await lock.setPin('2468');
     lock.lockNow();
-    addTearDown(lock.resetForTest);
+    addTearDown(() {
+      lock.resetForTest();
+      SecureStore.setBackendForTest(null);
+    });
 
     await tester.pumpWidget(
       MaterialApp(
@@ -2895,10 +2905,14 @@ void main() {
     'AppLockGate unlock screen fits landscape mobile without overflow or keypad jump',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      AppLockService.instance.resetForTest();
+      SecureStore.setBackendForTest(MemorySecureKeyValueStore());
+      AppLockService.instance.resetForTest(pbkdf2Iterations: 1000);
       await AppLockService.instance.setPin('123456');
       AppLockService.instance.lockNow();
-      addTearDown(AppLockService.instance.resetForTest);
+      addTearDown(() {
+        AppLockService.instance.resetForTest();
+        SecureStore.setBackendForTest(null);
+      });
 
       // Portrait: keypad stays at the exact same vertical offset after typing 4 digits.
       tester.view.physicalSize = const Size(390, 844);
