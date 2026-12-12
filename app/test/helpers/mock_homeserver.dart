@@ -59,6 +59,13 @@ class MockMatrixHomeserver {
   /// Page size used by `POST /_matrix/client/v3/search` pagination.
   int searchPageSize = 30;
 
+  /// When > 0, the next N `PUT /send/` calls commit the event on the server
+  /// (bound to `txid`) and then return HTTP 503 to simulate a dropped response.
+  int dropSendResponseAfterCommitCount = 0;
+
+  final Map<String, String> _txidToEventId = <String, String>{};
+  final List<String> sentTxids = <String>[];
+
   int slidingSyncCount = 0;
   int standardSyncCount = 0;
   int _eventSeq = 100;
@@ -497,8 +504,16 @@ class MockMatrixHomeserver {
     if (sendMatch != null && request.method == 'PUT') {
       final rid = Uri.decodeComponent(sendMatch.group(1)!);
       final type = Uri.decodeComponent(sendMatch.group(2)!);
+      final txid = Uri.decodeComponent(sendMatch.group(3)!);
+      sentTxids.add(txid);
+      final txKey = '$rid|$type|$txid';
+      final existingEventId = _txidToEventId[txKey];
+      if (existingEventId != null) {
+        return _json({'event_id': existingEventId});
+      }
       final content = (jsonDecode(bodyText) as Map).cast<String, Object?>();
       final eventId = '\$sent_${++_eventSeq}';
+      _txidToEventId[txKey] = eventId;
       final ev = <String, Object?>{
         'type': type,
         'event_id': eventId,
@@ -510,6 +525,13 @@ class MockMatrixHomeserver {
       roomTimelines.putIfAbsent(rid, () => []).add(ev);
       if (content['body'] is String) {
         sentMessages.add(content['body'] as String);
+      }
+      if (dropSendResponseAfterCommitCount > 0) {
+        dropSendResponseAfterCommitCount--;
+        return _json({
+          'errcode': 'M_UNKNOWN',
+          'error': 'Simulated dropped response after commit',
+        }, status: 503);
       }
       return _json({'event_id': eventId});
     }
