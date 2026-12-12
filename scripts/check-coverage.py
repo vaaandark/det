@@ -114,6 +114,7 @@ def format_markdown(
     overall: FileCoverage,
     files: list[FileCoverage],
     excluded_count: int,
+    module_gates: list[tuple[str, float]] | None = None,
 ) -> str:
     lines = [
         "## det Test Coverage Report",
@@ -129,6 +130,27 @@ def format_markdown(
     lines.append(
         f"| **TOTAL** | **{overall.hit}** | **{overall.found}** | **{overall.pct:.1f}%** |"
     )
+
+    if module_gates:
+        by_path = {f.path: f for f in files}
+        lines.extend(
+            [
+                "",
+                "### Critical Module Coverage Gates (Crypto / Sync / Updater / Outbox)",
+                "",
+                "| Module | Covered / Total | Coverage | Floor | Status |",
+                "| --- | ---: | ---: | ---: | :---: |",
+            ]
+        )
+        for mod_path, min_pct in module_gates:
+            fc = by_path.get(mod_path)
+            if fc is None:
+                lines.append(f"| `{mod_path}` | missing | 0.0% | {min_pct:.1f}% | FAIL |")
+            else:
+                status = "PASS" if fc.pct >= min_pct else "FAIL"
+                lines.append(
+                    f"| `{mod_path}` | {fc.hit} / {fc.found} | **{fc.pct:.1f}%** | {min_pct:.1f}% | {status} |"
+                )
 
     lowest = sorted(
         [f for f in files if f.found >= 50],
@@ -148,6 +170,16 @@ def format_markdown(
             lines.append(f"| `{fc.path}` | {fc.hit} / {fc.found} | {fc.pct:.1f}% |")
     lines.append("")
     return "\n".join(lines)
+
+
+def parse_module_gates(raw_specs: list[str]) -> list[tuple[str, float]]:
+    gates: list[tuple[str, float]] = []
+    for spec in raw_specs:
+        if "=" not in spec:
+            raise ValueError(f"Invalid --min-module spec '{spec}' (expected path=percent)")
+        path, pct_str = spec.split("=", 1)
+        gates.append((normalize_path(path.strip()), float(pct_str.strip())))
+    return gates
 
 
 def run_self_test() -> int:
@@ -179,8 +211,17 @@ end_of_record
         assert layers["core"].hit == 3 and layers["core"].found == 4
         assert layers["ui"].hit == 2 and layers["ui"].found == 2
         assert overall.hit == 5 and overall.found == 6
-        md = format_markdown(layers, overall, files, excluded)
+        md = format_markdown(
+            layers,
+            overall,
+            files,
+            excluded,
+            module_gates=[("core/sliding_sync.dart", 70.0)],
+        )
         assert "83.3%" in md
+        assert "Critical Module Coverage Gates" in md
+        assert "core/sliding_sync.dart" in md
+        assert parse_module_gates(["lib/core/app_lock.dart=70"]) == [("core/app_lock.dart", 70.0)]
         print("check-coverage.py self-test: PASSED")
         return 0
     finally:
@@ -193,6 +234,12 @@ def main() -> int:
     parser.add_argument("--min-overall", type=float, default=0.0, help="Minimum overall line coverage percent")
     parser.add_argument("--min-core", type=float, default=0.0, help="Minimum core/ line coverage percent")
     parser.add_argument("--min-ui", type=float, default=0.0, help="Minimum ui/ line coverage percent")
+    parser.add_argument(
+        "--min-module",
+        action="append",
+        default=[],
+        help="Critical per-file coverage floor formatted as path=percent (repeatable)",
+    )
     parser.add_argument("--self-test", action="store_true", help="Run built-in unit self-test")
     args = parser.parse_args()
 
@@ -203,9 +250,10 @@ def main() -> int:
         print(f"ERROR: coverage file not found: {args.lcov}", file=sys.stderr)
         return 2
 
+    module_gates = parse_module_gates(args.min_module)
     files, excluded = parse_lcov(args.lcov)
     layers, overall = summarize(files)
-    md = format_markdown(layers, overall, files, excluded)
+    md = format_markdown(layers, overall, files, excluded, module_gates=module_gates)
     print(md)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -222,6 +270,14 @@ def main() -> int:
     ui_cov = layers.get("ui")
     if ui_cov and ui_cov.pct < args.min_ui:
         failures.append(f"ui {ui_cov.pct:.1f}% < {args.min_ui:.1f}%")
+
+    by_path = {f.path: f for f in files}
+    for mod_path, min_pct in module_gates:
+        fc = by_path.get(mod_path)
+        if fc is None:
+            failures.append(f"{mod_path} missing from LCOV (min {min_pct:.1f}%)")
+        elif fc.pct < min_pct:
+            failures.append(f"{mod_path} {fc.pct:.1f}% < {min_pct:.1f}%")
 
     if failures:
         print("COVERAGE GATE FAILED: " + ", ".join(failures), file=sys.stderr)
