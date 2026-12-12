@@ -140,6 +140,36 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
         return;
       }
 
+      // If the SDK database lost its session (e.g. cache reset) for a known
+      // account, restore from the OS keystore backup vaulted in SecureStore.
+      if (!client.isLogged() &&
+          account.registered &&
+          account.homeserver.isNotEmpty) {
+        final vaultedToken = await SecureStore.readSessionToken(account.id);
+        final vaultedDeviceId = await SecureStore.readSessionDeviceId(
+          account.id,
+        );
+        final hsUri = Uri.tryParse(account.homeserver);
+        if (vaultedToken != null &&
+            vaultedToken.isNotEmpty &&
+            vaultedDeviceId != null &&
+            vaultedDeviceId.isNotEmpty &&
+            hsUri != null) {
+          await client.init(
+            newToken: vaultedToken,
+            newUserID: UserId(account.userId),
+            newHomeserver: hsUri,
+            newDeviceID: DeviceId(vaultedDeviceId),
+            newDeviceName: DetClient.clientName,
+            waitForFirstSync: false,
+          );
+          if (!mounted) {
+            await client.dispose();
+            return;
+          }
+        }
+      }
+
       if (client.isLogged()) {
         account = Account(
           id: account.id,
@@ -149,7 +179,13 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
         widget.manager.upsert(account);
         final token = client.accessToken;
         if (token != null && token.isNotEmpty) {
-          unawaited(SecureStore.storeSessionToken(account.id, token));
+          unawaited(
+            SecureStore.storeSessionToken(
+              account.id,
+              token,
+              deviceId: client.deviceID,
+            ),
+          );
         }
       }
 
@@ -202,7 +238,13 @@ class _DetRootState extends State<DetRoot> with WidgetsBindingObserver {
       }
       final token = client.accessToken;
       if (token != null && token.isNotEmpty) {
-        unawaited(SecureStore.storeSessionToken(updated.id, token));
+        unawaited(
+          SecureStore.storeSessionToken(
+            updated.id,
+            token,
+            deviceId: client.deviceID,
+          ),
+        );
       }
     } else if (state == LoginState.loggedOut) {
       final current = _account;

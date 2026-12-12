@@ -74,19 +74,29 @@ void main() {
       SecureStore.setBackendForTest(null);
     });
 
-    test('stores, reads, and deletes per-account session tokens', () async {
-      expect(await SecureStore.readSessionToken('default'), isNull);
-      expect(
-        await SecureStore.storeSessionToken('default', 'syt_secret_token_123'),
-        isTrue,
-      );
-      expect(
-        await SecureStore.readSessionToken('default'),
-        'syt_secret_token_123',
-      );
-      await SecureStore.deleteSessionToken('default');
-      expect(await SecureStore.readSessionToken('default'), isNull);
-    });
+    test(
+      'stores, reads, and deletes per-account session tokens and deviceIds',
+      () async {
+        expect(await SecureStore.readSessionToken('default'), isNull);
+        expect(await SecureStore.readSessionDeviceId('default'), isNull);
+        expect(
+          await SecureStore.storeSessionToken(
+            'default',
+            'syt_secret_token_123',
+            deviceId: 'DEV_TEST_01',
+          ),
+          isTrue,
+        );
+        expect(
+          await SecureStore.readSessionToken('default'),
+          'syt_secret_token_123',
+        );
+        expect(await SecureStore.readSessionDeviceId('default'), 'DEV_TEST_01');
+        await SecureStore.deleteSessionToken('default');
+        expect(await SecureStore.readSessionToken('default'), isNull);
+        expect(await SecureStore.readSessionDeviceId('default'), isNull);
+      },
+    );
 
     test('handles keystore failures gracefully without crashing', () async {
       store.throwOnWrite = true;
