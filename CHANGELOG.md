@@ -2,6 +2,18 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-12
+
+### Security & Supply Chain
+- **SLSA Build Provenance Attestations**: All official `v0.4.1+` release artifacts now include GitHub SLSA / Sigstore build provenance attestations (`actions/attest-build-provenance`, verifiable with `gh attestation verify`).
+- **Immutable CI Supply Chain**: Pinned every GitHub Action in `.github/workflows/build.yml` to full 40-character commit SHAs, pinned the Rust toolchain to `1.100.1`, and removed the mutable `latest` snapshot prerelease so `releases/latest` only points to verified tagged releases.
+- **Real Rust `vodozemac` Megolm Key File Roundtrip in CI**: Added live end-to-end `exportClientRoomKeys` → `decryptMegolmKeyFile` (wrong-passphrase rejection + real AES-256-CTR decrypt) → `importClientRoomKeys` verification using the compiled native `vodozemac` library in the `real synapse interop` release gate.
+
+### Architecture & Quality
+- **Decoupled `RoomListController`**: Extracted standalone, widget-free `RoomListController` (recursive Space membership with cycle guard, Space unread aggregation, filter/query matching, invite-first sorting, and section partitioning) with dedicated unit tests, and split `room_list_page.dart` from 4,020 lines down to ~1,200 lines.
+- **Critical-Module Coverage Gates**: Added per-module LCOV floors (`--min-module`) covering `app_lock`, `secure_store`, `message_outbox`, `sliding_sync`, `sliding_sync_translator`, `app_updater`, `megolm_key_file`, `crypto_recovery`, and `room_list_controller`.
+- **Artifact-Verified Documentation Claims**: Aligned `README.md`, `docs/cinny-parity.md`, and `docs/protocol-support.md` with actual shipping behavior (Web = JS + CanvasKit + `vodozemac` Wasm; MatrixRTC = 🟡 handoff; SQLCipher = ⬜), documented SDK upgrade debt (`TODO(sdk-debt)`), and added `scripts/check-claims.py` (including built `app/build/web` bundle verification in CI).
+
 ## [0.4.0] - 2026-12-12
 
 ### Security
