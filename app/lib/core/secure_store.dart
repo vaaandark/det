@@ -93,6 +93,9 @@ class SecureStore {
   static String _sessionTokenKey(String accountId) =>
       'det.session.accessToken.$accountId';
 
+  static String _sessionDeviceKey(String accountId) =>
+      'det.session.deviceId.$accountId';
+
   static Future<String?> read(String key) => _store.read(key);
 
   static Future<void> write(String key, String value) =>
@@ -100,17 +103,22 @@ class SecureStore {
 
   static Future<void> delete(String key) => _store.delete(key);
 
-  /// Vaults [accessToken] for [accountId] in the platform keystore.
+  /// Vaults [accessToken] (and optional [deviceId]) for [accountId] in the
+  /// platform keystore so sessions can recover if the local cache is cleared.
   ///
   /// Logs a warning rather than crashing if the host OS lacks an active
   /// keyring daemon (for example, headless Linux environments).
   static Future<bool> storeSessionToken(
     String accountId,
-    String accessToken,
-  ) async {
+    String accessToken, {
+    String? deviceId,
+  }) async {
     if (accountId.isEmpty || accessToken.isEmpty) return false;
     try {
       await _store.write(_sessionTokenKey(accountId), accessToken);
+      if (deviceId != null && deviceId.isNotEmpty) {
+        await _store.write(_sessionDeviceKey(accountId), deviceId);
+      }
       return true;
     } on Exception catch (e, s) {
       Logs().w(
@@ -151,11 +159,34 @@ class SecureStore {
     }
   }
 
-  /// Removes the vaulted session access token for [accountId] on logout.
+  /// Reads the vaulted device ID for [accountId], if present.
+  static Future<String?> readSessionDeviceId(String accountId) async {
+    if (accountId.isEmpty) return null;
+    try {
+      return await _store.read(_sessionDeviceKey(accountId));
+    } on Exception catch (e, s) {
+      Logs().w(
+        'SecureStore: failed to read session deviceId for $accountId',
+        e,
+        s,
+      );
+      return null;
+    } on Error catch (e, s) {
+      Logs().w(
+        'SecureStore: platform error reading session deviceId for $accountId',
+        e,
+        s,
+      );
+      return null;
+    }
+  }
+
+  /// Removes the vaulted session credentials for [accountId] on logout.
   static Future<void> deleteSessionToken(String accountId) async {
     if (accountId.isEmpty) return;
     try {
       await _store.delete(_sessionTokenKey(accountId));
+      await _store.delete(_sessionDeviceKey(accountId));
     } on Exception catch (e, s) {
       Logs().w(
         'SecureStore: failed to delete session token for $accountId',
