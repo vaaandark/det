@@ -73,7 +73,8 @@ jobs:
             --min-module core/sliding_sync_translator.dart=90 \
             --min-module core/app_updater.dart=65 \
             --min-module features/settings/megolm_key_file.dart=65 \
-            --min-module features/settings/crypto_recovery.dart=65
+            --min-module features/settings/crypto_recovery.dart=65 \
+            --min-module features/rooms/room_list_controller.dart=80
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -324,6 +325,8 @@ jobs:
           flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href /
           BUILD_ID="${GITHUB_SHA:0:8}"
           sed -i "s|__DET_BUILD_ID__|${BUILD_ID}|g" build/web/index.html
+      - name: Verify web bundle artifact matches documentation claims
+        run: python3 scripts/check-claims.py --web-build-dir app/build/web
       - name: Package
         run: cd app/build/web && zip -qr "$GITHUB_WORKSPACE/det-web.zip" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
