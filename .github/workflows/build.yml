@@ -81,11 +81,20 @@ jobs:
   interop:
     name: real synapse interop
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Start ephemeral Matrix Synapse
         run: ./scripts/start-synapse-interop.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .vodozemac-target
+          key: vodozemac-interop-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: vodozemac-interop-
       - uses: subosito/flutter-action@v2
         with:
           flutter-version-file: .flutter-version
@@ -95,10 +104,13 @@ jobs:
         run: |
           flutter pub get
           flutter gen-l10n
-      - name: Run live Synapse interoperability suite
+      - name: Build native vodozemac library for live E2EE
+        run: ./scripts/build-vodozemac-linux.sh
+      - name: Run live Synapse interoperability suite (incl. E2EE)
         working-directory: app
         env:
           DET_INTEROP_HOMESERVER: http://127.0.0.1:8008
+          DET_VODOZEMAC_LIB: ${{ github.workspace }}/.vodozemac-target/release/
         run: flutter test --reporter expanded test/interop/synapse_interop_test.dart
       - name: Dump Synapse logs on failure
         if: failure()
