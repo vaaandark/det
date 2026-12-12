@@ -43,6 +43,7 @@ import '../search/search_page.dart';
 import 'command_palette.dart';
 import 'explore_page.dart';
 import 'room_info_page.dart';
+import 'room_list_controller.dart';
 import 'space_lobby_page.dart';
 import 'start_dm_dialog.dart';
 import '../settings/dev_tools_page.dart';
@@ -133,23 +134,26 @@ class _RoomListPageState extends State<RoomListPage> {
   Timer? _shortcutsSyncTimer;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  String _query = '';
+  late final RoomListController _controller = RoomListController(widget.client);
   bool _togglingNotifications = false;
-  _RoomFilter? _filter;
   final Map<String, int> _lastCounts = {};
   bool _seeded = false;
   bool _paletteOpen = false;
   bool _restoredLastRoom = false;
-  bool _lowPriorityExpanded = false;
   String? _deferredOpenRoomId;
   AppUpdateInfo? _availableUpdate;
   bool _checkingUpdates = false;
   static bool _startupUpdateChecked = false;
   static const _lastRoomPref = 'ui.lastRoom';
 
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onControllerChanged);
     DetNotifications.onOpenRoom = _openRoomById;
     DetNotifications.onMarkRoomRead = _markRoomReadById;
     DetNotifications.onReplyRoom = _replyToRoomFromNotification;
@@ -200,6 +204,8 @@ class _RoomListPageState extends State<RoomListPage> {
 
   @override
   void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     RoomDrafts.instance.removeListener(_onDraftsChanged);
     ShareReceiver.instance.removeListener(_handleIncomingShare);
@@ -516,106 +522,30 @@ class _RoomListPageState extends State<RoomListPage> {
     });
   }
 
-  List<Room> get _spaces {
-    final spaces =
-        widget.client.rooms
-            .where((room) => room.isSpace && room.membership == Membership.join)
-            .toList()
-          ..sort(
-            (a, b) =>
-                roomName(a).toLowerCase().compareTo(roomName(b).toLowerCase()),
-          );
-    return spaces;
-  }
+  List<Room> get _spaces => _controller.spaces;
 
-  Room? get _selectedSpace {
-    final id = _selectedSpaceId;
-    if (id == null) return null;
-    final room = widget.client.getRoomById(RoomId(id));
-    if (room == null || !room.isSpace || room.membership != Membership.join) {
-      return null;
-    }
-    return room;
-  }
+  Room? get _selectedSpace => _controller.selectedSpace;
 
-  bool _spaceHasUnread(Room space) {
-    for (final room in widget.client.rooms) {
-      if (room.isSpace) continue;
-      if (room.pushRuleState == PushRuleState.dontNotify) continue;
-      if (room.notificationCount <= 0 && !room.markedUnread) continue;
-      if (_roomInSpace(room, space.id, <String>{})) return true;
-    }
-    return false;
-  }
+  bool _spaceHasUnread(Room space) => _controller.spaceHasUnread(space);
 
-  bool _roomInSpace(Room room, String spaceId, Set<String> seen) {
-    if (!seen.add(spaceId)) return false;
-    final space = widget.client.getRoomById(RoomId(spaceId));
-    if (space == null || !space.isSpace) return false;
-    for (final child in space.spaceChildren) {
-      final id = child.roomId;
-      if (id == null) continue;
-      if (id == room.id) return true;
-      final childRoom = widget.client.getRoomById(RoomId(id));
-      if (childRoom != null && childRoom.isSpace) {
-        if (_roomInSpace(room, id, seen)) return true;
-      }
-    }
-    return false;
-  }
+  bool _roomInSpace(Room room, String spaceId, Set<String> seen) =>
+      _controller.roomInSpace(room, spaceId, seen);
 
-  List<({String roomId, List<String> via})> _unjoinedChildren() {
-    final space = _selectedSpace;
-    if (space == null) return const [];
-    final result = <({String roomId, List<String> via})>[];
-    for (final child in space.spaceChildren) {
-      final id = child.roomId;
-      if (id == null) continue;
-      if (widget.client.getRoomById(RoomId(id)) != null) continue;
-      result.add((roomId: id, via: child.via));
-    }
-    return result;
-  }
-
-  bool _matchesFilter(Room room) {
-    return switch (_filter) {
-      null => true,
-      _RoomFilter.unread =>
-        room.isUnread ||
-            room.notificationCount > 0 ||
-            room.membership == Membership.invite,
-      _RoomFilter.favorites => room.isFavourite,
-      _RoomFilter.people => room.isDirectChat,
-      _RoomFilter.rooms => !room.isDirectChat,
-    };
-  }
-
-  int _unreadRoomCount(Room? space) {
-    var count = 0;
-    for (final room in widget.client.rooms) {
-      if (room.isSpace) continue;
-      if (space != null && !_roomInSpace(room, space.id, <String>{})) continue;
-      if (room.isUnread ||
-          room.notificationCount > 0 ||
-          room.membership == Membership.invite) {
-        count++;
-      }
-    }
-    return count;
-  }
+  List<({String roomId, List<String> via})> _unjoinedChildren() =>
+      _controller.unjoinedChildren();
 
   Widget _filterBar(BuildContext context, Room? space) {
     final palette = context.det;
-    final unreadRooms = _unreadRoomCount(space);
-    final items = <(_RoomFilter, String, int?)>[
+    final unreadRooms = _controller.unreadRoomCount(space);
+    final items = <(RoomListFilter, String, int?)>[
       (
-        _RoomFilter.unread,
+        RoomListFilter.unread,
         context.l10n.filterUnread,
         unreadRooms > 0 ? unreadRooms : null,
       ),
-      (_RoomFilter.favorites, context.l10n.filterFavorites, null),
-      (_RoomFilter.people, context.l10n.filterPeople, null),
-      (_RoomFilter.rooms, context.l10n.filterRooms, null),
+      (RoomListFilter.favorites, context.l10n.filterFavorites, null),
+      (RoomListFilter.people, context.l10n.filterPeople, null),
+      (RoomListFilter.rooms, context.l10n.filterRooms, null),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
@@ -627,7 +557,7 @@ class _RoomListPageState extends State<RoomListPage> {
           separatorBuilder: (_, _) => const SizedBox(width: 4),
           itemBuilder: (context, index) {
             final (value, label, badge) = items[index];
-            final active = _filter == value;
+            final active = _controller.filter == value;
             return Material(
               color: active
                   ? palette.accent.withValues(alpha: 0.16)
@@ -635,9 +565,7 @@ class _RoomListPageState extends State<RoomListPage> {
               borderRadius: BorderRadius.circular(15),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => setState(() {
-                  _filter = active ? null : value;
-                }),
+                onTap: () => _controller.toggleFilter(value),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7.5),
                   alignment: Alignment.center,
@@ -698,41 +626,7 @@ class _RoomListPageState extends State<RoomListPage> {
     );
   }
 
-  List<Room> _visibleRooms() {
-    final query = _query.trim().toLowerCase();
-    final space = _selectedSpace;
-    final rooms = widget.client.rooms.where((room) {
-      if (room.isSpace) return false;
-      if (space != null && !_roomInSpace(room, space.id, <String>{})) {
-        return false;
-      }
-      if (!_matchesFilter(room)) return false;
-      if (query.isEmpty) return true;
-      final dmPeer = room.directChatMatrixID;
-      return roomName(room).toLowerCase().contains(query) ||
-          room.id.toLowerCase().contains(query) ||
-          (room.canonicalAlias.isValid &&
-              room.canonicalAlias.toString().toLowerCase().contains(query)) ||
-          (dmPeer != null && dmPeer.toLowerCase().contains(query));
-    }).toList();
-
-    if (rooms.length > 1) {
-      final sortKeys = <String, (int, int)>{
-        for (final r in rooms)
-          r.id: (
-            r.membership == Membership.invite ? 1 : 0,
-            r.latestEventReceivedTime.millisecondsSinceEpoch,
-          ),
-      };
-      rooms.sort((a, b) {
-        final ka = sortKeys[a.id]!;
-        final kb = sortKeys[b.id]!;
-        if (ka.$1 != kb.$1) return kb.$1 - ka.$1;
-        return kb.$2.compareTo(ka.$2);
-      });
-    }
-    return rooms;
-  }
+  List<Room> _visibleRooms() => _controller.visibleRooms();
 
   /// Builds lightweight item descriptors (section header widget, [Room], or
   /// unjoined child record) so `ListView.builder` lazily instantiates
@@ -744,21 +638,11 @@ class _RoomListPageState extends State<RoomListPage> {
     List<({String roomId, List<String> via})> unjoined,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final favorites = <Room>[];
-    final lowPriority = <Room>[];
-    final directMessages = <Room>[];
-    final groupRooms = <Room>[];
-    for (final room in rooms) {
-      if (room.isFavourite) {
-        favorites.add(room);
-      } else if (room.isLowPriority) {
-        lowPriority.add(room);
-      } else if (room.isDirectChat) {
-        directMessages.add(room);
-      } else {
-        groupRooms.add(room);
-      }
-    }
+    final sections = _controller.partitionRooms(rooms);
+    final favorites = sections.favorites;
+    final lowPriority = sections.lowPriority;
+    final directMessages = sections.directMessages;
+    final groupRooms = sections.groupRooms;
     final items = <Object>[];
 
     Widget header(
@@ -836,23 +720,21 @@ class _RoomListPageState extends State<RoomListPage> {
       items.addAll(groupRooms);
     }
     if (lowPriority.isNotEmpty) {
-      final unread = lowPriority.fold<int>(
-        0,
-        (sum, room) => sum + room.notificationCount,
-      );
+      final unread = sections.lowPriorityUnreadCount;
       items.add(
         header(
           context.l10n.lowPriority,
-          icon: _lowPriorityExpanded ? Icons.expand_less : Icons.expand_more,
+          icon: _controller.lowPriorityExpanded
+              ? Icons.expand_less
+              : Icons.expand_more,
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [if (unread > 0) _Badge(count: unread)],
           ),
-          onTap: () =>
-              setState(() => _lowPriorityExpanded = !_lowPriorityExpanded),
+          onTap: _controller.toggleLowPriorityExpanded,
         ),
       );
-      if (_lowPriorityExpanded) {
+      if (_controller.lowPriorityExpanded) {
         items.addAll(lowPriority);
       }
     }
@@ -864,7 +746,6 @@ class _RoomListPageState extends State<RoomListPage> {
   }
 
   Room? _selectedRoom;
-  String? _selectedSpaceId;
 
   bool _isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
 
@@ -1021,9 +902,9 @@ class _RoomListPageState extends State<RoomListPage> {
               child: CallbackShortcuts(
                 bindings: {
                   const SingleActivator(LogicalKeyboardKey.escape): () {
-                    if (_query.isNotEmpty) {
+                    if (_controller.query.isNotEmpty) {
                       _searchController.clear();
-                      setState(() => _query = '');
+                      _controller.clearQuery();
                     }
                     _searchFocusNode.unfocus();
                   },
@@ -1032,7 +913,7 @@ class _RoomListPageState extends State<RoomListPage> {
                   controller: _searchController,
                   focusNode: _searchFocusNode,
                   textInputAction: TextInputAction.search,
-                  onChanged: (value) => setState(() => _query = value),
+                  onChanged: _controller.setQuery,
                   onSubmitted: (_) {
                     if (rooms.isNotEmpty) {
                       _openRoom(rooms.first);
@@ -1048,12 +929,12 @@ class _RoomListPageState extends State<RoomListPage> {
                       size: 18,
                       color: palette.textDim,
                     ),
-                    suffixIcon: _query.isNotEmpty
+                    suffixIcon: _controller.query.isNotEmpty
                         ? IconButton(
                             tooltip: context.l10n.close,
                             onPressed: () {
                               _searchController.clear();
-                              setState(() => _query = '');
+                              _controller.clearQuery();
                             },
                             icon: Icon(
                               Icons.close,
@@ -1113,11 +994,11 @@ class _RoomListPageState extends State<RoomListPage> {
                         SizedBox(
                           height: MediaQuery.sizeOf(context).height * 0.55,
                           child: _EmptyState(
-                            hasQuery: _query.trim().isNotEmpty,
-                            hasFilter: _filter != null,
+                            hasQuery: _controller.query.trim().isNotEmpty,
+                            hasFilter: _controller.filter != null,
                             spaceSelected: space != null,
-                            onClearFilter: _filter != null
-                                ? () => setState(() => _filter = null)
+                            onClearFilter: _controller.filter != null
+                                ? () => _controller.setFilter(null)
                                 : null,
                           ),
                         ),
@@ -1292,19 +1173,14 @@ class _RoomListPageState extends State<RoomListPage> {
   @override
   Widget build(BuildContext context) {
     if (!_isWide(context)) {
-      final canResetMobileState =
-          _query.isNotEmpty || _filter != null || _selectedSpaceId != null;
+      final canResetMobileState = _controller.hasActiveViewModifiers;
       return PopScope(
         canPop: !canResetMobileState,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          if (_query.isNotEmpty) {
+          final hadQuery = _controller.query.isNotEmpty;
+          if (_controller.popActiveModifier() && hadQuery) {
             _searchController.clear();
-            setState(() => _query = '');
-          } else if (_filter != null) {
-            setState(() => _filter = null);
-          } else if (_selectedSpaceId != null) {
-            setState(() => _selectedSpaceId = null);
           }
         },
         child: Scaffold(body: SafeArea(child: _listPane(context, wide: false))),

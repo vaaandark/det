@@ -13,7 +13,7 @@ extension _RoomListSpaces on _RoomListPageState {
             label: context.l10n.home,
             icon: Icons.home_outlined,
             selected: _selectedSpace == null,
-            onTap: () => _updateState(() => _selectedSpaceId = null),
+            onTap: () => _controller.selectSpace(null),
           ),
           for (final space in spaces)
             _SpacePill(
@@ -21,7 +21,7 @@ extension _RoomListSpaces on _RoomListPageState {
               space: space,
               selected: _selectedSpace?.id == space.id,
               hasUnread: _spaceHasUnread(space),
-              onTap: () => _updateState(() => _selectedSpaceId = space.id),
+              onTap: () => _controller.selectSpace(space.id),
             ),
           _SpacePill(
             label: context.l10n.createSpace,
@@ -52,7 +52,7 @@ extension _RoomListSpaces on _RoomListPageState {
           _RailItem(
             tooltip: context.l10n.home,
             selected: _selectedSpace == null,
-            onTap: () => _updateState(() => _selectedSpaceId = null),
+            onTap: () => _controller.selectSpace(null),
             child: DetMark(
               size: 24,
               color: _selectedSpace == null ? palette.accent : palette.textDim,
@@ -73,17 +73,17 @@ extension _RoomListSpaces on _RoomListPageState {
                       tooltip: roomName(space),
                       selected: _selectedSpace?.id == space.id,
                       hasUnread: _spaceHasUnread(space),
-                      onTap: () => _updateState(() {
-                        _selectedSpaceId = space.id;
+                      onTap: () {
+                        _controller.selectSpace(space.id);
                         if (_selectedRoom != null &&
                             !_roomInSpace(
                               _selectedRoom!,
                               space.id,
                               <String>{},
                             )) {
-                          _selectedRoom = null;
+                          _updateState(() => _selectedRoom = null);
                         }
-                      }),
+                      },
                       child: RoomAvatar(room: space, size: 38, radius: 11),
                     ),
                   ),
@@ -236,7 +236,7 @@ extension _RoomListSpaces on _RoomListPageState {
         waitForSync: true,
       );
       if (!mounted) return;
-      _updateState(() => _selectedSpaceId = id);
+      _controller.selectSpace(id);
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.createFailed('$error'));
@@ -279,7 +279,7 @@ extension _RoomListSpaces on _RoomListPageState {
       final room = widget.client.getRoomById(RoomId(roomId));
       if (room == null) return;
       if (room.isSpace) {
-        _updateState(() => _selectedSpaceId = room.id);
+        _controller.selectSpace(room.id);
       } else {
         _openRoom(room);
       }

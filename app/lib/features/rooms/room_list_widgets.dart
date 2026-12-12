@@ -514,8 +514,6 @@ class _Badge extends StatelessWidget {
   }
 }
 
-enum _RoomFilter { unread, favorites, people, rooms }
-
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.hasQuery,
