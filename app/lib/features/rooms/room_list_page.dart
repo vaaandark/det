@@ -1041,6 +1041,8 @@ class _RoomListPageState extends State<RoomListPage> {
                           final selectedRoomId = wide
                               ? _selectedRoom?.id
                               : null;
+                          final localeTag = Localizations.localeOf(context)
+                              .toString();
                           return ListView.builder(
                             physics: const AlwaysScrollableScrollPhysics(),
                             keyboardDismissBehavior:
@@ -1054,21 +1056,24 @@ class _RoomListPageState extends State<RoomListPage> {
                                 final canRemove =
                                     canManageSpace &&
                                     directChildIds.contains(item.id);
-                                return Padding(
+                                return RepaintBoundary(
                                   key: ValueKey<String>('room:${item.id}'),
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: _RoomTile(
-                                    room: item,
-                                    selected: selectedRoomId == item.id,
-                                    onTap: () => _openRoom(item),
-                                    onShowMenu: (pos) => _showRoomMenu(
-                                      context,
-                                      item,
-                                      globalPosition: pos,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: _RoomTile(
+                                      room: item,
+                                      selected: selectedRoomId == item.id,
+                                      localeTag: localeTag,
+                                      onTap: () => _openRoom(item),
+                                      onShowMenu: (pos) => _showRoomMenu(
+                                        context,
+                                        item,
+                                        globalPosition: pos,
+                                      ),
+                                      onRemoveFromSpace: canRemove
+                                          ? () => _removeFromSpace(space, item)
+                                          : null,
                                     ),
-                                    onRemoveFromSpace: canRemove
-                                        ? () => _removeFromSpace(space, item)
-                                        : null,
                                   ),
                                 );
                               }

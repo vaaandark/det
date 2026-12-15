@@ -49,24 +49,83 @@ class MarkdownText extends StatelessWidget {
   static final RegExp _orderedRe = RegExp(r'^(\d+\.)\s+(.+)$');
   static final RegExp _trailingUrlPunctRe = RegExp(r'[.,!?;:]+$');
 
+  /// Returns `true` when [source] contains zero Markdown, link, mention,
+  /// spoiler, math, or custom-emote syntax triggers so it can render directly
+  /// as a plain [Text] widget without allocating `TextSpan` lists or running
+  /// four regex passes.
+  static bool _isPlainTextFastPath(String source) {
+    final len = source.length;
+    for (var i = 0; i < len; i++) {
+      final c = source.codeUnitAt(i);
+      if (c == 0x2A /* * */ ||
+          c == 0x60 /* ` */ ||
+          c == 0x7E /* ~ */ ||
+          c == 0x5B /* [ */ ||
+          c == 0x7C /* | */ ||
+          c == 0x24 /* $ */ ||
+          c == 0x3A /* : */ ||
+          c == 0x40 /* @ */ ||
+          c == 0x23 /* # */ ||
+          c == 0x3E /* > */ ) {
+        return false;
+      }
+      // Check potential list/rule starters at start of line.
+      if (i == 0 || source.codeUnitAt(i - 1) == 0x0A) {
+        if (c == 0x2D /* - */ ||
+            (c >= 0x30 && c <= 0x39) ||
+            c == 0x20 ||
+            c == 0x09) {
+          // Only bail out if line actually starts with a block token after whitespace.
+          var j = i;
+          while (j < len &&
+              (source.codeUnitAt(j) == 0x20 || source.codeUnitAt(j) == 0x09)) {
+            j++;
+          }
+          if (j < len) {
+            final first = source.codeUnitAt(j);
+            if (first == 0x2D ||
+                first == 0x2A ||
+                first == 0x3E ||
+                first == 0x23 ||
+                (first >= 0x30 && first <= 0x39)) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   static bool _hasBlockStructure(String source) {
     if (source.contains('```') || source.contains(r'$$')) return true;
-    for (final line in source.split('\n')) {
-      final trimmed = line.trimLeft();
-      if (trimmed.isEmpty) continue;
-      final c = trimmed.codeUnitAt(0);
-      if (c == 0x3E /* > */ && (trimmed == '>' || trimmed.startsWith('> '))) {
-        return true;
+    final len = source.length;
+    var start = 0;
+    while (start < len) {
+      final nl = source.indexOf('\n', start);
+      final end = nl == -1 ? len : nl;
+      var i = start;
+      while (i < end &&
+          (source.codeUnitAt(i) == 0x20 || source.codeUnitAt(i) == 0x09)) {
+        i++;
       }
-      if (c == 0x23 /* # */ && _headingDetectRe.hasMatch(trimmed)) return true;
-      if ((c == 0x2D /* - */ || c == 0x2A /* * */ ) &&
-          (_bulletDetectRe.hasMatch(trimmed) ||
-              _ruleRe.hasMatch(trimmed.trim()))) {
-        return true;
+      if (i < end) {
+        final c = source.codeUnitAt(i);
+        if (c == 0x3E /* > */ ) {
+          if (i + 1 == end || source.codeUnitAt(i + 1) == 0x20) return true;
+        } else if (c == 0x23 /* # */ ) {
+          if (_headingDetectRe.hasMatch(source.substring(i, end))) return true;
+        } else if (c == 0x2D /* - */ || c == 0x2A /* * */ ) {
+          final line = source.substring(i, end);
+          if (_bulletDetectRe.hasMatch(line) || _ruleRe.hasMatch(line.trim())) {
+            return true;
+          }
+        } else if (c >= 0x30 && c <= 0x39) {
+          if (_orderedDetectRe.hasMatch(source.substring(i, end))) return true;
+        }
       }
-      if (c >= 0x30 && c <= 0x39 && _orderedDetectRe.hasMatch(trimmed)) {
-        return true;
-      }
+      if (nl == -1) break;
+      start = nl + 1;
     }
     return false;
   }
@@ -74,11 +133,11 @@ class MarkdownText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = style ?? DefaultTextStyle.of(context).style;
-    final link = linkColor ?? Theme.of(context).colorScheme.secondary;
-    final mention = mentionColor ?? Theme.of(context).colorScheme.primary;
 
     final jumboSize = jumboEmojiFontSize(text, emotes: emotes);
     if (jumboSize != null) {
+      final link = linkColor ?? Theme.of(context).colorScheme.secondary;
+      final mention = mentionColor ?? Theme.of(context).colorScheme.primary;
       final jumboStyle = base.copyWith(fontSize: jumboSize, height: 1.15);
       return Text.rich(
         TextSpan(
@@ -87,6 +146,13 @@ class MarkdownText extends StatelessWidget {
         style: jumboStyle,
       );
     }
+
+    if (_isPlainTextFastPath(text)) {
+      return Text(text, style: base);
+    }
+
+    final link = linkColor ?? Theme.of(context).colorScheme.secondary;
+    final mention = mentionColor ?? Theme.of(context).colorScheme.primary;
 
     if (!_hasBlockStructure(text)) {
       return Text.rich(

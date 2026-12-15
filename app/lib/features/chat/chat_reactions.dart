@@ -25,27 +25,97 @@ class ReactionSummary {
   final List<ReactionSender> senders;
 }
 
+/// Pre-indexed snapshot of redactions and reactions across a [Timeline].
+///
+/// Built once per timeline revision in a single `O(N)` pass so rendering `V`
+/// visible rows runs in `O(1)` per row instead of `O(V * N)`.
+class TimelineReactionIndex {
+  const TimelineReactionIndex({
+    required this.redactedIds,
+    required this.reactionsByTargetId,
+  });
+
+  factory TimelineReactionIndex.fromTimeline(Timeline timeline) {
+    final redactedIds = <String>{};
+    final reactionsByTargetId = <String, List<Event>>{};
+    for (final candidate in timeline.events) {
+      if (candidate.type == EventTypes.Redaction) {
+        final redacts = candidate.redacts;
+        if (redacts != null && redacts.isNotEmpty) {
+          redactedIds.add(redacts);
+        }
+      } else if (candidate.type == EventTypes.Reaction) {
+        final targetId = candidate.relationshipEventId;
+        if (targetId != null && targetId.isNotEmpty) {
+          reactionsByTargetId
+              .putIfAbsent(targetId, () => <Event>[])
+              .add(candidate);
+        }
+      }
+    }
+    return TimelineReactionIndex(
+      redactedIds: redactedIds,
+      reactionsByTargetId: reactionsByTargetId,
+    );
+  }
+
+  static const TimelineReactionIndex empty = TimelineReactionIndex(
+    redactedIds: <String>{},
+    reactionsByTargetId: <String, List<Event>>{},
+  );
+
+  final Set<String> redactedIds;
+  final Map<String, List<Event>> reactionsByTargetId;
+}
+
 /// Aggregates reactions on [targetEvent] from live timeline events and server
 /// bundled `m.annotation` chunks while skipping redacted reactions and
 /// deduplicating per sender so toggling a reaction reliably adds/removes it.
+///
+/// Pass a pre-built [reactionIndex] from [TimelineReactionIndex.fromTimeline]
+/// during list rendering to avoid rescanning `timeline.events` per row.
 List<ReactionSummary> summarizeReactions({
   required Event targetEvent,
   required Timeline timeline,
   required String? myUserId,
+  TimelineReactionIndex? reactionIndex,
 }) {
+  final aggregated = targetEvent.aggregatedEvents(
+    timeline,
+    RelationshipTypes.reaction,
+  );
+  final directCandidates = reactionIndex != null
+      ? reactionIndex.reactionsByTargetId[targetEvent.eventId]
+      : null;
+  final relations = targetEvent.unsigned?['m.relations'];
+  final annotation = relations is Map ? relations['m.annotation'] : null;
+  final chunk = annotation is Map ? annotation['chunk'] : null;
+
+  // Zero-allocation fast path for the common case: no reactions on this row.
+  if (reactionIndex != null &&
+      aggregated.isEmpty &&
+      (directCandidates == null || directCandidates.isEmpty) &&
+      (chunk is! List || chunk.isEmpty)) {
+    return const <ReactionSummary>[];
+  }
+
   final counts = <String, int>{};
   final mineIds = <String, List<EventId>>{};
   final seenEventIds = <String>{};
   final sendersByKey = <String, Set<String>>{};
   final senderEntriesByKey = <String, List<ReactionSender>>{};
-  final redactedIds = <String>{};
   final redactedCountsByKey = <String, int>{};
-
-  for (final candidate in timeline.events) {
-    if (candidate.type == EventTypes.Redaction) {
-      final redacts = candidate.redacts;
-      if (redacts != null && redacts.isNotEmpty) {
-        redactedIds.add(redacts);
+  final Set<String> redactedIds;
+  if (reactionIndex != null) {
+    redactedIds = reactionIndex.redactedIds;
+  } else {
+    redactedIds = <String>{};
+    for (final candidate in timeline.events) {
+      if (candidate.type == EventTypes.Redaction) {
+        final redacts = candidate.redacts;
+        if (redacts != null && redacts.isNotEmpty) {
+          redactedIds.add(redacts);
+        }
       }
     }
   }
@@ -79,63 +149,61 @@ List<ReactionSummary> summarizeReactions({
     }
   }
 
-  for (final reaction in targetEvent.aggregatedEvents(
-    timeline,
-    RelationshipTypes.reaction,
-  )) {
+  for (final reaction in aggregated) {
     inspectEvent(reaction);
   }
 
-  for (final candidate in timeline.events) {
-    if (candidate.type != EventTypes.Reaction) continue;
-    if (candidate.relationshipEventId != targetEvent.eventId) continue;
-    inspectEvent(candidate);
+  if (reactionIndex != null) {
+    if (directCandidates != null) {
+      for (final candidate in directCandidates) {
+        inspectEvent(candidate);
+      }
+    }
+  } else {
+    for (final candidate in timeline.events) {
+      if (candidate.type != EventTypes.Reaction) continue;
+      if (candidate.relationshipEventId != targetEvent.eventId) continue;
+      inspectEvent(candidate);
+    }
   }
 
-  final relations = targetEvent.unsigned?['m.relations'];
-  if (relations is Map) {
-    final annotation = relations['m.annotation'];
-    if (annotation is Map) {
-      final chunk = annotation['chunk'];
-      if (chunk is List) {
-        for (final item in chunk) {
-          if (item is! Map) continue;
-          final key = _reactionKeyOf(item);
-          if (key == null) continue;
-          final id = item['event_id'];
-          final sender = item['sender'];
-          final chunkCount = item['count'];
-          if (id is String) {
-            if (redactedIds.contains(id) || !seenEventIds.add(id)) continue;
-            if (myUserId != null && sender == myUserId) {
-              mineIds.putIfAbsent(key, () => <EventId>[]).add(EventId(id));
-            }
-            if (sender is String && sender.isNotEmpty) {
-              final senders = sendersByKey.putIfAbsent(key, () => <String>{});
-              if (senders.add(sender)) {
-                counts[key] = (counts[key] ?? 0) + 1;
-                final ts = item['origin_server_ts'];
-                senderEntriesByKey
-                    .putIfAbsent(key, () => <ReactionSender>[])
-                    .add(
-                      ReactionSender(
-                        sender,
-                        time: ts is int
-                            ? DateTime.fromMillisecondsSinceEpoch(ts)
-                            : null,
-                      ),
-                    );
-              }
-            } else {
-              counts[key] = (counts[key] ?? 0) + 1;
-            }
-          } else if (chunkCount is int && chunkCount > 0) {
-            final adjusted = chunkCount - (redactedCountsByKey[key] ?? 0);
-            final existing = counts[key] ?? 0;
-            if (adjusted > existing) {
-              counts[key] = adjusted;
-            }
+  if (chunk is List) {
+    for (final item in chunk) {
+      if (item is! Map) continue;
+      final key = _reactionKeyOf(item);
+      if (key == null) continue;
+      final id = item['event_id'];
+      final sender = item['sender'];
+      final chunkCount = item['count'];
+      if (id is String) {
+        if (redactedIds.contains(id) || !seenEventIds.add(id)) continue;
+        if (myUserId != null && sender == myUserId) {
+          mineIds.putIfAbsent(key, () => <EventId>[]).add(EventId(id));
+        }
+        if (sender is String && sender.isNotEmpty) {
+          final senders = sendersByKey.putIfAbsent(key, () => <String>{});
+          if (senders.add(sender)) {
+            counts[key] = (counts[key] ?? 0) + 1;
+            final ts = item['origin_server_ts'];
+            senderEntriesByKey
+                .putIfAbsent(key, () => <ReactionSender>[])
+                .add(
+                  ReactionSender(
+                    sender,
+                    time: ts is int
+                        ? DateTime.fromMillisecondsSinceEpoch(ts)
+                        : null,
+                  ),
+                );
           }
+        } else {
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+      } else if (chunkCount is int && chunkCount > 0) {
+        final adjusted = chunkCount - (redactedCountsByKey[key] ?? 0);
+        final existing = counts[key] ?? 0;
+        if (adjusted > existing) {
+          counts[key] = adjusted;
         }
       }
     }

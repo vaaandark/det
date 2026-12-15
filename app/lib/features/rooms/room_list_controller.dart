@@ -119,6 +119,32 @@ class RoomListController extends ChangeNotifier {
     return room;
   }
 
+  /// Collects all descendant non-space room IDs reachable from [spaceId] in a
+  /// single cycle-safe graph walk (`O(edges)` instead of repeating recursive
+  /// lookups for every room).
+  Set<String> spaceMemberIds(String spaceId) {
+    final members = <String>{};
+    final visitedSpaces = <String>{};
+    void visit(String id) {
+      if (!visitedSpaces.add(id)) return;
+      final space = client.getRoomById(RoomId(id));
+      if (space == null || !space.isSpace) return;
+      for (final child in space.spaceChildren) {
+        final childId = child.roomId;
+        if (childId == null) continue;
+        final childRoom = client.getRoomById(RoomId(childId));
+        if (childRoom != null && childRoom.isSpace) {
+          visit(childId);
+        } else {
+          members.add(childId);
+        }
+      }
+    }
+
+    visit(spaceId);
+    return members;
+  }
+
   /// Recursively checks whether [room] belongs to [spaceId] (cycle-safe).
   bool roomInSpace(Room room, String spaceId, [Set<String>? seen]) {
     final visited = seen ?? <String>{};
@@ -140,11 +166,13 @@ class RoomListController extends ChangeNotifier {
   /// Whether any non-muted room inside [space] has unread messages or is
   /// explicitly marked unread.
   bool spaceHasUnread(Room space) {
-    for (final room in client.rooms) {
-      if (room.isSpace) continue;
+    final members = spaceMemberIds(space.id);
+    if (members.isEmpty) return false;
+    for (final id in members) {
+      final room = client.getRoomById(RoomId(id));
+      if (room == null || room.isSpace) continue;
       if (room.pushRuleState == PushRuleState.dontNotify) continue;
-      if (room.notificationCount <= 0 && !room.markedUnread) continue;
-      if (roomInSpace(room, space.id)) return true;
+      if (room.notificationCount > 0 || room.markedUnread) return true;
     }
     return false;
   }
@@ -181,10 +209,11 @@ class RoomListController extends ChangeNotifier {
   /// Number of unread/invited non-space rooms in [space] (or globally when
   /// [space] is `null`).
   int unreadRoomCount([Room? space]) {
+    final spaceMembers = space != null ? spaceMemberIds(space.id) : null;
     var count = 0;
     for (final room in client.rooms) {
       if (room.isSpace) continue;
-      if (space != null && !roomInSpace(room, space.id)) continue;
+      if (spaceMembers != null && !spaceMembers.contains(room.id)) continue;
       if (room.isUnread ||
           room.notificationCount > 0 ||
           room.membership == Membership.invite) {
@@ -199,9 +228,10 @@ class RoomListController extends ChangeNotifier {
   List<Room> visibleRooms() {
     final normalizedQuery = _query.trim().toLowerCase();
     final space = selectedSpace;
+    final spaceMembers = space != null ? spaceMemberIds(space.id) : null;
     final rooms = client.rooms.where((room) {
       if (room.isSpace) return false;
-      if (space != null && !roomInSpace(room, space.id)) {
+      if (spaceMembers != null && !spaceMembers.contains(room.id)) {
         return false;
       }
       if (!matchesFilter(room)) return false;

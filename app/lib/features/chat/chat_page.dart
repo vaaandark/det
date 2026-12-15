@@ -272,21 +272,37 @@ class _ChatPageState extends State<ChatPage> {
   int _memoIgnoredCount = -1;
   List<Event> _memoVisibleEvents = const [];
   List<Event> _memoGalleryImages = const [];
+  TimelineReactionIndex _memoReactionIndex = TimelineReactionIndex.empty;
+  SendQueueSummary _memoSendQueue = const SendQueueSummary(
+    pending: [],
+    failed: [],
+  );
+  bool _memoHasUnableToDecrypt = false;
 
   void _invalidateTimelineMemo() {
     _timelineRevision++;
   }
 
-  ({List<Event> visible, List<Event> gallery}) _resolveVisibleAndGallery(
-    Timeline timeline, {
-    required bool hideMembership,
-  }) {
+  ({
+    List<Event> visible,
+    List<Event> gallery,
+    TimelineReactionIndex reactionIndex,
+    SendQueueSummary sendQueue,
+    bool hasUnableToDecrypt,
+  })
+  _resolveVisibleAndGallery(Timeline timeline, {required bool hideMembership}) {
     final ignoredCount = _client.ignoredUsers.length;
     if (identical(_memoTimeline, timeline) &&
         _memoRevision == _timelineRevision &&
         _memoHideMembership == hideMembership &&
         _memoIgnoredCount == ignoredCount) {
-      return (visible: _memoVisibleEvents, gallery: _memoGalleryImages);
+      return (
+        visible: _memoVisibleEvents,
+        gallery: _memoGalleryImages,
+        reactionIndex: _memoReactionIndex,
+        sendQueue: _memoSendQueue,
+        hasUnableToDecrypt: _memoHasUnableToDecrypt,
+      );
     }
     final visible = _computeVisibleEvents(
       timeline,
@@ -301,13 +317,35 @@ class _ChatPageState extends State<ChatPage> {
               !e.isUnableToDecrypt,
         )
         .toList(growable: false);
+    final reactionIndex = TimelineReactionIndex.fromTimeline(timeline);
+    final sendQueue = summarizeSendQueue(timeline.events);
+    var hasUtd = false;
+    for (final e in timeline.events) {
+      if (e.isUnableToDecrypt) {
+        hasUtd = true;
+        break;
+      }
+    }
+    if (_eventKeys.length > visible.length + 64) {
+      final activeIds = {for (final e in visible) e.eventId};
+      _eventKeys.removeWhere((id, _) => !activeIds.contains(id));
+    }
     _memoTimeline = timeline;
     _memoRevision = _timelineRevision;
     _memoHideMembership = hideMembership;
     _memoIgnoredCount = ignoredCount;
     _memoVisibleEvents = visible;
     _memoGalleryImages = gallery;
-    return (visible: visible, gallery: gallery);
+    _memoReactionIndex = reactionIndex;
+    _memoSendQueue = sendQueue;
+    _memoHasUnableToDecrypt = hasUtd;
+    return (
+      visible: visible,
+      gallery: gallery,
+      reactionIndex: reactionIndex,
+      sendQueue: sendQueue,
+      hasUnableToDecrypt: hasUtd,
+    );
   }
 
   @override
@@ -994,11 +1032,15 @@ class _ChatPageState extends State<ChatPage> {
         _missingKeysBannerDismissedLocal ||
         (settings?.isMissingKeysBannerDismissed(_missingKeysDeviceKey) ??
             false);
+    final resolvedTimeline = _timeline != null
+        ? _resolveVisibleAndGallery(_timeline!, hideMembership: hideMembership)
+        : null;
+    final activeJitsiCall = findActiveJitsiCall(room);
     final needsKeys =
         !bannerDismissed &&
         !_cryptoConnected &&
         room.encrypted &&
-        (_timeline?.events.any((event) => event.isUnableToDecrypt) ?? false);
+        (resolvedTimeline?.hasUnableToDecrypt ?? false);
     final activePinnedIds = _activePinnedIds();
     final topic = room.topic.trim();
     final subtitle = topic.isNotEmpty
@@ -1120,7 +1162,7 @@ class _ChatPageState extends State<ChatPage> {
                       size: 20,
                       color:
                           (DetVoip.instance.activeCall?.room.id == room.id ||
-                              findActiveJitsiCall(room) != null)
+                              activeJitsiCall != null)
                           ? palette.accent
                           : palette.textDim,
                     ),
@@ -1428,7 +1470,7 @@ class _ChatPageState extends State<ChatPage> {
                         ],
                       ),
                     ),
-                  if (findActiveJitsiCall(room) case final activeCall?)
+                  if (activeJitsiCall case final activeCall?)
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
                       decoration: BoxDecoration(
@@ -1826,24 +1868,17 @@ class _ChatPageState extends State<ChatPage> {
                                 ],
                               ),
                             ),
-                            if (_timeline != null)
-                              Builder(
-                                builder: (context) {
-                                  final queue = summarizeSendQueue(
-                                    _timeline!.events,
-                                  );
-                                  if (!queue.hasItems) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return SendQueueBanner(
-                                    summary: queue,
-                                    retrying: _retryingSendQueue,
-                                    onRetryAll: () =>
-                                        _retryFailedQueue(queue.failed),
-                                    onDiscardAll: () =>
-                                        _discardFailedQueue(queue.failed),
-                                  );
-                                },
+                            if (resolvedTimeline != null &&
+                                resolvedTimeline.sendQueue.hasItems)
+                              SendQueueBanner(
+                                summary: resolvedTimeline.sendQueue,
+                                retrying: _retryingSendQueue,
+                                onRetryAll: () => _retryFailedQueue(
+                                  resolvedTimeline.sendQueue.failed,
+                                ),
+                                onDiscardAll: () => _discardFailedQueue(
+                                  resolvedTimeline.sendQueue.failed,
+                                ),
                               ),
                             _Composer(
                               controller: _input,
@@ -2174,30 +2209,33 @@ class _ChatPageState extends State<ChatPage> {
               newer.originServerTs.minute != event.originServerTs.minute;
 
           final eventKey = _eventKeys.putIfAbsent(event.eventId, GlobalKey.new);
-          final row = KeyedSubtree(
-            key: eventKey,
-            child: _EventRow(
-              event: event,
-              room: widget.room,
-              timeline: timeline,
-              layout: layout,
-              own: event.senderId == _client.userID,
-              showHeader: showHeader,
-              showFooterTime: showFooterTime,
-              highlighted: _highlightedEventId == event.eventId,
-              selectionMode: _selectionMode,
-              selected: _selectedEvents.contains(event.eventId),
-              maxBubbleWidth: maxBubbleWidth,
-              packs: _packs,
-              galleryImages: galleryImages,
-              onReply: _startReply,
-              onEdit: _startEdit,
-              onDelete: _deleteEvent,
-              onCopy: _copyEvent,
-              onOpenThread: _openThread,
-              onTogglePin: _togglePin,
-              onToggleSelect: _toggleSelectEvent,
-              onJumpToEvent: _jumpToEvent,
+          final row = RepaintBoundary(
+            child: KeyedSubtree(
+              key: eventKey,
+              child: _EventRow(
+                event: event,
+                room: widget.room,
+                timeline: timeline,
+                reactionIndex: resolved.reactionIndex,
+                layout: layout,
+                own: event.senderId == _client.userID,
+                showHeader: showHeader,
+                showFooterTime: showFooterTime,
+                highlighted: _highlightedEventId == event.eventId,
+                selectionMode: _selectionMode,
+                selected: _selectedEvents.contains(event.eventId),
+                maxBubbleWidth: maxBubbleWidth,
+                packs: _packs,
+                galleryImages: galleryImages,
+                onReply: _startReply,
+                onEdit: _startEdit,
+                onDelete: _deleteEvent,
+                onCopy: _copyEvent,
+                onOpenThread: _openThread,
+                onTogglePin: _togglePin,
+                onToggleSelect: _toggleSelectEvent,
+                onJumpToEvent: _jumpToEvent,
+              ),
             ),
           );
 

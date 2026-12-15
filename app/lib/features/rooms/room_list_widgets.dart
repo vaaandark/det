@@ -309,6 +309,7 @@ class _RoomTile extends StatelessWidget {
   const _RoomTile({
     required this.room,
     required this.selected,
+    required this.localeTag,
     required this.onTap,
     required this.onShowMenu,
     this.onRemoveFromSpace,
@@ -316,6 +317,7 @@ class _RoomTile extends StatelessWidget {
 
   final Room room;
   final bool selected;
+  final String localeTag;
   final VoidCallback onTap;
   final void Function(Offset? globalPosition) onShowMenu;
   final VoidCallback? onRemoveFromSpace;
@@ -397,10 +399,7 @@ class _RoomTile extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          formatStamp(
-                            time,
-                            Localizations.localeOf(context).toString(),
-                          ),
+                          formatStamp(time, localeTag),
                           style: textTheme.labelSmall?.copyWith(
                             fontSize: 11,
                             color: unread > 0

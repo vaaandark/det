@@ -98,6 +98,7 @@ class _EventRow extends StatefulWidget {
     required this.event,
     required this.room,
     required this.timeline,
+    required this.reactionIndex,
     required this.layout,
     required this.own,
     required this.showHeader,
@@ -121,6 +122,7 @@ class _EventRow extends StatefulWidget {
   final Event event;
   final Room room;
   final Timeline timeline;
+  final TimelineReactionIndex reactionIndex;
   final ChatLayout layout;
   final bool own;
   final bool showHeader;
@@ -145,6 +147,9 @@ class _EventRow extends StatefulWidget {
 }
 
 class _EventRowState extends State<_EventRow> {
+  static final RegExp _replyFallbackUserRe = RegExp(r'^<([^>]+)>\s*(.*)$');
+  static final RegExp _replySpoilerRe = RegExp(r'\|\|[^|\n]+\|\|');
+
   bool _hovered = false;
   final Set<String> _pendingReactions = <String>{};
 
@@ -264,68 +269,72 @@ class _EventRowState extends State<_EventRow> {
         : _buildBubbleRow(context, isPoll: isPoll, hoverActions: hoverActions);
 
     final palette = context.det;
-    final rowContent = AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      decoration: BoxDecoration(
-        color: widget.selected
-            ? palette.accent.withValues(alpha: 0.12)
-            : widget.highlighted
-            ? palette.accent.withValues(alpha: 0.14)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: widget.selectionMode
-          ? GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onToggleSelect(event),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
-                        width: 21,
-                        height: 21,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
+    final Widget innerContent = widget.selectionMode
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onToggleSelect(event),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: 21,
+                      height: 21,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: widget.selected
+                            ? palette.accent
+                            : Colors.transparent,
+                        border: Border.all(
                           color: widget.selected
                               ? palette.accent
-                              : Colors.transparent,
-                          border: Border.all(
-                            color: widget.selected
-                                ? palette.accent
-                                : palette.textDim.withValues(alpha: 0.6),
-                            width: 1.6,
-                          ),
+                              : palette.textDim.withValues(alpha: 0.6),
+                          width: 1.6,
                         ),
-                        child: widget.selected
-                            ? Icon(
-                                Icons.check,
-                                size: 13.5,
-                                color: palette.accentInk,
-                              )
-                            : null,
                       ),
+                      child: widget.selected
+                          ? Icon(
+                              Icons.check,
+                              size: 13.5,
+                              color: palette.accentInk,
+                            )
+                          : null,
                     ),
-                    Expanded(child: IgnorePointer(child: bodyWidget)),
-                  ],
-                ),
+                  ),
+                  Expanded(child: IgnorePointer(child: bodyWidget)),
+                ],
               ),
-            )
-          : widget.layout == ChatLayout.stream
-          ? Stack(
-              clipBehavior: Clip.none,
-              children: [
-                bodyWidget,
-                if (hoverActions != null)
-                  Positioned(top: 2, right: 8, child: hoverActions),
-              ],
-            )
-          : bodyWidget,
-    );
+            ),
+          )
+        : widget.layout == ChatLayout.stream
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              bodyWidget,
+              if (hoverActions != null)
+                Positioned(top: 2, right: 8, child: hoverActions),
+            ],
+          )
+        : bodyWidget;
+    final Widget rowContent =
+        (widget.selected || widget.highlighted || widget.selectionMode)
+        ? AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            decoration: BoxDecoration(
+              color: widget.selected
+                  ? palette.accent.withValues(alpha: 0.12)
+                  : widget.highlighted
+                  ? palette.accent.withValues(alpha: 0.14)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: innerContent,
+          )
+        : innerContent;
     return MouseRegion(
       onEnter: (compact || widget.selectionMode)
           ? null
@@ -704,8 +713,9 @@ class _EventRowState extends State<_EventRow> {
     List<ReactionSummary> reactions,
   ) {
     final palette = context.det;
+    final threadCount = _threadCount();
     return [
-      if (_threadCount() > 0)
+      if (threadCount > 0)
         Padding(
           padding: const EdgeInsets.only(top: 5),
           child: InkWell(
@@ -724,7 +734,7 @@ class _EventRowState extends State<_EventRow> {
                   Icon(Icons.forum_outlined, size: 13, color: palette.accent),
                   const SizedBox(width: 5),
                   Text(
-                    context.l10n.threadReplies(_threadCount()),
+                    context.l10n.threadReplies(threadCount),
                     style: textTheme.labelSmall?.copyWith(
                       color: palette.accent,
                     ),
@@ -1050,7 +1060,7 @@ class _EventRowState extends State<_EventRow> {
           .join(' ')
           .trim();
       if (fallbackLines.isEmpty) return null;
-      final userMatch = RegExp(r'^<([^>]+)>\s*(.*)$').firstMatch(fallbackLines);
+      final userMatch = _replyFallbackUserRe.firstMatch(fallbackLines);
       if (userMatch != null) {
         senderLabel = userMatch.group(1);
         snippet = userMatch.group(2)?.trim() ?? '';
@@ -1115,10 +1125,7 @@ class _EventRowState extends State<_EventRow> {
                           ],
                           Flexible(
                             child: Text(
-                              snippet.replaceAll(
-                                RegExp(r'\|\|[^|\n]+\|\|'),
-                                '•••',
-                              ),
+                              snippet.replaceAll(_replySpoilerRe, '•••'),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.labelSmall?.copyWith(
@@ -1636,6 +1643,7 @@ class _EventRowState extends State<_EventRow> {
       targetEvent: event,
       timeline: timeline,
       myUserId: room.client.userID,
+      reactionIndex: widget.reactionIndex,
     );
   }
 

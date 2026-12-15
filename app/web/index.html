@@ -32,6 +32,10 @@
 
   <title>det</title>
   <link rel="manifest" href="manifest.json">
+  <!-- Start downloading the Flutter bootstrap + JS app bundle in parallel with
+       HTML parsing to shave a full network RTT off Web cold start. -->
+  <link rel="preload" href="flutter_bootstrap.js?v=__DET_BUILD_ID__" as="script">
+  <link rel="preload" href="main.dart.js" as="script">
   <style>
     html, body {
       margin: 0;

@@ -22,20 +22,23 @@ Future<void> main() async {
     DetErrorLog.warn('main:19', e, s);
     // Never let media backend init block the app from rendering its first frame.
   }
-  if (kIsWeb) {
-    // On Web, notification init registers a service worker; run it in the
-    // background so a blocked/stalled SW can never hold up flutter-first-frame.
-    unawaited(DetNotifications.init());
-  } else {
-    await DetNotifications.init().timeout(
-      const Duration(seconds: 3),
-      onTimeout: () {},
-    );
-  }
+  // Overlap independent boot I/O (notifications init, account list, settings)
+  // so cold startup on Android, Desktop, and Web renders its first frame sooner.
+  final Future<void> notificationsFuture = kIsWeb
+      ? () {
+          unawaited(DetNotifications.init());
+          return Future<void>.value();
+        }()
+      : DetNotifications.init().timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
+        );
   unawaited(PushService.init());
   unawaited(pruneStaleTempFiles());
-  final accounts = await AccountManager.load();
-  final settings = await AppSettings.load();
-  await DetProxy.apply(settings);
+  final accountsFuture = AccountManager.load();
+  final settingsFuture = AppSettings.load();
+  final accounts = await accountsFuture;
+  final settings = await settingsFuture;
+  await Future.wait<void>([notificationsFuture, DetProxy.apply(settings)]);
   runApp(DetRoot(manager: accounts, settings: settings));
 }

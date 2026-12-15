@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, compute, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,14 @@ class _CapabilityCacheEntry {
   const _CapabilityCacheEntry(this.supported, this.checkedAt);
   final bool supported;
   final DateTime checkedAt;
+}
+
+/// Threshold above which native platforms offload UTF-8 + JSON decoding of a
+/// Sliding Sync response to a background isolate to avoid UI frame drops.
+const int kSlidingSyncIsolateDecodeBytes = 64 * 1024;
+
+Object? _decodeSlidingSyncJsonBytes(Uint8List bytes) {
+  return jsonDecode(utf8.decode(bytes, allowMalformed: true));
 }
 
 /// Drives MSC4186 Simplified Sliding Sync on top of `package:matrix`'s
@@ -605,9 +615,11 @@ class SlidingSyncController extends ChangeNotifier {
 
         if (response.statusCode >= 200 && response.statusCode < 300) {
           client.onSyncStatus.add(SyncStatusUpdate(SyncStatus.processing));
-          final decoded = jsonDecode(
-            utf8.decode(response.bodyBytes, allowMalformed: true),
-          );
+          final bodyBytes = response.bodyBytes;
+          final Object? decoded =
+              (!kIsWeb && bodyBytes.length >= kSlidingSyncIsolateDecodeBytes)
+              ? await compute(_decodeSlidingSyncJsonBytes, bodyBytes)
+              : _decodeSlidingSyncJsonBytes(bodyBytes);
           if (decoded is! Map) {
             throw const FormatException('Unexpected Sliding Sync payload');
           }
@@ -616,8 +628,12 @@ class SlidingSyncController extends ChangeNotifier {
               if (room.lastEvent != null && room.lastEvent!.eventId.isNotEmpty)
                 room.id: room.lastEvent!.eventId,
           };
+          final Map<String, Object?> payloadMap =
+              decoded is Map<String, Object?>
+              ? decoded
+              : decoded.map((k, v) => MapEntry('$k', v));
           final translated = translateSlidingSyncResponse(
-            decoded.map((k, v) => MapEntry('$k', v)),
+            payloadMap,
             currentUserId: client.userID,
             knownRoomLastEventIds: knownLastEventIds,
           );

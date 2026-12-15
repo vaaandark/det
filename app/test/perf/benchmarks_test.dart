@@ -8,6 +8,7 @@ import 'package:det/features/chat/emoji_data.dart';
 import 'package:det/features/chat/live_location_service.dart';
 import 'package:det/features/chat/url_preview.dart';
 import 'package:det/features/rooms/command_palette.dart';
+import 'package:det/features/rooms/room_list_controller.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:det/features/search/search_page.dart';
 import 'package:det/ui/markdown_text.dart';
@@ -228,6 +229,91 @@ void main() {
       ),
     );
     expect(reactionP95, lessThan(40));
+
+    final reactionIndex = TimelineReactionIndex.fromTimeline(timeline);
+    final viewportEvents = timeline.events.take(20).toList(growable: false);
+    final indexedViewportP95 = _measureP95Ms(
+      warmup: 5,
+      iterations: 60,
+      action: () {
+        var totalBuckets = 0;
+        for (final rowEvent in viewportEvents) {
+          totalBuckets += summarizeReactions(
+            targetEvent: rowEvent,
+            timeline: timeline,
+            myUserId: '@alice:hs.test',
+            reactionIndex: reactionIndex,
+          ).length;
+        }
+        if (totalBuckets != 4) {
+          throw StateError('Expected 4 total reaction buckets');
+        }
+      },
+    );
+    recorded.add(
+      _PerfMetric(
+        name: 'summarizeReactions w/ TimelineReactionIndex (20 viewport rows / 1000-event timeline)',
+        measuredMs: indexedViewportP95,
+        budgetMs: 10,
+        detail: 'p95 / 20 rows',
+      ),
+    );
+    expect(indexedViewportP95, lessThan(10));
+
+    // Space graph membership & unread scan across 10 nested Spaces + 200 rooms
+    final spaceHs = MockMatrixHomeserver();
+    for (var s = 0; s < 10; s++) {
+      spaceHs.seedRoom(
+        roomId: '!sp_$s:hs.test',
+        name: 'Space $s',
+        isSpace: true,
+        spaceChildren: [
+          for (var r = s * 20; r < (s + 1) * 20; r++) '!sr_$r:hs.test',
+          if (s < 9) '!sp_${s + 1}:hs.test',
+        ],
+      );
+    }
+    for (var r = 0; r < 200; r++) {
+      spaceHs.seedRoom(
+        roomId: '!sr_$r:hs.test',
+        name: 'Space Room $r',
+        notificationCount: r % 15 == 0 ? 2 : 0,
+      );
+    }
+    final spaceClient = await createTestClient(
+      name: 'det_perf_spaces',
+      homeserver: spaceHs,
+    );
+    final roomCtrl = RoomListController(spaceClient);
+    roomCtrl.selectSpace('!sp_0:hs.test');
+    final spaceP95 = _measureP95Ms(
+      warmup: 5,
+      iterations: 40,
+      action: () {
+        final visible = roomCtrl.visibleRooms();
+        if (visible.length != 200) {
+          throw StateError('Expected 200 rooms in root space');
+        }
+        var unreadSpaces = 0;
+        for (final sp in roomCtrl.spaces) {
+          if (roomCtrl.spaceHasUnread(sp)) unreadSpaces++;
+        }
+        if (unreadSpaces == 0) {
+          throw StateError('Expected unread spaces');
+        }
+      },
+    );
+    recorded.add(
+      _PerfMetric(
+        name: 'RoomListController visibleRooms + spaceHasUnread (10 nested Spaces, 200 rooms)',
+        measuredMs: spaceP95,
+        budgetMs: 25,
+        detail: 'p95 / full rebuild',
+      ),
+    );
+    expect(spaceP95, lessThan(25));
+    roomCtrl.dispose();
+    await disposeTestClient(spaceClient);
 
     final beacons = <Event>[
       for (var i = 0; i < 500; i++)
