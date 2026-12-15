@@ -2,6 +2,12 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-16
+
+### Fixed
+- **Mobile Home List Unclickable After Scrolling (`SlidingSyncController.ensureRoomWindow`)**: Fixed an `ArgumentError` (`desired.clamp(29, total - 1)` when an MSC4186 Sliding Sync account has 1–29 rooms) thrown synchronously inside `RoomListPage`'s `ScrollNotification` listener during `ScrollPosition.beginActivity(IdleScrollActivity)`, which aborted `didEndScroll()` before `ScrollableState.setIgnorePointer(false)` ran and permanently trapped the room list in a scrollable-but-untappable state.
+- **Room List Scroll Listener & Tile Identity Hardening**: Narrowed `RoomListPage` window-expansion listening to `ScrollUpdateNotification` with structured `DetErrorLog.warn` error isolation, and added stable `ValueKey('room:${item.id}')` keys to room tiles so live sync reorders cannot disrupt active taps.
+
 ## [0.4.1] - 2026-12-12
 
 ### Security & Supply Chain
