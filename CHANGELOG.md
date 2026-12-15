@@ -2,6 +2,16 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-16
+
+### Added
+- **Multi-Platform Chaos & Fuzz Test Suite (`app/test/chaos/`)**: Added 19 deterministic, seeded chaos/fuzz/monkey test suites covering Android (scroll/tap `RenderIgnorePointer` deadlock invariants, soft-keyboard `viewInsets`, landscape flip, `PopScope` back, cold-start deferred notifications), Linux & Windows desktop (3-column split-pane, `Ctrl+K` palette, `Alt+↑/↓` cycling, mouse wheel, right-click menus, narrow/wide resize), Web responsive & browser runtime (`360px`–`1920px` breakpoints, adaptive sheets/dialogs, pure-Web headless Chrome execution), hostile federated Matrix events, protocol/parser fuzzing, and 50%-fault Sliding Sync / `MessageOutbox` retry storms.
+- **Native Windows & Headless Chrome Chaos Gates in CI**: Wired `flutter test test/chaos/` directly into the `build windows` job and `flutter test --platform chrome test/chaos/web_browser_chaos_test.dart` into the `build web` job alongside Linux `checks`.
+
+### Fixed
+- **Pull-to-Refresh vs. Sliding Sync Background-Sync Race (`DetNetworkController.reconnectNow`)**: Prevented `reconnectNow()` from re-enabling legacy `client.backgroundSync = true` while `DetMatrixClient.suppressStandardSync` is active, avoiding sync-lock contention with MSC4186 Sliding Sync.
+- **Federated Malformed Event & Media Layout Crash Hardening**: Eliminated unsafe `as String?`, `as num?`, `as Map?`, and non-finite `.toInt()` casts across `format.dart`, `sliding_sync_translator.dart`, `matrix_rtc_livekit.dart`, `app_updater.dart`, `push_service_io.dart`, `jitsi_call.dart`, `forward_sheet.dart`, `image_packs.dart`, `space_lobby_page.dart`, `megolm_key_file.dart`, `room_media_page.dart`, `attachments.dart`, and `media_players.dart`; fixed narrow-viewport `.clamp(min, max)` `ArgumentError`s in image/video bubbles, guarded `Uri.decodeComponent` against both `ArgumentError` and `FormatException` in `qr_scanner.dart`, and prevented local-echo (`~`) event IDs from prematurely clearing persisted `MessageOutbox` retry transaction IDs.
+
 ## [0.4.2] - 2026-12-16
 
 ### Fixed
