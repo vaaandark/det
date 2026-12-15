@@ -1004,12 +1004,20 @@ class _RoomListPageState extends State<RoomListPage> {
                         ),
                       ],
                     )
-                  : NotificationListener<ScrollNotification>(
+                  : NotificationListener<ScrollUpdateNotification>(
                       onNotification: (notification) {
                         if (notification.metrics.extentAfter < 300) {
-                          SlidingSyncController.instance.ensureRoomWindow(
-                            rooms.length + 25,
-                          );
+                          try {
+                            SlidingSyncController.instance.ensureRoomWindow(
+                              rooms.length + 25,
+                            );
+                          } on Object catch (e, s) {
+                            DetErrorLog.warn(
+                              'room_list_page.ensureRoomWindow',
+                              e,
+                              s,
+                            );
+                          }
                         }
                         return false;
                       },
@@ -1047,6 +1055,7 @@ class _RoomListPageState extends State<RoomListPage> {
                                     canManageSpace &&
                                     directChildIds.contains(item.id);
                                 return Padding(
+                                  key: ValueKey<String>('room:${item.id}'),
                                   padding: const EdgeInsets.only(bottom: 2),
                                   child: _RoomTile(
                                     room: item,

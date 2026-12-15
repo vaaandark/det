@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:det/core/accounts.dart';
+import 'package:det/core/proxy_config.dart';
 import 'package:det/core/settings.dart';
+import 'package:det/core/sliding_sync.dart';
+import 'package:det/features/chat/chat_page.dart';
 import 'package:det/features/rooms/room_info_page.dart';
 import 'package:det/features/rooms/room_list_page.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,6 +221,106 @@ void main() {
       await tester.pump();
       await clearTestToasts(tester);
       await tester.runAsync(() => disposeTestClient(client));
+    },
+  );
+
+  testWidgets(
+    'Mobile RoomListPage stays tappable after scrolling when Sliding Sync reports <= 29 rooms',
+    (tester) async {
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(roomId: '!dm1:hs.test', name: 'Alice DM');
+      hs.seedRoom(roomId: '!r2:hs.test', name: 'Dev Room');
+      hs.seedRoom(roomId: '!r3:hs.test', name: 'Notes Room');
+
+      final ss = SlidingSyncController.instance;
+      SlidingSyncController.clearCapabilityCache();
+      ss.httpClientFactory = hs.createHttpClient;
+
+      final client = (await tester.runAsync(() async {
+        SharedPreferences.setMockInitialValues({});
+        final c = await createTestClient(
+          name: 'det_mobile_scroll_tap',
+          homeserver: hs,
+        );
+        final ssReady = Completer<void>();
+        void onSsChanged() {
+          if (ss.isSlidingSyncActive &&
+              ss.totalRoomsCount == 3 &&
+              !ssReady.isCompleted) {
+            ssReady.complete();
+          }
+        }
+
+        ss.addListener(onSsChanged);
+        try {
+          await ss.attach(
+            c,
+            accountId: 'mobile_3_rooms',
+            mode: SyncTransportMode.auto,
+          );
+          if (ss.isSlidingSyncActive &&
+              ss.totalRoomsCount == 3 &&
+              !ssReady.isCompleted) {
+            ssReady.complete();
+          }
+          await ssReady.future.timeout(const Duration(seconds: 5));
+        } finally {
+          ss.removeListener(onSsChanged);
+        }
+        // Pause further polling so the fake-clock widget test stays deterministic.
+        ss.setOfflinePaused(true);
+        return c;
+      }))!;
+      final settings = (await tester.runAsync(AppSettings.load))!;
+
+      addTearDown(() async {
+        ss.httpClientFactory = DetProxy.createHttpClient;
+        await ss.detach();
+        SlidingSyncController.clearCapabilityCache();
+      });
+
+      await pumpDetApp(
+        tester,
+        settings: settings,
+        surfaceSize: kMobileViewport,
+        home: RoomListPage(
+          client: client,
+          settings: settings,
+          accounts: [
+            Account(
+              id: 'mobile_3_rooms',
+              userId: hs.userId,
+              homeserver: hs.homeserverUri,
+            ),
+          ],
+          activeAccountId: 'mobile_3_rooms',
+          onSwitchAccount: (_) {},
+          onAddAccount: () {},
+        ),
+      );
+      await flushMatrixAsync(tester);
+
+      expect(find.text('Alice DM'), findsOneWidget);
+
+      // Scroll the mobile room list vertically and release (reproduces the
+      // ScrollEndNotification -> ensureRoomWindow -> ArgumentError deadlock).
+      await tester.drag(find.byType(ListView).last, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Tapping a conversation must still open ChatPage immediately.
+      await tester.tap(find.text('Alice DM'));
+      await flushMatrixAsync(tester);
+      expect(find.byType(ChatPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await clearTestToasts(tester);
+      await tester.runAsync(() async {
+        await ss.detach();
+        await disposeTestClient(client);
+      });
     },
   );
 }

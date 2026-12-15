@@ -1129,4 +1129,83 @@ void main() {
     await resumedImmediate.future.timeout(const Duration(seconds: 3));
     expect(slidingHits, greaterThan(hitsWhilePaused));
   });
+
+  test('SlidingSyncController.ensureRoomWindow does not throw when totalRoomsCount <= 29', () async {
+    SharedPreferences.setMockInitialValues({});
+    SlidingSyncController.clearCapabilityCache();
+    final controller = SlidingSyncController.instance;
+    controller.initialBackoff = const Duration(milliseconds: 20);
+
+    final initialDone = Completer<void>();
+
+    http.Client makeSmallAccountHttp() => MockClient((request) async {
+      if (request.url.path == '/_matrix/client/versions') {
+        return http.Response(
+          jsonEncode({
+            'versions': ['v1.11'],
+            'unstable_features': {kSimplifiedSlidingSyncFeature: true},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == kSimplifiedSlidingSyncPath) {
+        if (request.url.queryParameters['pos'] != null) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        return http.Response(
+          jsonEncode({
+            'pos': 'pos_small',
+            'lists': {
+              'rooms': {'count': 3},
+              'invites': {'count': 0},
+            },
+            'rooms': {},
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({'next_batch': 'std_1', 'rooms': {}}),
+        200,
+      );
+    });
+
+    void onChange() {
+      if (controller.totalRoomsCount == 3 && !initialDone.isCompleted) {
+        initialDone.complete();
+      }
+    }
+
+    controller.addListener(onChange);
+    controller.httpClientFactory = makeSmallAccountHttp;
+    final client = await _makeLoggedInTestClient(
+      'det_ss_ctrl_small',
+      makeSmallAccountHttp(),
+    );
+    addTearDown(() async {
+      controller.removeListener(onChange);
+      controller.httpClientFactory = DetProxy.createHttpClient;
+      await controller.detach();
+      client.backgroundSync = false;
+      await client.dispose();
+      SlidingSyncController.clearCapabilityCache();
+    });
+
+    await controller.attach(
+      client,
+      accountId: 'acc_small',
+      mode: SyncTransportMode.auto,
+    );
+    await initialDone.future.timeout(const Duration(seconds: 5));
+
+    expect(controller.isSlidingSyncActive, isTrue);
+    expect(controller.totalRoomsCount, 3);
+    expect(controller.roomRangeEnd, 29);
+
+    // Must not throw ArgumentError (clamp lowerLimit 29 > upperLimit 2)
+    // when scrolling a small account's room list.
+    expect(() => controller.ensureRoomWindow(28), returnsNormally);
+    expect(() => controller.ensureRoomWindow(50), returnsNormally);
+    expect(controller.roomRangeEnd, 29);
+  });
 }

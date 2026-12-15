@@ -231,14 +231,16 @@ class SlidingSyncController extends ChangeNotifier {
   /// end of the currently loaded range.
   void ensureRoomWindow(int visibleEndIndex) {
     if (!isSlidingSyncActive) return;
+    final total = _totalRoomsCount;
+    if (total != null && total <= _roomRangeEnd + 1) return;
     final desired = (visibleEndIndex + 20).clamp(
       _initialRoomRangeEnd,
       _maxRoomRangeEnd,
     );
-    final total = _totalRoomsCount;
-    final capped = total != null && total > 0
-        ? desired.clamp(_initialRoomRangeEnd, total - 1)
-        : desired;
+    final upperBound = total != null && total > 0
+        ? (total - 1).clamp(_initialRoomRangeEnd, _maxRoomRangeEnd)
+        : _maxRoomRangeEnd;
+    final capped = desired > upperBound ? upperBound : desired;
     if (capped <= _roomRangeEnd) return;
     _roomRangeEnd = capped;
     _immediateNextPoll = true;
