@@ -509,6 +509,13 @@ class MockMatrixHomeserver {
       final txKey = '$rid|$type|$txid';
       final existingEventId = _txidToEventId[txKey];
       if (existingEventId != null) {
+        if (dropSendResponseAfterCommitCount > 0) {
+          dropSendResponseAfterCommitCount--;
+          return _json({
+            'errcode': 'M_UNKNOWN',
+            'error': 'Simulated dropped response after commit',
+          }, status: 503);
+        }
         return _json({'event_id': existingEventId});
       }
       final content = (jsonDecode(bodyText) as Map).cast<String, Object?>();

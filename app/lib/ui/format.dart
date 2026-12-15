@@ -189,7 +189,8 @@ String notificationBodyFor(Room room, AppLocalizations l10n) {
   if (event.relationshipType == RelationshipTypes.edit) {
     raw = raw.replaceFirst(RegExp(r'^\* '), '');
   }
-  final formattedBody = event.content['formatted_body'] as String?;
+  final rawFormatted = event.content['formatted_body'];
+  final formattedBody = rawFormatted is String ? rawFormatted : null;
   final masked = maskSpoilersForPreview(
     raw,
     formattedBody: formattedBody,

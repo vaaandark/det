@@ -200,10 +200,15 @@ jobs:
         with:
           flutter-version-file: .flutter-version
           cache: true
-      - name: Build
+      - name: Run chaos suite on Windows
         working-directory: app
         run: |
           flutter pub get
+          flutter gen-l10n
+          flutter test test/chaos/
+      - name: Build
+        working-directory: app
+        run: |
           flutter build windows --release
       - name: Package
         run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath det-windows-x64.zip
@@ -315,10 +320,15 @@ jobs:
         with:
           flutter-version-file: .flutter-version
           cache: true
-      - name: Build
+      - name: Run chaos suite in headless Chrome (Web runtime)
         working-directory: app
         run: |
           flutter pub get
+          flutter gen-l10n
+          flutter test --platform chrome test/chaos/web_browser_chaos_test.dart
+      - name: Build
+        working-directory: app
+        run: |
           # Use CanvasKit (WebAssembly renderer) + Rust vodozemac Wasm without
           # dart2wasm until upstream flutter_rust_bridge fixes DcoCodec JSArray
           # casts under dart2wasm (which otherwise crash OlmManager.init on login).

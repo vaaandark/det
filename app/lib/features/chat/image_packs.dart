@@ -157,7 +157,7 @@ class ImagePacks {
       final existing = room.states[kRoomEmotesType]?['']?.content ?? const {};
       final content = Map<String, Object?>.from(existing);
       final images = Map<String, Object?>.from(
-        (content['images'] as Map?) ?? const {},
+        content['images'] is Map ? content['images'] as Map : const {},
       );
       images[code] = entry;
       content['images'] = images;
@@ -213,7 +213,7 @@ class ImagePacks {
         client.accountData[kUserEmotesType]?.content ?? const {},
       );
       final images = Map<String, Object?>.from(
-        (content['images'] as Map?) ?? const {},
+        content['images'] is Map ? content['images'] as Map : const {},
       );
       images.remove(image.shortcode);
       content['images'] = images;
@@ -251,7 +251,7 @@ class ImagePacks {
     Map<String, Object?> mutate(Map<String, Object?> raw) {
       final content = Map<String, Object?>.from(raw);
       final images = Map<String, Object?>.from(
-        (content['images'] as Map?) ?? const {},
+        content['images'] is Map ? content['images'] as Map : const {},
       );
       final existing = images.remove(image.shortcode);
       if (existing is Map) {

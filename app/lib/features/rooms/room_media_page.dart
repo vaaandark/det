@@ -394,8 +394,10 @@ class _VideoGridTile extends StatelessWidget {
 
   static String? _videoMeta(Event event) {
     final info = event.infoMap;
-    final durMs = (info['duration'] as num?)?.toInt();
-    final size = (info['size'] as num?)?.toInt();
+    final rawDur = info['duration'];
+    final rawSize = info['size'];
+    final durMs = rawDur is num && rawDur.isFinite ? rawDur.toInt() : null;
+    final size = rawSize is num && rawSize.isFinite ? rawSize.toInt() : null;
     final parts = <String>[];
     if (durMs != null && durMs > 0) {
       final totalSec = durMs ~/ 1000;

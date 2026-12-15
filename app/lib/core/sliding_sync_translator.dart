@@ -219,7 +219,8 @@ TranslatedSlidingSync translateSlidingSyncResponse(
   String? currentUserId,
   Map<String, String> knownRoomLastEventIds = const <String, String>{},
 }) {
-  final pos = (json['pos'] as String? ?? '').trim();
+  final rawPos = json['pos'];
+  final pos = rawPos is String ? rawPos.trim() : '';
 
   final listCounts = <String, int>{};
   final rawLists = json['lists'];
@@ -227,7 +228,7 @@ TranslatedSlidingSync translateSlidingSyncResponse(
     rawLists.forEach((key, value) {
       if (key is String && value is Map) {
         final count = value['count'];
-        if (count is num) {
+        if (count is num && count.isFinite) {
           listCounts[key] = count.toInt();
         }
       }
@@ -270,7 +271,8 @@ TranslatedSlidingSync translateSlidingSyncResponse(
           limited = false;
         }
       }
-      final prevBatch = roomData['prev_batch'] as String?;
+      final rawPrevBatch = roomData['prev_batch'];
+      final prevBatch = rawPrevBatch is String ? rawPrevBatch : null;
 
       final timeline =
           (timelineEvents.isNotEmpty ||
@@ -303,8 +305,15 @@ TranslatedSlidingSync translateSlidingSyncResponse(
       );
 
       final summary = _parseRoomSummary(roomData);
-      final notifCount = roomData['notification_count'] as num?;
-      final highlightCount = roomData['highlight_count'] as num?;
+      final rawNotifCount = roomData['notification_count'];
+      final notifCount = rawNotifCount is num && rawNotifCount.isFinite
+          ? rawNotifCount
+          : null;
+      final rawHighlightCount = roomData['highlight_count'];
+      final highlightCount =
+          rawHighlightCount is num && rawHighlightCount.isFinite
+          ? rawHighlightCount
+          : null;
       final unread = (notifCount != null || highlightCount != null)
           ? UnreadNotificationCounts(
               notificationCount: notifCount?.toInt(),
@@ -338,15 +347,19 @@ TranslatedSlidingSync translateSlidingSyncResponse(
       final e2ee = _asStringKeyedMap(rawE2ee);
       final rawDeviceLists = e2ee['device_lists'];
       if (rawDeviceLists is Map) {
-        deviceLists = DeviceListsUpdate.fromJson(
-          _asStringKeyedMap(rawDeviceLists),
-        );
+        try {
+          deviceLists = DeviceListsUpdate.fromJson(
+            _asStringKeyedMap(rawDeviceLists),
+          );
+        } on Object catch (e) {
+          DetErrorLog.debug('SlidingSyncTranslator.deviceLists', e);
+        }
       }
       final rawOtk = e2ee['device_one_time_keys_count'];
       if (rawOtk is Map) {
         final parsed = <String, int>{};
         rawOtk.forEach((k, v) {
-          if (k is String && v is num) parsed[k] = v.toInt();
+          if (k is String && v is num && v.isFinite) parsed[k] = v.toInt();
         });
         oneTimeKeysCount = parsed;
       }
@@ -564,7 +577,12 @@ RoomSummary? _parseRoomSummary(Map<String, Object?> roomData) {
     summaryJson['m.invited_member_count'] = invitedCount.toInt();
   }
   if (summaryJson.isEmpty) return null;
-  return RoomSummary.fromJson(summaryJson);
+  try {
+    return RoomSummary.fromJson(summaryJson);
+  } on Object catch (e) {
+    DetErrorLog.debug('SlidingSyncTranslator.roomSummary', e);
+    return null;
+  }
 }
 
 bool _isLeftRoom({

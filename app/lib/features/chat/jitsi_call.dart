@@ -36,7 +36,8 @@ JitsiCallInfo? findActiveJitsiCall(Room room) {
     for (final entry in byKey.entries) {
       final content = entry.value.content;
       if (content.isEmpty) continue;
-      final type = (content['type'] as String?)?.toLowerCase();
+      final rawType = content['type'];
+      final type = rawType is String ? rawType.toLowerCase() : null;
       if (type != 'jitsi' && type != 'm.jitsi') continue;
 
       final data = content['data'];
@@ -44,15 +45,18 @@ JitsiCallInfo? findActiveJitsiCall(Room room) {
       var conferenceId = '';
       var audioOnly = false;
       if (data is Map) {
-        final d = (data['domain'] as String?)?.trim();
+        final rawD = data['domain'];
+        final d = rawD is String ? rawD.trim() : null;
         if (d != null && d.isNotEmpty) domain = d;
-        final cid = (data['conferenceId'] as String?)?.trim();
+        final rawCid = data['conferenceId'];
+        final cid = rawCid is String ? rawCid.trim() : null;
         if (cid != null && cid.isNotEmpty) conferenceId = cid;
         audioOnly = data['isAudioOnly'] == true;
       }
 
       if (conferenceId.isEmpty) {
-        final rawUrl = (content['url'] as String?)?.trim() ?? '';
+        final rawUrlVal = content['url'];
+        final rawUrl = rawUrlVal is String ? rawUrlVal.trim() : '';
         final parsed = Uri.tryParse(rawUrl);
         if (parsed != null && parsed.host.isNotEmpty) {
           if (domain == kDefaultJitsiDomain) domain = parsed.host;
@@ -66,7 +70,8 @@ JitsiCallInfo? findActiveJitsiCall(Room room) {
       }
       if (conferenceId.isEmpty) continue;
 
-      final name = (content['name'] as String?)?.trim();
+      final rawName = content['name'];
+      final name = rawName is String ? rawName.trim() : null;
       return JitsiCallInfo(
         eventType: eventType,
         stateKey: entry.key,

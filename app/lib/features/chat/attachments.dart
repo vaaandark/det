@@ -313,9 +313,10 @@ class _AttachmentImageState extends State<AttachmentImage> {
           );
           final scaledW = width * scale;
           final scaledH = height * scale;
-          final minSide = math.min(72.0, effectiveMaxWidth);
-          boxWidth = scaledW.clamp(minSide, effectiveMaxWidth).toDouble();
-          boxHeight = scaledH.clamp(minSide, effectiveMaxHeight).toDouble();
+          final minWidth = math.min(72.0, effectiveMaxWidth);
+          final minHeight = math.min(72.0, effectiveMaxHeight);
+          boxWidth = scaledW.clamp(minWidth, effectiveMaxWidth).toDouble();
+          boxHeight = scaledH.clamp(minHeight, effectiveMaxHeight).toDouble();
           cropped =
               (boxWidth - scaledW).abs() > 1 || (boxHeight - scaledH).abs() > 1;
         }
@@ -435,8 +436,10 @@ class _AttachmentImageState extends State<AttachmentImage> {
       );
     } else {
       final info = widget.event.infoMap;
-      final w = (info['w'] as num?)?.toInt();
-      final h = (info['h'] as num?)?.toInt();
+      final rawW = info['w'];
+      final rawH = info['h'];
+      final w = rawW is num && rawW.isFinite ? rawW.toInt() : null;
+      final h = rawH is num && rawH.isFinite ? rawH.toInt() : null;
       final rawName = widget.event.body.trim();
       final name = rawName.isEmpty ? 'image.png' : rawName;
       final dimensions = (w != null && h != null && w > 0 && h > 0)
@@ -534,8 +537,10 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
     String? dims;
     if (_isGallery) {
       final info = widget.galleryEvents![_currentIndex].infoMap;
-      final w = (info['w'] as num?)?.toInt();
-      final h = (info['h'] as num?)?.toInt();
+      final rawW = info['w'];
+      final rawH = info['h'];
+      final w = rawW is num && rawW.isFinite ? rawW.toInt() : null;
+      final h = rawH is num && rawH.isFinite ? rawH.toInt() : null;
       if (w != null && h != null && w > 0 && h > 0) {
         dims = '$w × $h';
       }
@@ -1093,7 +1098,8 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
     final l10n = context.l10n;
     try {
       final file = await _loadOriginal(widget.event);
-      final rawFilename = (widget.event.content['filename'] as String?)?.trim();
+      final rawFn = widget.event.content['filename'];
+      final rawFilename = rawFn is String ? rawFn.trim() : null;
       final name = (rawFilename != null && rawFilename.isNotEmpty)
           ? rawFilename
           : (widget.event.body.isEmpty ? l10n.attachment : widget.event.body);
@@ -1117,7 +1123,8 @@ class _AttachmentFileCardState extends State<AttachmentFileCard> {
   Widget build(BuildContext context) {
     final event = widget.event;
     final info = event.infoMap;
-    final size = (info['size'] as num?)?.toInt();
+    final rawSize = info['size'];
+    final size = rawSize is num && rawSize.isFinite ? rawSize.toInt() : null;
     final name = event.body.isEmpty ? context.l10n.attachment : event.body;
     final mime = event.attachmentMimetype;
 

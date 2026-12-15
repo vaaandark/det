@@ -24,11 +24,13 @@ Future<void> forwardEventToRoom(Event event, Room target) async {
       msgtype == MessageTypes.Audio ||
       msgtype == MessageTypes.File) {
     final downloaded = await event.downloadAndDecryptAttachment();
+    final rawFilename = event.content['filename'];
     final filename =
-        (event.content['filename'] as String?) ??
+        (rawFilename is String ? rawFilename : null) ??
         (event.body.isNotEmpty ? event.body : 'attachment');
     final info = event.content['info'];
-    final mime = info is Map ? info['mimetype'] as String? : null;
+    final rawMime = info is Map ? info['mimetype'] : null;
+    final mime = rawMime is String ? rawMime : null;
     await sendOriginalAttachment(
       target,
       bytes: downloaded.bytes,
@@ -39,7 +41,8 @@ Future<void> forwardEventToRoom(Event event, Room target) async {
   }
 
   if (msgtype == MessageTypes.Location) {
-    final geoUri = event.content['geo_uri'] as String?;
+    final rawGeo = event.content['geo_uri'];
+    final geoUri = rawGeo is String ? rawGeo : null;
     if (geoUri != null && geoUri.isNotEmpty) {
       await MessageOutbox.instance.sendEvent(target, {
         'msgtype': MessageTypes.Location,

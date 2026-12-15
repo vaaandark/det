@@ -25,7 +25,14 @@ String? parseMatrixToQrTarget(String raw) {
   final uri = Uri.tryParse(trimmed);
   if (uri == null) return null;
   if (uri.host.toLowerCase() == 'matrix.to' && uri.fragment.isNotEmpty) {
-    final frag = Uri.decodeComponent(uri.fragment);
+    String frag;
+    try {
+      frag = Uri.decodeComponent(uri.fragment);
+    } on ArgumentError {
+      return null;
+    } on FormatException {
+      return null;
+    }
     final stripped = frag.startsWith('/') ? frag.substring(1) : frag;
     final clean = stripped.split('?').first.trim();
     if (clean.startsWith('@') ||
@@ -50,8 +57,10 @@ abstract final class QrScanner {
     if (!isSupported) return null;
     final raw = await _channel.invokeMethod<Object?>('scan');
     if (raw is! Map) return null;
-    final text = raw['text'] as String?;
-    final bytes = raw['rawBytes'] as Uint8List?;
+    final rawText = raw['text'];
+    final rawBytes = raw['rawBytes'];
+    final text = rawText is String ? rawText : null;
+    final bytes = rawBytes is Uint8List ? rawBytes : null;
     if ((text == null || text.isEmpty) && (bytes == null || bytes.isEmpty)) {
       return null;
     }

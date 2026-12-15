@@ -203,7 +203,8 @@ class AppUpdater {
     TargetPlatform? platformOverride,
     List<String>? androidAbis,
   }) {
-    final tag = (json['tag_name'] as String? ?? '').trim();
+    final rawTag = json['tag_name'];
+    final tag = rawTag is String ? rawTag.trim() : '';
     final cleanVersion = tag.startsWith('v') || tag.startsWith('V')
         ? tag.substring(1)
         : tag;
@@ -215,9 +216,11 @@ class AppUpdater {
     final channelAllows =
         !isDraft &&
         (!isPrerelease || allowPrerelease || parsedCurrent.prerelease != null);
-    final htmlRaw = (json['html_url'] as String? ?? '').trim();
+    final rawHtml = json['html_url'];
+    final htmlRaw = rawHtml is String ? rawHtml.trim() : '';
     final htmlUrl = Uri.tryParse(htmlRaw) ?? releasesPageUrl;
-    final notes = (json['body'] as String? ?? '').trim();
+    final rawNotes = json['body'];
+    final notes = rawNotes is String ? rawNotes.trim() : '';
 
     final wantNames = expectedAssetNames(
       isWebOverride: isWebOverride,
@@ -230,10 +233,15 @@ class AppUpdater {
     if (rawAssets is List) {
       for (final item in rawAssets) {
         if (item is! Map) continue;
-        final name = (item['name'] as String? ?? '').trim();
-        final urlRaw = (item['browser_download_url'] as String? ?? '').trim();
+        final rawName = item['name'];
+        final rawUrl = item['browser_download_url'];
+        final name = rawName is String ? rawName.trim() : '';
+        final urlRaw = rawUrl is String ? rawUrl.trim() : '';
         final uri = Uri.tryParse(urlRaw);
-        final size = (item['size'] as num?)?.toInt() ?? 0;
+        final rawSize = item['size'];
+        final size = rawSize is num && rawSize.isFinite && rawSize >= 0
+            ? rawSize.toInt()
+            : 0;
         if (name.isEmpty || uri == null) continue;
         final asset = ReleaseAsset(name: name, downloadUrl: uri, size: size);
         if (wantNames.contains(name)) {

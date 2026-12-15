@@ -246,11 +246,16 @@ Future<int> importClientRoomKeys(
   );
   var imported = 0;
   for (final item in sessions) {
-    final algorithm = item['algorithm'] as String?;
-    final roomId = item['room_id'] as String?;
-    final sessionId = item['session_id'] as String?;
-    final sessionKey = item['session_key'] as String?;
-    final senderKey = item['sender_key'] as String?;
+    final rawAlg = item['algorithm'];
+    final rawRoomId = item['room_id'];
+    final rawSessionId = item['session_id'];
+    final rawSessionKey = item['session_key'];
+    final rawSenderKey = item['sender_key'];
+    final algorithm = rawAlg is String ? rawAlg : null;
+    final roomId = rawRoomId is String ? rawRoomId : null;
+    final sessionId = rawSessionId is String ? rawSessionId : null;
+    final sessionKey = rawSessionKey is String ? rawSessionKey : null;
+    final senderKey = rawSenderKey is String ? rawSenderKey : null;
     if (algorithm != AlgorithmTypes.megolmV1AesSha2 ||
         roomId == null ||
         sessionId == null ||

@@ -29,8 +29,10 @@ List<LiveKitFocus> parseRtcFociFromWellKnown(Map<String, Object?> wellKnown) {
   final foci = <LiveKitFocus>[];
   for (final item in raw) {
     if (item is! Map) continue;
-    final type = (item['type'] as String?)?.trim();
-    final urlStr = (item['livekit_service_url'] as String?)?.trim();
+    final rawType = item['type'];
+    final rawUrl = item['livekit_service_url'];
+    final type = rawType is String ? rawType.trim() : null;
+    final urlStr = rawUrl is String ? rawUrl.trim() : null;
     if (type != 'livekit' || urlStr == null || urlStr.isEmpty) continue;
     final uri = Uri.tryParse(urlStr);
     if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
@@ -97,8 +99,10 @@ Future<LiveKitSfuCredentials> requestLiveKitSfuCredentials(
   if (decoded is! Map) {
     throw const FormatException('Invalid LiveKit JWT response');
   }
-  final url = Uri.tryParse(decoded['url'] as String? ?? '');
-  final jwt = decoded['jwt'] as String?;
+  final rawUrl = decoded['url'];
+  final rawJwt = decoded['jwt'];
+  final url = rawUrl is String ? Uri.tryParse(rawUrl) : null;
+  final jwt = rawJwt is String ? rawJwt : null;
   if (url == null || jwt == null || jwt.isEmpty) {
     throw const FormatException('Missing url or jwt in LiveKit response');
   }

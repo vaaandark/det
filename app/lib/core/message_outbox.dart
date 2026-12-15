@@ -42,11 +42,15 @@ class OutboxEntry {
   };
 
   factory OutboxEntry.fromJson(Map<String, Object?> json) => OutboxEntry(
-    txid: json['txid'] as String? ?? '',
-    roomId: json['roomId'] as String? ?? '',
-    fingerprint: json['fingerprint'] as String? ?? '',
-    createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
-    attempts: (json['attempts'] as num?)?.toInt() ?? 1,
+    txid: json['txid'] is String ? json['txid'] as String : '',
+    roomId: json['roomId'] is String ? json['roomId'] as String : '',
+    fingerprint: json['fingerprint'] is String
+        ? json['fingerprint'] as String
+        : '',
+    createdAtMs: json['createdAtMs'] is num
+        ? (json['createdAtMs'] as num).toInt()
+        : 0,
+    attempts: json['attempts'] is num ? (json['attempts'] as num).toInt() : 1,
   );
 }
 
@@ -212,7 +216,7 @@ class MessageOutbox {
         // matrix SDK returns null (marking the local event EventStatus.error)
         // when the HTTP PUT fails instead of always throwing. Only clear the
         // persisted txid binding once the homeserver returns a real event_id.
-        if (eventId != null && eventId.isNotEmpty) {
+        if (eventId != null && eventId.isNotEmpty && !eventId.startsWith('~')) {
           await markSent(roomId: roomId, fingerprint: fingerprint);
         }
         return eventId;

@@ -40,11 +40,15 @@ UnifiedPushPayload? parseUnifiedPushPayload(Uint8List content) {
     if (notification is! Map) return null;
     final roomId = notification['room_id'];
     if (roomId is! String || roomId.isEmpty) return null;
-    final eventId = notification['event_id'] as String?;
-    final roomName = notification['room_name'] as String?;
-    final senderName = notification['sender_display_name'] as String?;
+    final rawEventId = notification['event_id'];
+    final rawRoomName = notification['room_name'];
+    final rawSenderName = notification['sender_display_name'];
+    final eventId = rawEventId is String ? rawEventId : null;
+    final roomName = rawRoomName is String ? rawRoomName : null;
+    final senderName = rawSenderName is String ? rawSenderName : null;
     final contentMap = notification['content'];
-    final body = contentMap is Map ? contentMap['body'] as String? : null;
+    final rawBody = contentMap is Map ? contentMap['body'] : null;
+    final body = rawBody is String ? rawBody : null;
     return UnifiedPushPayload(
       roomId: roomId,
       eventId: eventId,

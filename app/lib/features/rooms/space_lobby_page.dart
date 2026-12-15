@@ -127,7 +127,8 @@ class _SpaceLobbyPageState extends State<SpaceLobbyPage> {
         if (state.type != EventTypes.SpaceChild) continue;
         final childId = state.stateKey;
         if (childId == null || childId.isEmpty) continue;
-        final order = state.content['order'] as String?;
+        final rawOrder = state.content['order'];
+        final order = rawOrder is String ? rawOrder : null;
         final suggested = state.content['suggested'] == true;
         final rawVia = state.content['via'];
         final via = rawVia is List

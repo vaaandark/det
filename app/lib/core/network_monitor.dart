@@ -16,6 +16,7 @@ import 'network_bridge.dart';
 import 'proxy_config.dart';
 import 'sliding_sync.dart';
 
+import 'det_client.dart';
 import 'error_log.dart';
 
 /// High-level connectivity state surfaced to the UI.
@@ -472,8 +473,15 @@ class DetNetworkController extends ChangeNotifier {
       // Only resume the 30s background long-poll loop once the fast probe
       // succeeded; on failure keep backgroundSync paused so our fast retry
       // timer and Android NetworkCallback drive clean retries without fighting
-      // a hung 30s SDK sync loop.
-      if (!useSlidingSync && succeeded && client.isLogged() && _isOnline) {
+      // a hung 30s SDK sync loop. Also never re-enable standard backgroundSync
+      // while Sliding Sync is suppressing it.
+      final suppressed =
+          client is DetMatrixClient && client.suppressStandardSync;
+      if (!useSlidingSync &&
+          !suppressed &&
+          succeeded &&
+          client.isLogged() &&
+          _isOnline) {
         client.backgroundSync = true;
       }
     }

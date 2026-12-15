@@ -231,14 +231,18 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
   String? _formattedMeta() {
     final info = widget.event.infoMap;
     final parts = <String>[];
-    final ms = (info['duration'] as num?)?.toInt();
+    final rawDuration = info['duration'];
+    final ms = rawDuration is num && rawDuration.isFinite
+        ? rawDuration.toInt()
+        : null;
     if (ms != null && ms > 0) {
       final d = Duration(milliseconds: ms);
       parts.add(
         '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}',
       );
     }
-    final size = (info['size'] as num?)?.toInt();
+    final rawSize = info['size'];
+    final size = rawSize is num && rawSize.isFinite ? rawSize.toInt() : null;
     if (size != null && size > 0) {
       if (size >= 1024 * 1024) {
         parts.add('${(size / (1024 * 1024)).toStringAsFixed(1)} MB');
@@ -251,9 +255,11 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
 
   double get _aspectRatio {
     final info = widget.event.infoMap;
-    final width = (info['w'] as num?)?.toDouble();
-    final height = (info['h'] as num?)?.toDouble();
-    if (width != null && height != null && height > 0) {
+    final rawW = info['w'];
+    final rawH = info['h'];
+    final width = rawW is num ? rawW.toDouble() : null;
+    final height = rawH is num ? rawH.toDouble() : null;
+    if (width != null && height != null && width > 0 && height > 0) {
       return (width / height).clamp(0.6, 2.4);
     }
     return 16 / 9;
@@ -266,8 +272,9 @@ class _AttachmentVideoState extends State<AttachmentVideo> {
         final width = constraints.maxWidth.isFinite
             ? math.min(widget.maxWidth, constraints.maxWidth)
             : widget.maxWidth;
+        final minHeight = math.min(140.0, widget.maxHeight);
         final height = (width / _aspectRatio)
-            .clamp(140.0, widget.maxHeight)
+            .clamp(minHeight, widget.maxHeight)
             .toDouble();
 
         if (_error != null) {
@@ -453,7 +460,10 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
   }
 
   void _seedMetadataDuration() {
-    final metaMs = (widget.event.infoMap['duration'] as num?)?.toInt();
+    final rawMetaMs = widget.event.infoMap['duration'];
+    final metaMs = rawMetaMs is num && rawMetaMs.isFinite
+        ? rawMetaMs.toInt()
+        : null;
     if (metaMs != null && metaMs > 0) {
       _duration = Duration(milliseconds: metaMs);
     }
