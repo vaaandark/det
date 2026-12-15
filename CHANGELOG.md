@@ -2,6 +2,16 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.4] - 2026-12-16
+
+### Performance
+- **O(1) Viewport Reaction Aggregation (`TimelineReactionIndex`)**: Replaced per-row `O(N)` reaction/redaction scans inside `ChatPage` with a memoized single-pass `TimelineReactionIndex` (plus a zero-allocation fast path for un-reacted messages), cutting 20-row viewport reaction aggregation over 1,000 events from ~12.2 ms to **0.11 ms** (~110× faster).
+- **Chat Timeline & Room List Rendering Isolation**: Memoized `sendQueue` and `hasUnableToDecrypt` per timeline revision, pruned stale `_eventKeys`, deduplicated `findActiveJitsiCall` calls, cached `_threadCount()` and reply RegExps, dropped idle `AnimatedContainer` overhead on unselected message rows, wrapped message rows and `_RoomTile`s in `RepaintBoundary`, and hoisted `Localizations.localeOf(context)` out of per-tile builds (~17% faster 200-event scroll frames).
+- **O(E + R) Nested Space Graph Traversal (`RoomListController.spaceMemberIds`)**: Replaced repeated recursive `roomInSpace` walks in `visibleRooms()`, `unreadRoomCount()`, and `spaceHasUnread()` with single-pass cycle-safe descendant set construction (10 nested Spaces × 200 rooms rebuilt in **2.20 ms** p95).
+- **`MarkdownText` Plain-Text Fast Path**: Added zero-allocation line scanning for `_hasBlockStructure` and a direct `Text` fast path for plain chat prose without Markdown/link/mention/spoiler/math triggers.
+- **SQLite WAL + Tuned Native PRAGMAs (Android, Linux & Windows)**: Enabled `PRAGMA journal_mode = WAL`, `synchronous = NORMAL`, `temp_store = MEMORY`, 16 MB page cache (`cache_size = -16000`), and `busy_timeout = 5000` on native database open.
+- **Faster Cold Startup & Background Sliding Sync Decode**: Overlapped `AccountManager.load()`, `AppSettings.load()`, and `DetNotifications.init()` in parallel in `main.dart`, added `<link rel="preload">` hints for `flutter_bootstrap.js` and `main.dart.js` in `web/index.html`, eliminated redundant top-level Sliding Sync response map copying, and offloaded native Sliding Sync JSON decodes >= 64 KB to a background isolate via `compute()`.
+
 ## [0.4.3] - 2026-12-16
 
 ### Added
