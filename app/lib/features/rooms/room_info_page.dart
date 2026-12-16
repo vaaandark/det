@@ -11,10 +11,11 @@ import '../../ui/qr_code.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
-import '../chat/member_profile_sheet.dart';
 import '../chat/photo_picker.dart';
 import '../settings/dev_tools_page.dart';
 import 'permissions_page.dart';
+import 'room_info_controller.dart';
+import 'room_info_widgets.dart';
 import 'room_media_page.dart';
 
 import '../../core/error_log.dart';
@@ -29,53 +30,49 @@ class RoomInfoPage extends StatefulWidget {
 }
 
 class _RoomInfoPageState extends State<RoomInfoPage> {
+  late final RoomInfoController _controller = RoomInfoController(widget.room);
+
   Room get room => widget.room;
   Client get _client => room.client;
-  bool _busy = false;
-  List<String> _aliases = const [];
-  Visibility? _directoryVisibility;
+  bool get _busy => _controller.busy;
+  List<String> get _aliases => _controller.aliases;
+  Visibility? get _directoryVisibility => _controller.directoryVisibility;
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onControllerChanged);
     room
         .requestParticipants()
         .then((_) {
           if (mounted) setState(() {});
         })
         .catchError((_) {});
-    _loadRoomMeta();
+    _controller.loadMeta();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _toggleFavourite() async {
     HapticFeedback.selectionClick();
-    await _save(() async {
-      final next = !room.isFavourite;
-      await room.setFavourite(next);
-      if (next) await room.setLowPriority(false);
-    });
-    await SlidingSyncController.syncOnce(_client).catchError((_) {});
-    if (mounted) setState(() {});
+    await _save(_controller.toggleFavourite);
   }
 
   Future<void> _toggleMute() async {
     HapticFeedback.selectionClick();
-    final next = room.pushRuleState == PushRuleState.dontNotify
-        ? PushRuleState.notify
-        : PushRuleState.dontNotify;
-    await _setPushRule(next);
+    await _save(_controller.toggleMute);
   }
 
-  String _roomMatrixToUrl() {
-    final target = room.canonicalAlias.isValid
-        ? room.canonicalAlias.toString()
-        : room.id;
-    final via = _client.userID?.domain ?? _client.homeserver?.host;
-    final encoded = Uri.encodeComponent(target);
-    return via != null && via.isNotEmpty && !room.canonicalAlias.isValid
-        ? 'https://matrix.to/#/$encoded?via=${Uri.encodeQueryComponent(via)}'
-        : 'https://matrix.to/#/$encoded';
-  }
+  String _roomMatrixToUrl() => _controller.buildMatrixToUrl();
 
   Future<void> _copyRoomLink() async {
     HapticFeedback.selectionClick();
@@ -94,21 +91,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     );
   }
 
-  Future<void> _loadRoomMeta() async {
-    try {
-      final results = await Future.wait([
-        _client.getLocalAliases(room.id).catchError((_) => <String>[]),
-        _client.getRoomVisibilityOnDirectory(room.id).catchError((_) => null),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _aliases = results[0] as List<String>;
-        _directoryVisibility = results[1] as Visibility?;
-      });
-    } on Object catch (e, s) {
-      DetErrorLog.warn('room_info_page:106', e, s);
-    }
-  }
+  Future<void> _loadRoomMeta() => _controller.loadMeta();
 
   Future<void> _addAlias() async {
     final domain = _client.userID?.domain ?? '';
@@ -141,81 +124,41 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     );
     disposeControllerLater(controller);
     if (raw == null || raw.isEmpty) return;
-    final alias = raw.startsWith('#')
-        ? raw
-        : raw.contains(':')
-        ? '#$raw'
-        : '#$raw${domain.isEmpty ? '' : ':$domain'}';
-    setState(() => _busy = true);
     try {
-      await _client.setRoomAlias(alias, room.id);
-      await _loadRoomMeta();
+      await _controller.addAlias(raw);
       if (!mounted) return;
       DetToast.show(context, context.l10n.aliasAdded);
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _deleteAlias(String alias) async {
-    setState(() => _busy = true);
     try {
-      await _client.deleteRoomAlias(alias);
-      if (room.canonicalAlias.toString() == alias &&
-          room.canChangeStateEvent(EventTypes.RoomCanonicalAlias)) {
-        await _client.setRoomStateWithKey(
-          room.id,
-          EventTypes.RoomCanonicalAlias,
-          '',
-          {'alias': ''},
-        );
-      }
-      await _loadRoomMeta();
+      await _controller.deleteAlias(alias);
       if (!mounted) return;
       DetToast.show(context, context.l10n.aliasRemoved);
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _setCanonicalAlias(String alias) async {
-    await _save(() async {
-      final alt = _aliases.where((a) => a != alias).toList();
-      await _client.setRoomStateWithKey(
-        room.id,
-        EventTypes.RoomCanonicalAlias,
-        '',
-        {'alias': alias, if (alt.isNotEmpty) 'alt_aliases': alt},
-      );
-      await SlidingSyncController.syncOnce(_client);
-    });
-  }
+  Future<void> _setCanonicalAlias(String alias) =>
+      _save(() => _controller.setCanonicalAlias(alias));
 
-  Future<void> _setDirectoryVisibility(bool published) async {
-    final next = published ? Visibility.public : Visibility.private;
-    await _save(() async {
-      await _client.setRoomVisibilityOnDirectory(room.id, visibility: next);
-      if (mounted) setState(() => _directoryVisibility = next);
-    });
-  }
+  Future<void> _setDirectoryVisibility(bool published) =>
+      _save(() => _controller.setDirectoryVisibility(published));
 
   Future<void> _save(Future<void> Function() action) async {
-    setState(() => _busy = true);
     try {
-      await action();
+      await _controller.runBusy(action);
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -307,17 +250,14 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       ),
     );
     if (confirmed != true) return;
-    setState(() => _busy = true);
     try {
-      await room.leave();
+      await _controller.runBusy(() => room.leave());
       if (!mounted) return;
       DetToast.show(context, context.l10n.roomLeftToast);
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -372,18 +312,17 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       final domain = _client.userID?.domain ?? '';
       target = target.contains(':') ? '@$target' : '@$target:$domain';
     }
-    setState(() => _busy = true);
     try {
-      await room.invite(UserId(target));
-      await SlidingSyncController.syncOnce(_client);
+      await _controller.runBusy(() async {
+        await room.invite(UserId(target));
+        await SlidingSyncController.syncOnce(_client);
+      });
       if (!mounted) return;
       DetToast.show(context, context.l10n.inviteSent);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.inviteFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -417,18 +356,17 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       ),
     );
     if (confirmed != true) return;
-    setState(() => _busy = true);
     try {
-      await room.kick(member.id);
-      await SlidingSyncController.syncOnce(_client);
+      await _controller.runBusy(() async {
+        await room.kick(member.id);
+        await SlidingSyncController.syncOnce(_client);
+      });
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -470,59 +408,57 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     final reason = controller.text.trim();
     disposeControllerLater(controller);
     if (confirmed != true) return;
-    setState(() => _busy = true);
     try {
-      await _client.ban(
-        room.id,
-        member.id,
-        reason: reason.isEmpty ? null : reason,
-      );
-      await SlidingSyncController.syncOnce(_client);
+      await _controller.runBusy(() async {
+        await _client.ban(
+          room.id,
+          member.id,
+          reason: reason.isEmpty ? null : reason,
+        );
+        await SlidingSyncController.syncOnce(_client);
+      });
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.banFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _unban(User member) async {
-    setState(() => _busy = true);
     try {
-      await room.unban(member.id);
-      await SlidingSyncController.syncOnce(_client);
+      await _controller.runBusy(() async {
+        await room.unban(member.id);
+        await SlidingSyncController.syncOnce(_client);
+      });
       if (!mounted) return;
       DetToast.show(context, context.l10n.saved);
       await _refreshMembers();
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.unbanFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _upgradeRoom() async {
-    setState(() => _busy = true);
     var currentVersion = room.roomVersion ?? '10';
     var defaultVersion = currentVersion;
     var versions = <String>[];
-    try {
-      final capabilities = await _client.getCapabilities();
-      final roomVersions = capabilities.mRoomVersions;
-      if (roomVersions != null) {
-        versions = roomVersions.available.keys.toList()..sort();
-        defaultVersion = roomVersions.default$;
+    await _controller.runBusy(() async {
+      try {
+        final capabilities = await _client.getCapabilities();
+        final roomVersions = capabilities.mRoomVersions;
+        if (roomVersions != null) {
+          versions = roomVersions.available.keys.toList()..sort();
+          defaultVersion = roomVersions.default$;
+        }
+      } on Object catch (e, s) {
+        DetErrorLog.warn('room_info_page:515', e, s);
+        // Fall back to the current version if capabilities are unavailable.
       }
-    } on Object catch (e, s) {
-      DetErrorLog.warn('room_info_page:515', e, s);
-      // Fall back to the current version if capabilities are unavailable.
-    }
+    });
     if (!mounted) return;
-    setState(() => _busy = false);
     if (!versions.contains(defaultVersion)) versions.add(defaultVersion);
     if (!versions.contains(currentVersion)) versions.add(currentVersion);
     var selected = defaultVersion;
@@ -586,10 +522,8 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _busy = true);
     try {
-      final newRoomId = await _client.upgradeRoom(room.id, selected);
-      await SlidingSyncController.syncOnce(_client);
+      final newRoomId = await _controller.upgradeRoom(selected);
       if (!mounted) return;
       DetToast.show(context, context.l10n.roomUpgradeSuccess);
       Navigator.of(context).pop();
@@ -599,31 +533,17 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _setPushRule(PushRuleState state) async {
-    await _save(() async {
-      await room.setPushRuleState(state);
-      await SlidingSyncController.syncOnce(_client);
-    });
-  }
+  Future<void> _setPushRule(PushRuleState state) =>
+      _save(() => _controller.setPushRule(state));
 
-  Future<void> _setJoinRule(JoinRules rule) async {
-    await _save(() async {
-      await room.setJoinRules(rule);
-      await SlidingSyncController.syncOnce(_client);
-    });
-  }
+  Future<void> _setJoinRule(JoinRules rule) =>
+      _save(() => _controller.setJoinRule(rule));
 
-  Future<void> _setHistoryVisibility(HistoryVisibility visibility) async {
-    await _save(() async {
-      await room.setHistoryVisibility(visibility);
-      await SlidingSyncController.syncOnce(_client);
-    });
-  }
+  Future<void> _setHistoryVisibility(HistoryVisibility visibility) =>
+      _save(() => _controller.setHistoryVisibility(visibility));
 
   Future<void> _enableEncryption() async {
     final confirmed = await showDialog<bool>(
@@ -644,60 +564,43 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
       ),
     );
     if (confirmed != true) return;
-    setState(() => _busy = true);
     try {
-      await room.enableEncryption();
-      await SlidingSyncController.syncOnce(_client);
+      await _controller.enableEncryption();
       if (!mounted) return;
       DetToast.show(context, context.l10n.encryptionEnabledToast);
       setState(() {});
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _toggleIgnore(User member) async {
-    final ignored = _client.ignoredUsers.contains(member.id);
-    setState(() => _busy = true);
     try {
-      if (ignored) {
-        await _client.unignoreUser(member.id);
-      } else {
-        await _client.ignoreUser(member.id);
-      }
-      await SlidingSyncController.syncOnce(_client);
+      final nowIgnored = await _controller.toggleIgnoreUser(member.id);
       if (!mounted) return;
       DetToast.show(
         context,
-        ignored ? context.l10n.userUnignored : context.l10n.userIgnored,
+        nowIgnored ? context.l10n.userIgnored : context.l10n.userUnignored,
       );
       setState(() {});
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _messageUser(User member) async {
-    setState(() => _busy = true);
     try {
-      final dmId = await _client.startDirectChat(member.id);
-      await SlidingSyncController.syncOnce(_client);
+      final dmId = await _controller.startDirectChat(member.id);
       if (!mounted) return;
       Navigator.of(context).pop();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        DetNotifications.onOpenRoom?.call(dmId.toString());
+        DetNotifications.onOpenRoom?.call(dmId);
       });
     } catch (error) {
       if (!mounted) return;
       DetToast.show(context, context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -717,17 +620,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
         HistoryVisibility.joined => context.l10n.historyJoined,
       };
 
-  Future<void> _refreshMembers() async {
-    setState(() => _busy = true);
-    try {
-      await room.requestParticipants();
-    } on Object catch (e, s) {
-      DetErrorLog.warn('room_info_page:718', e, s);
-      // Keep the cached list on failure.
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+  Future<void> _refreshMembers() => _controller.refreshMembers();
 
   @override
   Widget build(BuildContext context) {
@@ -919,7 +812,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                       Row(
                         children: [
                           Expanded(
-                            child: _QuickActionTile(
+                            child: RoomQuickActionTile(
                               icon: room.isFavourite
                                   ? Icons.star
                                   : Icons.star_border,
@@ -930,7 +823,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: _QuickActionTile(
+                            child: RoomQuickActionTile(
                               icon:
                                   room.pushRuleState == PushRuleState.dontNotify
                                   ? Icons.notifications_off
@@ -947,7 +840,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: _QuickActionTile(
+                            child: RoomQuickActionTile(
                               icon: Icons.share_outlined,
                               label: context.l10n.shareRoomLink,
                               active: false,
@@ -956,7 +849,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: _QuickActionTile(
+                            child: RoomQuickActionTile(
                               icon: Icons.qr_code_2,
                               label: context.l10n.qrCode,
                               active: false,
@@ -1387,7 +1280,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                       children: [
                         for (var i = 0; i < members.length; i++) ...[
                           if (i > 0) Divider(height: 1, color: palette.line),
-                          _MemberTile(
+                          RoomMemberTile(
                             room: room,
                             member: members[i],
                             busy: _busy,
@@ -1430,7 +1323,7 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                         children: [
                           for (var i = 0; i < banned.length; i++) ...[
                             if (i > 0) Divider(height: 1, color: palette.line),
-                            _BannedMemberTile(
+                            RoomBannedMemberTile(
                               member: banned[i],
                               busy: _busy,
                               onUnban: () => _unban(banned[i]),
@@ -1455,266 +1348,6 @@ class _RoomInfoPageState extends State<RoomInfoPage> {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MemberTile extends StatelessWidget {
-  const _MemberTile({
-    required this.room,
-    required this.member,
-    required this.busy,
-    required this.ignored,
-    required this.onMessage,
-    required this.onToggleIgnore,
-    required this.onSetRole,
-    required this.onKick,
-    required this.onBan,
-  });
-
-  final Room room;
-  final User member;
-  final bool busy;
-  final bool ignored;
-  final VoidCallback onMessage;
-  final VoidCallback onToggleIgnore;
-  final void Function(int level) onSetRole;
-  final VoidCallback onKick;
-  final VoidCallback onBan;
-
-  @override
-  Widget build(BuildContext context) {
-    final own = room.ownPowerLevel;
-    final isSelf = member.id == room.client.userID;
-    final canManage =
-        !isSelf && own >= PowerLevel.admin && member.powerLevel < own;
-
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      onTap: () =>
-          showMemberProfileSheet(context: context, room: room, member: member),
-      leading: UserAvatar(
-        client: room.client,
-        userId: member.id,
-        displayName: member.calcDisplayname(),
-        avatarUrl: member.avatarUrl,
-        size: 36,
-        radius: 11,
-      ),
-      title: Text(
-        member.calcDisplayname(),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(member.id, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _RoleChip(role: member.powerLevel.role),
-          if (!isSelf)
-            PopupMenuButton<int>(
-              enabled: !busy,
-              icon: Icon(Icons.more_vert, size: 18, color: context.det.textDim),
-              onSelected: (level) {
-                if (level == -1) {
-                  onKick();
-                } else if (level == -2) {
-                  onBan();
-                } else if (level == -3) {
-                  onMessage();
-                } else if (level == -4) {
-                  onToggleIgnore();
-                } else {
-                  onSetRole(level);
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: -3,
-                  child: Text(context.l10n.startDirectChat),
-                ),
-                PopupMenuItem(
-                  value: -4,
-                  child: Text(
-                    ignored
-                        ? context.l10n.unignoreUser
-                        : context.l10n.ignoreUser,
-                  ),
-                ),
-                if (canManage) ...[
-                  const PopupMenuDivider(),
-                  if (own > PowerLevel.admin)
-                    PopupMenuItem(
-                      value: PowerLevel.defaultAdminLevel,
-                      child: Text(context.l10n.roleAdmin),
-                    ),
-                  if (own > PowerLevel.moderator)
-                    PopupMenuItem(
-                      value: PowerLevel.defaultModeratorLevel,
-                      child: Text(context.l10n.roleModerator),
-                    ),
-                  PopupMenuItem(
-                    value: PowerLevel.defaultUserLevel,
-                    child: Text(context.l10n.roleMember),
-                  ),
-                  if (room.canKick)
-                    PopupMenuItem(
-                      value: -1,
-                      child: Text(
-                        context.l10n.removeFromRoom,
-                        style: TextStyle(color: context.det.danger),
-                      ),
-                    ),
-                  if (room.canBan)
-                    PopupMenuItem(
-                      value: -2,
-                      child: Text(
-                        context.l10n.ban,
-                        style: TextStyle(color: context.det.danger),
-                      ),
-                    ),
-                ],
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BannedMemberTile extends StatelessWidget {
-  const _BannedMemberTile({
-    required this.member,
-    required this.busy,
-    required this.onUnban,
-  });
-
-  final User member;
-  final bool busy;
-  final VoidCallback onUnban;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      onTap: () => showMemberProfileSheet(
-        context: context,
-        room: member.room,
-        member: member,
-      ),
-      leading: UserAvatar(
-        client: member.room.client,
-        userId: member.id,
-        displayName: member.calcDisplayname(),
-        avatarUrl: member.avatarUrl,
-        size: 36,
-        radius: 11,
-      ),
-      title: Text(
-        member.calcDisplayname(),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: context.det.textDim),
-      ),
-      subtitle: Text(member.id, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: TextButton(
-        onPressed: busy ? null : onUnban,
-        child: Text(context.l10n.unban),
-      ),
-    );
-  }
-}
-
-class _RoleChip extends StatelessWidget {
-  const _RoleChip({required this.role});
-
-  final PowerLevelRole role;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = switch (role) {
-      PowerLevelRole.owner => context.l10n.roleOwner,
-      PowerLevelRole.admin => context.l10n.roleAdmin,
-      PowerLevelRole.moderator => context.l10n.roleModerator,
-      PowerLevelRole.user => context.l10n.roleMember,
-    };
-    final color = switch (role) {
-      PowerLevelRole.owner || PowerLevelRole.admin => context.det.accent,
-      PowerLevelRole.moderator => context.det.secondary,
-      PowerLevelRole.user => context.det.textDim,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10.5, color: color, height: 1.3),
-      ),
-    );
-  }
-}
-
-class _QuickActionTile extends StatelessWidget {
-  const _QuickActionTile({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.det;
-    return Material(
-      color: active
-          ? palette.accent.withValues(alpha: 0.14)
-          : palette.surfaceHigh,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active
-                  ? palette.accent.withValues(alpha: 0.45)
-                  : palette.line,
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: active ? palette.accent : palette.text,
-              ),
-              const SizedBox(height: 5),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  color: active ? palette.accent : palette.text,
-                ),
-              ),
-            ],
           ),
         ),
       ),

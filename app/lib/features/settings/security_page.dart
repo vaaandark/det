@@ -20,16 +20,11 @@ import 'app_lock_screen.dart';
 import 'crypto_recovery.dart';
 import 'ignored_users_page.dart';
 import 'megolm_key_file.dart';
+import 'security_controller.dart';
+import 'security_widgets.dart';
 import 'verification_page.dart';
 
 import '../../core/error_log.dart';
-
-typedef _IdentityState = ({
-  bool keyBackupEnabled,
-  bool crossSigningEnabled,
-  bool initialized,
-  bool connected,
-});
 
 class SecurityPage extends StatefulWidget {
   const SecurityPage({super.key, required this.client});
@@ -41,16 +36,19 @@ class SecurityPage extends StatefulWidget {
 }
 
 class _SecurityPageState extends State<SecurityPage> {
-  _IdentityState? _state;
-  List<Device> _serverDevices = const [];
-  Object? _error;
-  bool _loading = true;
-  bool _working = false;
+  late final SecurityController _controller = SecurityController(widget.client);
   StreamSubscription<UiaRequest<dynamic>>? _uiaSub;
+
+  CryptoIdentityState? get _state => _controller.identityState;
+  List<Device> get _serverDevices => _controller.serverDevices;
+  Object? get _error => _controller.error;
+  bool get _loading => _controller.loading;
+  bool get _working => _controller.working;
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onControllerChanged);
     _uiaSub = widget.client.onUiaRequest.stream.listen(_handleUia);
     DetNetworkController.instance.reconnectEpoch.addListener(_onReconnected);
     _load();
@@ -60,7 +58,13 @@ class _SecurityPageState extends State<SecurityPage> {
   void dispose() {
     DetNetworkController.instance.reconnectEpoch.removeListener(_onReconnected);
     _uiaSub?.cancel();
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onReconnected() {
@@ -136,41 +140,7 @@ class _SecurityPageState extends State<SecurityPage> {
     );
   }
 
-  Future<void> _load() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final hasEncryption = widget.client.encryption != null;
-      final results = await Future.wait([
-        if (hasEncryption)
-          widget.client.getCryptoIdentityState().timeout(
-            const Duration(seconds: 30),
-          )
-        else
-          Future<_IdentityState?>.value(null),
-        widget.client
-            .getDevices()
-            .timeout(const Duration(seconds: 20))
-            .catchError((_) => null),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _state = results[0] as _IdentityState?;
-        _serverDevices = (results[1] as List<Device>?) ?? const [];
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error;
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() => _controller.load();
 
   Future<void> _createIdentity() async {
     final confirmed = await showDialog<bool>(
@@ -193,17 +163,16 @@ class _SecurityPageState extends State<SecurityPage> {
     );
     if (confirmed != true) return;
 
-    setState(() => _working = true);
     try {
-      final recoveryKey = await widget.client.initCryptoIdentity();
+      final recoveryKey = await _controller.runWorking(
+        () => widget.client.initCryptoIdentity(),
+      );
       if (!mounted) return;
       await _showRecoveryKey(recoveryKey);
       await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.createFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -232,17 +201,16 @@ class _SecurityPageState extends State<SecurityPage> {
     );
     if (confirmed != true) return;
 
-    setState(() => _working = true);
     try {
-      final recoveryKey = await widget.client.initCryptoIdentity();
+      final recoveryKey = await _controller.runWorking(
+        () => widget.client.initCryptoIdentity(),
+      );
       if (!mounted) return;
       await _showRecoveryKey(recoveryKey);
       await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.resetFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -302,41 +270,39 @@ class _SecurityPageState extends State<SecurityPage> {
     disposeControllerLater(controller);
     if (key == null || key.isEmpty) return;
 
-    setState(() => _working = true);
     try {
-      await restoreCryptoIdentitySmart(widget.client, key);
+      await _controller.runWorking(
+        () => restoreCryptoIdentitySmart(widget.client, key),
+      );
       if (!mounted) return;
       _info(context.l10n.identityRestored);
       await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(formatRecoveryError(error, context.l10n));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
   Future<void> _syncKeysFromDevices() async {
     final encryption = widget.client.encryption;
     if (encryption == null) return;
-    setState(() => _working = true);
     try {
-      final userId = widget.client.userID;
-      if (userId != null) {
-        await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
-      }
-      await encryption.ssss.maybeRequestAll();
-      if (await encryption.keyManager.isCached()) {
-        unawaited(encryption.keyManager.loadAllKeys().catchError((_) {}));
-      }
+      await _controller.runWorking(() async {
+        final userId = widget.client.userID;
+        if (userId != null) {
+          await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+        }
+        await encryption.ssss.maybeRequestAll();
+        if (await encryption.keyManager.isCached()) {
+          unawaited(encryption.keyManager.loadAllKeys().catchError((_) {}));
+        }
+      });
       if (!mounted) return;
       _info(context.l10n.syncKeysRequested);
       await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -442,26 +408,25 @@ class _SecurityPageState extends State<SecurityPage> {
       context.l10n.exportRoomKeys,
     );
     if (passphrase == null || !mounted) return;
-    setState(() => _working = true);
     try {
-      final result = await exportClientRoomKeys(widget.client, passphrase);
-      if (!mounted) return;
-      if (result.count == 0) {
-        _info(context.l10n.noRoomKeysToExport);
-        return;
-      }
-      final saved = await saveAttachment('det-room-keys.txt', result.bytes);
-      if (!mounted) return;
-      _info(
-        kIsWeb
-            ? context.l10n.exportKeysDone(result.count)
-            : '${context.l10n.exportKeysDone(result.count)} ($saved)',
-      );
+      await _controller.runWorking(() async {
+        final result = await exportClientRoomKeys(widget.client, passphrase);
+        if (!mounted) return;
+        if (result.count == 0) {
+          _info(context.l10n.noRoomKeysToExport);
+          return;
+        }
+        final saved = await saveAttachment('det-room-keys.txt', result.bytes);
+        if (!mounted) return;
+        _info(
+          kIsWeb
+              ? context.l10n.exportKeysDone(result.count)
+              : '${context.l10n.exportKeysDone(result.count)} ($saved)',
+        );
+      });
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -488,14 +453,11 @@ class _SecurityPageState extends State<SecurityPage> {
     );
     if (passphrase == null || !mounted) return;
 
-    setState(() => _working = true);
     try {
-      final bytes = await picked.readAsBytes();
-      final count = await importClientRoomKeys(
-        widget.client,
-        bytes,
-        passphrase,
-      );
+      final count = await _controller.runWorking(() async {
+        final bytes = await picked!.readAsBytes();
+        return importClientRoomKeys(widget.client, bytes, passphrase);
+      });
       if (!mounted) return;
       _info(context.l10n.importKeysDone(count));
     } on FormatException {
@@ -504,8 +466,6 @@ class _SecurityPageState extends State<SecurityPage> {
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -568,17 +528,13 @@ class _SecurityPageState extends State<SecurityPage> {
     disposeControllerLater(controller);
     if (nextName == null || nextName.isEmpty || nextName == currentName) return;
 
-    setState(() => _working = true);
     try {
-      await widget.client.updateDevice(deviceId, displayName: nextName);
+      await _controller.renameDevice(deviceId, nextName);
       if (!mounted) return;
       _info(context.l10n.deviceRenamed);
-      await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.saveFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -606,40 +562,39 @@ class _SecurityPageState extends State<SecurityPage> {
     );
     if (confirmed != true) return;
 
-    setState(() => _working = true);
     try {
-      try {
-        await widget.client.deleteDevice(deviceId);
-      } on MatrixException catch (error) {
-        if (!error.requireAdditionalAuthentication || error.session == null) {
-          rethrow;
-        }
-        if (!mounted) return;
-        final password = await _promptPassword();
-        if (password == null) return;
-        await widget.client.deleteDevice(
-          deviceId,
-          auth: AuthenticationData(
-            type: AuthenticationTypes.password,
-            session: error.session,
-            additionalFields: {
-              'identifier': {
-                'type': AuthenticationIdentifierTypes.userId,
-                'user': widget.client.userID,
+      await _controller.runWorking(() async {
+        try {
+          await widget.client.deleteDevice(deviceId);
+        } on MatrixException catch (error) {
+          if (!error.requireAdditionalAuthentication || error.session == null) {
+            rethrow;
+          }
+          if (!mounted) return;
+          final password = await _promptPassword();
+          if (password == null) return;
+          await widget.client.deleteDevice(
+            deviceId,
+            auth: AuthenticationData(
+              type: AuthenticationTypes.password,
+              session: error.session,
+              additionalFields: {
+                'identifier': {
+                  'type': AuthenticationIdentifierTypes.userId,
+                  'user': widget.client.userID,
+                },
+                'password': password,
               },
-              'password': password,
-            },
-          ),
-        );
-      }
+            ),
+          );
+        }
+      });
       if (!mounted) return;
       _info(context.l10n.deviceDeleted);
       await _load();
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.actionFailed('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -649,12 +604,14 @@ class _SecurityPageState extends State<SecurityPage> {
     final deviceId = device.deviceId;
     if (encryption == null || userId == null || deviceId == null) return;
 
-    setState(() => _working = true);
     try {
-      await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
-      final latestDevice =
-          widget.client.userDeviceKeys[userId]?.deviceKeys[deviceId] ?? device;
-      final request = await latestDevice.startVerification();
+      final request = await _controller.runWorking(() async {
+        await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+        final latestDevice =
+            widget.client.userDeviceKeys[userId]?.deviceKeys[deviceId] ??
+            device;
+        return latestDevice.startVerification();
+      });
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -665,8 +622,6 @@ class _SecurityPageState extends State<SecurityPage> {
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.cannotVerify('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -674,14 +629,15 @@ class _SecurityPageState extends State<SecurityPage> {
     final userId = widget.client.userID;
     if (widget.client.encryption == null || userId == null) return;
 
-    setState(() => _working = true);
     try {
-      await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
-      final keys = widget.client.userDeviceKeys[userId];
-      if (keys == null) {
-        throw Exception('No device keys loaded for $userId');
-      }
-      final request = await keys.startVerification();
+      final request = await _controller.runWorking(() async {
+        await widget.client.updateUserDeviceKeys(additionalUsers: {userId});
+        final keys = widget.client.userDeviceKeys[userId];
+        if (keys == null) {
+          throw Exception('No device keys loaded for $userId');
+        }
+        return keys.startVerification();
+      });
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -692,8 +648,6 @@ class _SecurityPageState extends State<SecurityPage> {
     } catch (error) {
       if (!mounted) return;
       _fail(context.l10n.cannotVerify('$error'));
-    } finally {
-      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -745,14 +699,14 @@ class _SecurityPageState extends State<SecurityPage> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
               children: [
                 if (encryption == null)
-                  _Banner(
+                  SecurityBanner(
                     icon: Icons.lock_outline,
                     color: context.det.danger,
                     title: context.l10n.encryptionUnavailableTitle,
                     detail: context.l10n.encryptionUnavailableBody,
                   )
                 else
-                  _Banner(
+                  SecurityBanner(
                     icon: Icons.enhanced_encryption_outlined,
                     color: context.det.accent,
                     title: context.l10n.encryptionOnTitle,
@@ -771,7 +725,7 @@ class _SecurityPageState extends State<SecurityPage> {
                     ),
                   )
                 else if (_error != null) ...[
-                  _Banner(
+                  SecurityBanner(
                     icon: Icons.error_outline,
                     color: context.det.danger,
                     title: context.l10n.identityLoadFailed,
@@ -787,15 +741,15 @@ class _SecurityPageState extends State<SecurityPage> {
                     ),
                   ),
                 ] else if (_state != null && encryption != null) ...[
-                  _StatusRow(
+                  SecurityStatusRow(
                     label: context.l10n.keyBackup,
                     ok: _state!.keyBackupEnabled,
                   ),
-                  _StatusRow(
+                  SecurityStatusRow(
                     label: context.l10n.crossSigning,
                     ok: _state!.crossSigningEnabled,
                   ),
-                  _StatusRow(
+                  SecurityStatusRow(
                     label: context.l10n.thisDeviceConnected,
                     ok: _state!.connected,
                   ),
@@ -1156,7 +1110,7 @@ class _SecurityPageState extends State<SecurityPage> {
                         ),
                         const SizedBox(width: 8),
                         if (isSelf)
-                          _Tag(text: context.l10n.thisMachine)
+                          SecurityTag(text: context.l10n.thisMachine)
                         else if (keys != null && !verified)
                           TextButton(
                             onPressed: _working
@@ -1165,7 +1119,7 @@ class _SecurityPageState extends State<SecurityPage> {
                             child: Text(context.l10n.verify),
                           )
                         else if (verified)
-                          _Tag(text: context.l10n.trusted),
+                          SecurityTag(text: context.l10n.trusted),
                         PopupMenuButton<String>(
                           enabled: !_working,
                           icon: Icon(
@@ -1205,113 +1159,5 @@ class _SecurityPageState extends State<SecurityPage> {
         ),
       ),
     ];
-  }
-}
-
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({required this.label, required this.ok});
-
-  final String label;
-  final bool ok;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Icon(
-            ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
-            size: 18,
-            color: ok ? context.det.accent : context.det.textDim,
-          ),
-          const SizedBox(width: 10),
-          Text(label),
-          const Spacer(),
-          Text(
-            ok ? context.l10n.enabled : context.l10n.disabled,
-            style: TextStyle(
-              fontSize: 12,
-              color: ok ? context.det.accent : context.det.textDim,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Banner extends StatelessWidget {
-  const _Banner({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.detail,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    color: context.det.textDim,
-                    fontSize: 12.5,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.det.surfaceHigh,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.det.line),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 11, color: context.det.textDim),
-      ),
-    );
   }
 }
