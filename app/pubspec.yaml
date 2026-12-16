@@ -13,7 +13,7 @@ dependencies:
     sdk: flutter
   intl: any
   material_ui: ^1.1.0
-  matrix: ^19.0.0
+  matrix: ^20.0.0
   path: ^1.9.1
   path_provider: ^2.1.6
   sqflite: ^2.4.6
