@@ -250,7 +250,8 @@
       }
 
       // Proactively remove legacy Flutter service workers from pre-v0.2.15
-      // wasm builds so they stop serving stale index/bootstrap assets.
+      // wasm builds, then register det's versioned self-healing shell SW on
+      // stamped production builds.
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function (regs) {
           regs.forEach(function (reg) {
@@ -262,6 +263,15 @@
             }
           });
         }).catch(function () {});
+
+        var detBuildId = '__DET_BUILD_ID__';
+        if (detBuildId.indexOf('__DET_') === -1) {
+          window.addEventListener('load', function () {
+            navigator.serviceWorker
+              .register('./det_sw.js?v=' + encodeURIComponent(detBuildId))
+              .catch(function () {});
+          });
+        }
       }
 
       var slowTimer = setTimeout(function () {

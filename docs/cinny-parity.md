@@ -54,11 +54,11 @@
 | 搜索与命令面板 | ✅ | 服务端 `/search` + 本地已解密 E2EE 时间线混合搜索、`Ctrl/Cmd+K` 全局命令面板 |
 | 通知、UnifiedPush 与 Android 快捷方式 | ✅ | Android `MessagingStyle` 堆叠通知（通知栏直接回复/标为已读）、长按图标会话快捷方式、UnifiedPush 后台解密推送 |
 | 质量保障（测试金字塔 + 真 Synapse 互操作 + 性能基准） | ✅ | L1–L5 测试体系、真实 Docker Synapse 双向 E2EE CI 门禁、分层 + 核心模块 LCOV 门禁、静默 catch 清零门禁与性能基准预算（实时数据见 CI 产物与 [TESTING.md](TESTING.md)） |
-| 注册多阶段 UIA（条款/邮箱/验证码）与 PWA 离线缓存 | 🟡 | 已支持无 UIA 与 `registration_token`；Web 端 Service Worker 离线缓存与高级注册 UIA 待补 |
+| Web PWA 静态壳缓存与注册多阶段 UIA | 🟡 | 已支持版本化自愈 Service Worker（`det_sw.js`，静态资源秒开 + 自动清理旧缓存）与 `registration_token` 注册；条款/邮箱/验证码多阶段交互注册 UIA 待补 |
 
 ## 后续规划
 
 1. **内置原生 MatrixRTC 媒体轨道渲染**：在应用内直接承载 LiveKit SFU 多人音视频网格（当前为 MSC4143 发现/鉴权 + Element Call 外部跳转）。
 2. **SQLCipher 本地数据库落盘加密**：将 `MatrixSdkDatabase` 的 SQLite 文件迁移至密钥库派生的 SQLCipher 加密存储。
 3. **注册多阶段 UIA**：补全条款同意、邮箱验证与 reCAPTCHA 交互注册流程。
-4. **Web PWA 离线体验与 `dart2wasm` 评估**：引入 Service Worker 静态资源缓存；待上游 `flutter_rust_bridge` 修复 `DcoCodec` 转换问题后重新评估 `dart2wasm`。
+4. **`dart2wasm` 评估**：待上游 `flutter_rust_bridge` 修复 `DcoCodec` 转换问题后重新评估 `dart2wasm`（Web PWA 版本化离线壳缓存已在 `det_sw.js` 落地）。

@@ -344,7 +344,7 @@ jobs:
           # casts under dart2wasm (which otherwise crash OlmManager.init on login).
           flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href /
           BUILD_ID="${GITHUB_SHA:0:8}"
-          sed -i "s|__DET_BUILD_ID__|${BUILD_ID}|g" build/web/index.html
+          sed -i "s|__DET_BUILD_ID__|${BUILD_ID}|g" build/web/index.html build/web/det_sw.js
       - name: Verify web bundle artifact matches documentation claims
         run: python3 scripts/check-claims.py --web-build-dir app/build/web
       - name: Package
