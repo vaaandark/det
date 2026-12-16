@@ -706,7 +706,41 @@ class _CodeBlockView extends StatefulWidget {
 }
 
 class _CodeBlockViewState extends State<_CodeBlockView> {
+  final ScrollController _scrollController = ScrollController();
   bool _copied = false;
+  bool _canScrollRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_syncScrollCue);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollCue());
+  }
+
+  @override
+  void didUpdateWidget(covariant _CodeBlockView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.code != widget.code) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollCue());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_syncScrollCue);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _syncScrollCue() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final next =
+        pos.maxScrollExtent > 2 && pos.pixels < pos.maxScrollExtent - 2;
+    if (next != _canScrollRight) {
+      setState(() => _canScrollRight = next);
+    }
+  }
 
   Future<void> _copy() async {
     HapticFeedback.selectionClick();
@@ -724,11 +758,15 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
     final bg = dark
         ? Colors.black.withValues(alpha: 0.32)
         : Colors.black.withValues(alpha: 0.05);
+    final fadeColor = dark
+        ? Colors.black.withValues(alpha: 0.48)
+        : Colors.black.withValues(alpha: 0.09);
     final border = (widget.base.color ?? Colors.grey).withValues(alpha: 0.16);
     final muted = (widget.base.color ?? Colors.grey).withValues(alpha: 0.62);
 
     return Container(
       width: double.infinity,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(10),
@@ -770,17 +808,46 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
               ],
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(10),
-            child: Text(
-              widget.code,
-              style: widget.base.copyWith(
-                fontFamily: 'monospace',
-                fontSize: (widget.base.fontSize ?? 14) - 1,
-                height: 1.45,
+          Stack(
+            children: [
+              Scrollbar(
+                controller: _scrollController,
+                thumbVisibility: _canScrollRight,
+                thickness: 3,
+                radius: const Radius.circular(2),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(10, 10, 14, 12),
+                  child: Text(
+                    widget.code,
+                    style: widget.base.copyWith(
+                      fontFamily: 'monospace',
+                      fontSize: (widget.base.fontSize ?? 14) - 1,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (_canScrollRight)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  width: 22,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [fadeColor.withValues(alpha: 0), fadeColor],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

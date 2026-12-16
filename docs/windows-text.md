@@ -7,7 +7,7 @@ Flutter 在 Windows 上通过 DirectWrite 渲染且不启用 ClearType 子像素
 | 字体家族 | 用途 | 字重 |
 | --- | --- | --- |
 | `Inter` | 拉丁字符、数字与符号 | `400` / `600` / `700` |
-| `DetCJK`（Noto Sans SC 子集） | 简体中文常用字（GB2312 + 标点，单字重裁剪以缩减 Web 首屏与四端包体） | `400` |
+| `DetCJK`（Noto Sans SC 子集） | 简体中文常用字（GB2312 一级 3,755 字 + 全部界面文案字形 + 标点，单字重 ~1.16 MB 原始 / ~0.74 MB gzip） | `400` |
 | `DetEmoji`（Twemoji COLRv0） | 跨端彩色 Emoji | 全量（约 1.5 MB） |
 
 在 [app/lib/ui/theme.dart](../app/lib/ui/theme.dart) 中：

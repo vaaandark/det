@@ -81,25 +81,25 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
   final now = DateTime(2026, 12, 16, 14, 32).millisecondsSinceEpoch;
 
   hs.seedRoom(
-    roomId: '!sp_eng:example.org',
-    name: 'Engineering',
+    roomId: '!sp_life:example.org',
+    name: '生活圈',
     isSpace: true,
     spaceChildren: const [
-      '!det_dev:example.org',
-      '!matrix_core:example.org',
-      '!ops_alerts:example.org',
+      '!weekend:example.org',
+      '!books:example.org',
+      '!photo:example.org',
     ],
   );
   hs.seedRoom(
-    roomId: '!sp_comm:example.org',
-    name: 'Community',
+    roomId: '!sp_work:example.org',
+    name: '设计组',
     isSpace: true,
     spaceChildren: const ['!design:example.org'],
   );
 
   hs.seedRoom(
-    roomId: '!det_dev:example.org',
-    name: 'det-dev',
+    roomId: '!weekend:example.org',
+    name: '周末去哪儿',
     encrypted: true,
     messages: [
       {
@@ -107,23 +107,20 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'event_id': r'$s1',
         'sender': '@bob:example.org',
         'origin_server_ts': now - 18 * 60000,
-        'content': {
-          'msgtype': 'm.text',
-          'body': 'MSC4186 Sliding Sync 跑起来确实快了不少，冷启动秒开 🚀',
-        },
+        'content': {'msgtype': 'm.text', 'body': '这周六天气转晴了，去河边骑行还是爬山？🍂'},
       },
       {
         'type': 'm.room.message',
         'event_id': r'$s2',
         'sender': '@alice:example.org',
-        'origin_server_ts': now - 15 * 60000,
+        'origin_server_ts': now - 14 * 60000,
         'content': {
           'msgtype': 'm.text',
           'body':
-              '刚把 `TimelineReactionIndex` 和 SQLite WAL 也上了，200 条消息滚起来顺滑很多：\n'
-              '```dart\n'
-              'final index = TimelineReactionIndex.fromTimeline(timeline);\n'
-              'await configureDetDatabasePragmas(db); // WAL + NORMAL\n'
+              '去河边骑行吧，刚整理好集合点：\n'
+              '```yaml\n'
+              'time: 周六 08:30 @ 河畔咖啡\n'
+              'route: 滨河绿道 24km · 补给站 x2\n'
               '```',
         },
       },
@@ -131,12 +128,12 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'type': 'm.room.message',
         'event_id': r'$s3',
         'sender': '@carol:example.org',
-        'origin_server_ts': now - 9 * 60000,
+        'origin_server_ts': now - 8 * 60000,
         'content': {
           'msgtype': 'm.text',
           'body':
-              '> <@alice:example.org> 刚把 TimelineReactionIndex 和 SQLite WAL 也上了\n\n'
-              '实测 Android 和 Windows 端都稳，**双向 vodozemac E2EE** 互操作也全绿了！',
+              '> <@alice:example.org> 去河边骑行吧，刚整理好集合点\n\n'
+              '太赞了！我带相机和手冲壶，**半路正好歇脚喝咖啡** ☕',
           'm.relates_to': {
             'm.in_reply_to': {'event_id': r'$s2'},
           },
@@ -146,14 +143,14 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'type': 'm.room.message',
         'event_id': r'$s4',
         'sender': '@alice:example.org',
-        'origin_server_ts': now - 3 * 60000,
-        'content': {'msgtype': 'm.text', 'body': '四端混沌测试和发布门禁也都接好了，准备发新版本 ✨'},
+        'origin_server_ts': now - 2 * 60000,
+        'content': {'msgtype': 'm.text', 'body': '那我带水果和三明治，周六不见不散 ✨'},
       },
       {
         'type': 'm.reaction',
         'event_id': r'$rx1',
         'sender': '@bob:example.org',
-        'origin_server_ts': now - 2 * 60000,
+        'origin_server_ts': now - 11 * 60000,
         'content': {
           'm.relates_to': {
             'rel_type': 'm.annotation',
@@ -166,7 +163,7 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'type': 'm.reaction',
         'event_id': r'$rx2',
         'sender': '@carol:example.org',
-        'origin_server_ts': now - 2 * 60000 + 1000,
+        'origin_server_ts': now - 10 * 60000,
         'content': {
           'm.relates_to': {
             'rel_type': 'm.annotation',
@@ -179,7 +176,7 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'type': 'm.reaction',
         'event_id': r'$rx3',
         'sender': '@alice:example.org',
-        'origin_server_ts': now - 2 * 60000 + 2000,
+        'origin_server_ts': now - 9 * 60000,
         'content': {
           'm.relates_to': {
             'rel_type': 'm.annotation',
@@ -216,14 +213,14 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'event_id': r'$dm1',
         'sender': '@bob:example.org',
         'origin_server_ts': now - 5 * 60000,
-        'content': {'msgtype': 'm.text', 'body': '新版本发了记得喊我试一下手机端 👋'},
+        'content': {'msgtype': 'm.text', 'body': '刚出地铁口，五分钟后在楼下咖啡馆见 👋'},
       },
     ],
   );
 
   hs.seedRoom(
-    roomId: '!matrix_core:example.org',
-    name: 'Matrix Core',
+    roomId: '!design:example.org',
+    name: '界面与动效',
     encrypted: true,
     messages: [
       {
@@ -231,46 +228,37 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
         'event_id': r'$mc1',
         'sender': '@dave:example.org',
         'origin_server_ts': now - 28 * 60000,
-        'content': {
-          'msgtype': 'm.text',
-          'body': 'Synapse MSC4186 stateless schema check passed.',
-        },
+        'content': {'msgtype': 'm.text', 'body': '深色模式下的对比度调完啦，看着舒服多了。'},
       },
     ],
   );
 
   hs.seedRoom(
-    roomId: '!ops_alerts:example.org',
-    name: 'Release CI',
+    roomId: '!books:example.org',
+    name: '读书会',
     notificationCount: 1,
     highlightCount: 1,
     messages: [
       {
         'type': 'm.room.message',
         'event_id': r'$op1',
-        'sender': '@ci-bot:example.org',
+        'sender': '@eve:example.org',
         'origin_server_ts': now - 42 * 60000,
-        'content': {
-          'msgtype': 'm.text',
-          'body': 'All 4 platform builds + SLSA attestations green.',
-        },
+        'content': {'msgtype': 'm.text', 'body': '@room 下周三晚 8 点一起聊《设计心理学》第三章'},
       },
     ],
   );
 
   hs.seedRoom(
-    roomId: '!design:example.org',
-    name: 'Design & Themes',
+    roomId: '!photo:example.org',
+    name: '摄影与咖啡',
     messages: [
       {
         'type': 'm.room.message',
         'event_id': r'$ds1',
-        'sender': '@eve:example.org',
+        'sender': '@liam:example.org',
         'origin_server_ts': now - 90 * 60000,
-        'content': {
-          'msgtype': 'm.text',
-          'body': 'Lime & Graphite dark palette contrast looks super clean.',
-        },
+        'content': {'msgtype': 'm.text', 'body': '清晨拍的湖面胶片刚扫完，晚点发原图上来。'},
       },
     ],
   );
@@ -290,16 +278,14 @@ MockMatrixHomeserver _seedShowcaseHomeserver() {
     }
   }
 
-  seedMembers('!det_dev:example.org', const {
+  seedMembers('!weekend:example.org', const {
     '@bob:example.org': 'Bob',
     '@carol:example.org': 'Carol',
   });
   seedMembers('!dm_bob:example.org', const {'@bob:example.org': 'Bob'});
-  seedMembers('!matrix_core:example.org', const {'@dave:example.org': 'Dave'});
-  seedMembers('!ops_alerts:example.org', const {
-    '@ci-bot:example.org': 'CI Bot',
-  });
-  seedMembers('!design:example.org', const {'@eve:example.org': 'Eve'});
+  seedMembers('!design:example.org', const {'@dave:example.org': 'Dave'});
+  seedMembers('!books:example.org', const {'@eve:example.org': 'Eve'});
+  seedMembers('!photo:example.org', const {'@liam:example.org': 'Liam'});
 
   return hs;
 }
@@ -382,13 +368,21 @@ void main() {
             ),
           ),
         );
+        final outDir =
+            Platform.environment['DET_SCREENSHOT_OUT_DIR'] ??
+            '../docs/screenshots';
         await flushMatrixAsync(tester, rounds: 4);
-        await tester.tap(find.text('det-dev').first);
+        await tester.tap(find.text('周末去哪儿').first);
         await flushMatrixAsync(tester, rounds: 5);
         await tester.pump(const Duration(milliseconds: 250));
-        await _saveScreenshot(tester, '../docs/screenshots/$filename', key);
+        final outPath = '$outDir/$filename';
+        await _saveScreenshot(tester, outPath, key);
+        expect(File(outPath).lengthSync(), greaterThan(20 * 1024));
       }
 
+      final outDir =
+          Platform.environment['DET_SCREENSHOT_OUT_DIR'] ??
+          '../docs/screenshots';
       await captureDesktop(
         'desktop-light.png',
         Brightness.light,
@@ -434,20 +428,20 @@ void main() {
         ),
       );
       await flushMatrixAsync(tester, rounds: 4);
-      await _saveScreenshot(
-        tester,
-        '../docs/screenshots/mobile-rooms.png',
-        mobileKey,
+      await _saveScreenshot(tester, '$outDir/mobile-rooms.png', mobileKey);
+      expect(
+        File('$outDir/mobile-rooms.png').lengthSync(),
+        greaterThan(20 * 1024),
       );
 
-      await tester.tap(find.text('det-dev').first);
+      await tester.tap(find.text('周末去哪儿').first);
       await flushMatrixAsync(tester, rounds: 5);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(ChatPage), findsOneWidget);
-      await _saveScreenshot(
-        tester,
-        '../docs/screenshots/mobile-chat.png',
-        mobileKey,
+      await _saveScreenshot(tester, '$outDir/mobile-chat.png', mobileKey);
+      expect(
+        File('$outDir/mobile-chat.png').lengthSync(),
+        greaterThan(20 * 1024),
       );
 
       debugDefaultTargetPlatformOverride = null;

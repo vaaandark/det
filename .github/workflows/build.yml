@@ -96,6 +96,12 @@ jobs:
           name: perf-benchmarks
           path: perf-protocol.json
           retention-days: 14
+      - name: Verify showcase screenshot generator
+        working-directory: app
+        run: |
+          DET_GENERATE_SCREENSHOTS=1 DET_SCREENSHOT_OUT_DIR=/tmp/det-screenshots \
+            flutter test test/tools/generate_screenshots_test.dart
+          rm -rf /tmp/det-screenshots
       - name: Secret scan
         run: ./scripts/check-secrets.sh
 

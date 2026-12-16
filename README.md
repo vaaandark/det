@@ -33,7 +33,7 @@
 | **Android** | [`det-android-arm64.apk`](https://github.com/vaaandark/det/releases/latest/download/det-android-arm64.apk) · [`det-android.apk`](https://github.com/vaaandark/det/releases/latest/download/det-android.apk) | 固定 release keystore 签名（系统覆盖安装强制校签），提供分 ABI 与通用包，支持应用内更新、长按会话快捷方式与通知栏直接回复 |
 | **Windows (x64)** | [`det-windows-x64.zip`](https://github.com/vaaandark/det/releases/latest/download/det-windows-x64.zip) | 解压运行 `det.exe`，支持 `SHA256SUMS` 校验后原地热替换重启 |
 | **Linux (x64)** | [`det-linux-x64.tar.gz`](https://github.com/vaaandark/det/releases/latest/download/det-linux-x64.tar.gz) | 解压运行 `./det`（音视频播放依赖系统 `libmpv`，密钥库依赖 `libsecret`） |
-| **Web** | [在线打开](https://vaaandark.top/det/) · [`det-web.zip`](https://github.com/vaaandark/det/releases/latest/download/det-web.zip) | GitHub Pages 自动部署（JS 编译 + CanvasKit Wasm 渲染 + Rust `vodozemac` Wasm 加密；待上游 `flutter_rust_bridge` 修复 `DcoCodec` 类型转换后再评估启用 `dart2wasm`） |
+| **Web** | [在线打开](https://vaaandark.top/det/) · [`det-web.zip`](https://github.com/vaaandark/det/releases/latest/download/det-web.zip) | GitHub Pages 自动部署（JS 编译 + CanvasKit Wasm 渲染 + Rust `vodozemac` Wasm 加密；因 GitHub Pages 不支持自定义 `COOP/COEP` 且强开 `COEP` 会拦第三方 homeserver 媒体，Web 端 `vodozemac` Wasm 运行在无 `SharedArrayBuffer` 的非隔离拷贝路径，详见 [SECURITY.md](SECURITY.md)；待上游 `flutter_rust_bridge` 修复 `DcoCodec` 类型转换后再评估启用 `dart2wasm`） |
 
 ## 特性
 
