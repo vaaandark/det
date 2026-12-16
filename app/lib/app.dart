@@ -26,7 +26,7 @@ import 'features/settings/app_lock_screen.dart';
 import 'ui/det_mark.dart';
 import 'ui/theme.dart';
 
-const String detVersion = '0.4.7';
+const String detVersion = '0.5.0';
 
 /// Owns the active [Client] and swaps it when the user changes accounts.
 class DetRoot extends StatefulWidget {

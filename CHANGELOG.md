@@ -2,6 +2,18 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **Native In-App MatrixRTC / LiveKit SFU Group Calls (`livekit_client`)**: Added `LiveKitGroupCallPage` using `livekit_client` (`lk.Room`, `lk.VideoTrackRenderer`, active-speaker highlight, screen-share stage, mute/camera/screen-share controls, and Element Call fallback). Group rooms automatically connect natively to homeserver-advertised MSC4143 LiveKit foci and fall back to P2P mesh calls when no SFU is configured.
+- **One-Tap Save Received Stickers (`im.ponies.user_emotes`)**: Added "Add to my stickers" to sticker context menus (desktop popup & mobile bottom sheet) with URL deduplication, shortcode collision handling, and transparent re-upload for encrypted stickers.
+- **Versioned Self-Healing Web PWA Service Worker (`det_sw.js`)**: Added a build-SHA-keyed static-shell cache (network-first for `index.html` / `flutter_bootstrap.js`, cache-first for `main.dart.js`, CanvasKit, bundled fonts, and `vodozemac` Wasm, never intercepting `/_matrix/`) with automatic old-cache purging on activation.
+
+### Performance & Architecture
+- **Thumbnail-First Inline Images & Pure-Dart BlurHash Placeholders**: Inline chat photos now load lightweight Matrix thumbnails first when available (upgrading seamlessly to full originals in the lightbox while keeping originals for stickers and animated GIF/WebP), and decode `xyz.amorgan.blurhash` into smooth cached GPU textures during download.
+- **Stateful `CustomEmojiImage` Caching & Reconnect Recovery**: Refactored `CustomEmojiImage` to cache resolved thumbnail URIs across rebuilds, apply bounded `cacheWidth`, preserve GIF/WebP animation, and auto-retry on network reconnect.
+- **Modularized `RoomInfoPage` & `SecurityPage`**: Extracted standalone, unit-tested `RoomInfoController`, `SecurityController`, and shared UI components (`room_info_widgets.dart`, `security_widgets.dart`).
+
 ## [0.4.7] - 2026-12-16
 
 ### Fixed
