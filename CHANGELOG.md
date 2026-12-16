@@ -2,6 +2,15 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.5] - 2026-12-16
+
+### Performance & Packaging
+- **Trimmed Redundant Bundled Fonts (-4.8 MB raw / -2.97 MB gzip on Web)**: Dropped duplicate static weights `NotoSansSC-500.ttf` (2.2 MB), `NotoSansSC-600.ttf` (2.2 MB), and `Inter-Medium.ttf` (408 KB), cutting Web bundled font transfer by **53%** (`5.58 MB → 2.61 MB` gzip) and shrinking every Android APK and desktop archive by ~4.8 MB while keeping crisp CJK, Inter, and Twemoji rendering.
+
+### Release Engineering & Documentation
+- **Automated Version & Release Asset Integrity Gates**: Extended `scripts/check-claims.py` and `.github/workflows/build.yml` to enforce `app/pubspec.yaml == app/lib/app.dart (detVersion) == CHANGELOG.md == git tag` on every tag build, validate all 8 release artifacts + `SHA256SUMS` before publishing, and verify the live published GitHub Release via `gh release view` after upload.
+- **README UI Screenshots**: Added 4 high-DPI reproducible UI screenshots (`desktop-light.png`, `desktop-dark.png`, `mobile-rooms.png`, `mobile-chat.png`) rendered directly from the real Flutter widget tree (`app/test/tools/generate_screenshots_test.dart`) and embedded them in `README.md`.
+
 ## [0.4.4] - 2026-12-16
 
 ### Performance
