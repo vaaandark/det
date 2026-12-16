@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/drafts.dart';
+import '../../core/matrix_rtc_livekit.dart';
 import '../../core/message_outbox.dart';
 import '../../core/network_monitor.dart';
 import '../../core/notifications.dart';

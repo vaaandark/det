@@ -50,7 +50,7 @@
 | 能力 | 状态 | 说明 |
 | --- | :---: | --- |
 | 1:1 语音 / 视频通话（WebRTC） | ✅ | 内置 `flutter_webrtc` + MSC2746，支持摄像头/扬声器切换、画中画与活跃通话浮窗 |
-| 群组通话（MatrixRTC / LiveKit + Jitsi） | 🟡 | 已实现 MSC4143 `rtc_foci` 发现、OpenID JWT 鉴权、Element Call 外部跳转联动与 Jitsi Widget；应用内原生 LiveKit 媒体轨道渲染尚未实现 |
+| 群组通话（MatrixRTC / LiveKit + Jitsi） | ✅ | 内置 `livekit_client` 原生 SFU 音视频轨道渲染（MSC4143 `rtc_foci` 发现、OpenID JWT 鉴权、多人视频网格、屏幕共享与 Element Call 联动），无 SFU 时自动回退 P2P 网格与 Jitsi Widget |
 | 搜索与命令面板 | ✅ | 服务端 `/search` + 本地已解密 E2EE 时间线混合搜索、`Ctrl/Cmd+K` 全局命令面板 |
 | 通知、UnifiedPush 与 Android 快捷方式 | ✅ | Android `MessagingStyle` 堆叠通知（通知栏直接回复/标为已读）、长按图标会话快捷方式、UnifiedPush 后台解密推送 |
 | 质量保障（测试金字塔 + 真 Synapse 互操作 + 性能基准） | ✅ | L1–L5 测试体系、真实 Docker Synapse 双向 E2EE CI 门禁、分层 + 核心模块 LCOV 门禁、静默 catch 清零门禁与性能基准预算（实时数据见 CI 产物与 [TESTING.md](TESTING.md)） |
@@ -58,7 +58,6 @@
 
 ## 后续规划
 
-1. **内置原生 MatrixRTC 媒体轨道渲染**：在应用内直接承载 LiveKit SFU 多人音视频网格（当前为 MSC4143 发现/鉴权 + Element Call 外部跳转）。
-2. **SQLCipher 本地数据库落盘加密**：将 `MatrixSdkDatabase` 的 SQLite 文件迁移至密钥库派生的 SQLCipher 加密存储。
-3. **注册多阶段 UIA**：补全条款同意、邮箱验证与 reCAPTCHA 交互注册流程。
-4. **`dart2wasm` 评估**：待上游 `flutter_rust_bridge` 修复 `DcoCodec` 转换问题后重新评估 `dart2wasm`（Web PWA 版本化离线壳缓存已在 `det_sw.js` 落地）。
+1. **SQLCipher 本地数据库落盘加密**：将 `MatrixSdkDatabase` 的 SQLite 文件迁移至密钥库派生的 SQLCipher 加密存储（含安全无损升级迁移）。
+2. **注册多阶段 UIA**：补全条款同意、邮箱验证与 reCAPTCHA 交互注册流程。
+3. **`dart2wasm` 评估**：待上游 `flutter_rust_bridge` 修复 `DcoCodec` 转换问题后重新评估 `dart2wasm`（Web PWA 版本化离线壳缓存已在 `det_sw.js` 落地）。

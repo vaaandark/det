@@ -580,6 +580,31 @@ extension _ChatPageActions on _ChatPageState {
     ActiveMediaCoordinator.pauseActive();
     try {
       if (!widget.room.isDirectChat) {
+        final focus = await discoverLiveKitFocus(_client);
+        if (focus != null) {
+          try {
+            final creds = await requestLiveKitSfuCredentials(
+              _client,
+              roomId: widget.room.id,
+              focus: focus,
+            );
+            if (!mounted) return;
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LiveKitGroupCallPage(
+                  room: widget.room,
+                  focus: focus,
+                  credentials: creds,
+                  audioOnly: audioOnly,
+                ),
+              ),
+            );
+            return;
+          } on Object catch (e, s) {
+            DetErrorLog.warn('chat_page_actions.livekit_fallback', e, s);
+            // Fall back cleanly to P2P mesh group call when SFU JWT fails.
+          }
+        }
         final groupCall = await DetVoip.instance.joinOrStartGroupCall(
           widget.room,
           video: !audioOnly,

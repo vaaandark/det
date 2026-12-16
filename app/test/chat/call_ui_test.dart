@@ -1,8 +1,11 @@
+import 'package:det/core/matrix_rtc_livekit.dart';
 import 'package:det/core/voip_manager.dart';
 import 'package:det/features/chat/call_page.dart';
 import 'package:det/features/chat/group_call_page.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart';
 
 import '../helpers/mock_homeserver.dart';
 import '../helpers/test_app.dart';
@@ -71,6 +74,57 @@ void main() {
       expect(find.byType(ActiveNativeCallBar), findsOneWidget);
       expect(find.byType(ActiveGroupCallBar), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'LiveKitGroupCallPage renders MatrixRTC header, controls, and clean track helpers',
+    (tester) async {
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(roomId: '!lk_call:hs.test', name: 'Standup SFU');
+      final client = (await tester.runAsync(
+        () => createTestClient(name: 'det_lk_call_ui', homeserver: hs),
+      ))!;
+      final room = client.getRoomById(RoomId('!lk_call:hs.test'))!;
+
+      final emptyLkRoom = (await tester.runAsync(() async {
+        final r = lk.Room();
+        expect(activeLiveKitScreenShares(r), isEmpty);
+        await r.dispose();
+        return r;
+      }))!;
+      expect(emptyLkRoom.isDisposed, isTrue);
+
+      await pumpDetApp(
+        tester,
+        surfaceSize: kDesktopViewport,
+        home: LiveKitGroupCallPage(
+          room: room,
+          focus: LiveKitFocus(
+            serviceUrl: Uri.parse('https://livekit.hs.test/jwt'),
+          ),
+          credentials: LiveKitSfuCredentials(
+            url: Uri.parse('wss://livekit.hs.test'),
+            jwt: 'eyJ.mock.jwt',
+          ),
+          autoConnect: false,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Standup SFU'), findsOneWidget);
+      expect(find.textContaining('MatrixRTC'), findsOneWidget);
+      expect(find.byIcon(Icons.call_end_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      await tester.runAsync(() => disposeTestClient(client));
     },
   );
 }
