@@ -31,7 +31,7 @@ dependencies:
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
   flutter_math_fork: ^0.7.4
-  geolocator: ^14.0.1
+  geolocator: ^14.2.0
   unifiedpush: ^5.0.0
   crypto: ^3.0.6
   flutter_webrtc: ^1.7.0
