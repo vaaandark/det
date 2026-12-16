@@ -2,6 +2,16 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.6] - 2026-12-16
+
+### UI & Performance
+- **Code Block Horizontal Overflow Cue (`MarkdownText`)**: Added a slim horizontal scrollbar (`Scrollbar`) and soft right-edge gradient fade to `_CodeBlockView` when code lines overflow on narrow mobile screens so scrollable blocks no longer look truncated.
+- **Further CJK Font Subsetting (-0.60 MB gzip on Web)**: Tightened `tool/subset_cjk.py` and `NotoSansSC-400.ttf` to GB2312 Level-1 (3,755 most common Simplified Chinese hanzi + every glyph used in `app_zh.arb` + ASCII/punctuation), cutting `NotoSansSC-400.ttf` from `2.13 MB → 1.16 MB` raw (`1.34 MB → 0.74 MB` gzip) and reducing total bundled Web fonts to **2.01 MB gzip** (-64% vs. v0.4.3).
+
+### Documentation & CI
+- **Refreshed README Screenshots & CI Smoke Check**: Replaced self-referential CI demo text with natural everyday conversations in `docs/screenshots/` (with clean top date-pill framing and visible code-block scroll cues) and wired `generate_screenshots_test.dart` into the CI `checks` job.
+- **Documented Web Non-`SharedArrayBuffer` E2EE Execution Model**: Explicitly documented in `README.md` and `SECURITY.md` why GitHub Pages runs with `crossOriginIsolated = false` and how `vodozemac` Wasm executes on the standard non-shared-memory copy path.
+
 ## [0.4.5] - 2026-12-16
 
 ### Performance & Packaging
