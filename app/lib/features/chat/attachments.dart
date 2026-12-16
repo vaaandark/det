@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart';
 import '../../core/network_monitor.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/blurhash.dart';
 import '../../ui/save_file.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
@@ -42,11 +43,19 @@ int _cacheMaxSingleBytes = kDefaultAttachmentMaxCacheableBytes;
 /// Deduplicated in-flight downloads (cleared as soon as each future settles so
 /// large media never stays pinned in memory outside the LRU cache).
 final Map<String, Future<MatrixFile>> _inFlight = {};
+final Map<String, Future<MatrixFile>> _thumbInFlight = {};
 
 /// LRU-ordered decrypted attachments (oldest first, newest last) bounded by
 /// [_cacheMaxEntries] and [_cacheMaxBytes].
 final Map<String, MatrixFile> _resolved = {};
 int _resolvedBytes = 0;
+
+/// Compact LRU cache for inline thumbnails (`getThumbnail: true`), kept
+/// separate from [_resolved] so opening the lightbox still fetches full quality.
+const int _kThumbCacheMaxEntries = 180;
+const int _kThumbCacheMaxBytes = 24 * 1024 * 1024;
+final Map<String, MatrixFile> _resolvedThumb = {};
+int _resolvedThumbBytes = 0;
 
 /// Maps local `transaction_id`s to server `eventId`s so locally primed uploads
 /// don't duplicate byte accounting once echoed back by the homeserver.
@@ -72,9 +81,13 @@ void configureAttachmentCacheForTest({
 /// Drops all cached attachment bytes (e.g. on account switch or logout).
 void clearAttachmentCache() {
   _inFlight.clear();
+  _thumbInFlight.clear();
   _resolved.clear();
+  _resolvedThumb.clear();
   _txAliases.clear();
   _resolvedBytes = 0;
+  _resolvedThumbBytes = 0;
+  clearBlurHashCache();
 }
 
 MatrixFile? _touchResolved(String key) {
@@ -149,6 +162,96 @@ MatrixFile? _peekOriginal(Event event) {
   return null;
 }
 
+/// Whether an inline chat photo should fetch its lightweight Matrix thumbnail
+/// first instead of downloading the full multi-megapixel original.
+///
+/// Animated GIF/WebP images, stickers, locally sending uploads, and events
+/// without a thumbnail always use the original attachment.
+bool shouldPreferInlineThumbnail(Event event) {
+  if (event.type == EventTypes.Sticker ||
+      event.messageType == MessageTypes.Sticker) {
+    return false;
+  }
+  if (event.status == EventStatus.sending) return false;
+  final mime = (event.infoMap['mimetype'] as String?)?.toLowerCase() ?? '';
+  if (mime == 'image/gif' || mime == 'image/webp') return false;
+  return event.hasThumbnail;
+}
+
+MatrixFile? _peekThumbnail(Event event) {
+  final existing = _resolvedThumb.remove(event.eventId);
+  if (existing == null) return null;
+  _resolvedThumb[event.eventId] = existing;
+  return existing;
+}
+
+void _putThumbnail(String key, MatrixFile file) {
+  if (key.isEmpty) return;
+  final size = file.bytes.length;
+  if (size > _kThumbCacheMaxBytes) return;
+  final prev = _resolvedThumb.remove(key);
+  if (prev != null) {
+    _resolvedThumbBytes -= prev.bytes.length;
+    if (_resolvedThumbBytes < 0) _resolvedThumbBytes = 0;
+  }
+  _resolvedThumb[key] = file;
+  _resolvedThumbBytes += size;
+  while (_resolvedThumb.isNotEmpty &&
+      (_resolvedThumb.length > _kThumbCacheMaxEntries ||
+          _resolvedThumbBytes > _kThumbCacheMaxBytes)) {
+    final oldest = _resolvedThumb.keys.first;
+    final removed = _resolvedThumb.remove(oldest);
+    if (removed != null) {
+      _resolvedThumbBytes -= removed.bytes.length;
+      if (_resolvedThumbBytes < 0) _resolvedThumbBytes = 0;
+    }
+  }
+}
+
+/// Returns either an already-cached full original or inline thumbnail for
+/// [event] without initiating network I/O.
+MatrixFile? _peekInlineImage(Event event) =>
+    _peekOriginal(event) ?? _peekThumbnail(event);
+
+/// Loads an inline image for [event], preferring the Matrix thumbnail when
+/// available (falling back to the original if thumbnail download fails).
+Future<MatrixFile> _loadInlineImage(Event event) {
+  final cachedOriginal = _peekOriginal(event);
+  if (cachedOriginal != null) return Future<MatrixFile>.value(cachedOriginal);
+
+  if (!shouldPreferInlineThumbnail(event)) {
+    return _loadOriginal(event);
+  }
+
+  final cachedThumb = _peekThumbnail(event);
+  if (cachedThumb != null) return Future<MatrixFile>.value(cachedThumb);
+
+  final pendingThumb = _thumbInFlight[event.eventId];
+  if (pendingThumb != null) return pendingThumb;
+
+  final future = event
+      .downloadAndDecryptAttachment(getThumbnail: true)
+      .then((file) {
+        _putThumbnail(event.eventId, file);
+        return file;
+      })
+      .catchError((Object _) => _loadOriginal(event));
+  _thumbInFlight[event.eventId] = future;
+  future.then<void>(
+    (_) {
+      if (identical(_thumbInFlight[event.eventId], future)) {
+        _thumbInFlight.remove(event.eventId);
+      }
+    },
+    onError: (Object _) {
+      if (identical(_thumbInFlight[event.eventId], future)) {
+        _thumbInFlight.remove(event.eventId);
+      }
+    },
+  );
+  return future;
+}
+
 /// Loads the full-resolution / original decrypted bytes for [event], checking
 /// locally primed uploads first (by `transaction_id` or `eventId`) so newly
 /// sent media renders and plays instantaneously without waiting on the server.
@@ -205,7 +308,13 @@ Future<MatrixFile> _loadOriginal(Event event) {
 
 void _forget(Event event) {
   _inFlight.remove(event.eventId);
+  _thumbInFlight.remove(event.eventId);
   _removeResolved(event.eventId);
+  final removedThumb = _resolvedThumb.remove(event.eventId);
+  if (removedThumb != null) {
+    _resolvedThumbBytes -= removedThumb.bytes.length;
+    if (_resolvedThumbBytes < 0) _resolvedThumbBytes = 0;
+  }
   final txid = event.unsigned?['transaction_id'] as String?;
   if (txid != null && txid.isNotEmpty) {
     _inFlight.remove(txid);
@@ -291,7 +400,7 @@ class _AttachmentImageState extends State<AttachmentImage> {
 
   void _startLoad() {
     _failed = false;
-    final future = _loadOriginal(widget.event);
+    final future = _loadInlineImage(widget.event);
     future.then(
       (_) {},
       onError: (_) {
@@ -319,7 +428,11 @@ class _AttachmentImageState extends State<AttachmentImage> {
     final hasDimensions =
         width != null && height != null && width > 0 && height > 0;
     final sending = widget.event.status == EventStatus.sending;
-    final initial = _peekOriginal(widget.event);
+    final initial = _peekInlineImage(widget.event);
+    final rawBlurHash = info['xyz.amorgan.blurhash'];
+    final blurHash = rawBlurHash is String && rawBlurHash.trim().isNotEmpty
+        ? rawBlurHash.trim()
+        : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -385,17 +498,15 @@ class _AttachmentImageState extends State<AttachmentImage> {
                 }
                 final file = snapshot.data;
                 if (file == null) {
-                  return SizedBox(
+                  return BlurHashPlaceholder(
+                    hash: blurHash,
                     width: boxWidth ?? fallbackW,
                     height: boxHeight ?? fallbackH,
-                    child: ColoredBox(
-                      color: context.det.surfaceHigh,
-                      child: const Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                     ),
                   );
@@ -478,6 +589,11 @@ class _AttachmentImageState extends State<AttachmentImage> {
         events: gallery,
         initialIndex: galleryIndex,
       );
+    } else if (_peekOriginal(widget.event) == null) {
+      // Inline view used a lightweight thumbnail — open event-backed lightbox
+      // so the viewer displays the thumbnail immediately while upgrading to
+      // full original resolution and saving full original bytes.
+      page = ImageLightboxPage.gallery(events: [widget.event], initialIndex: 0);
     } else {
       final info = widget.event.infoMap;
       final rawW = info['w'];
@@ -572,8 +688,10 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
 
   String _activeFileName() {
     if (_isGallery) {
-      final raw = widget.galleryEvents![_currentIndex].body.trim();
-      return raw.isEmpty ? 'image.png' : raw;
+      final event = widget.galleryEvents![_currentIndex];
+      final raw = event.body.trim();
+      final mime = event.infoMap['mimetype'] as String?;
+      return _attachmentFileNameWithExt(raw, mime);
     }
     return widget.fileName ?? 'image.png';
   }
@@ -909,7 +1027,7 @@ class _LightboxEventSlideState extends State<_LightboxEventSlide> {
 
   @override
   Widget build(BuildContext context) {
-    final initial = _peekOriginal(widget.event);
+    final initial = _peekInlineImage(widget.event);
     return FutureBuilder<MatrixFile>(
       future: _future,
       initialData: initial,
@@ -1062,20 +1180,24 @@ class _ReplyImageThumbState extends State<ReplyImageThumb> {
   @override
   void initState() {
     super.initState();
-    _future = _loadOriginal(widget.event);
+    _future = _loadInlineImage(widget.event);
   }
 
   @override
   void didUpdateWidget(covariant ReplyImageThumb oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.event.eventId != widget.event.eventId) {
-      _future = _loadOriginal(widget.event);
+      _future = _loadInlineImage(widget.event);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final initial = _peekOriginal(widget.event);
+    final initial = _peekInlineImage(widget.event);
+    final rawBlurHash = widget.event.infoMap['xyz.amorgan.blurhash'];
+    final blurHash = rawBlurHash is String && rawBlurHash.trim().isNotEmpty
+        ? rawBlurHash.trim()
+        : null;
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
@@ -1087,8 +1209,10 @@ class _ReplyImageThumbState extends State<ReplyImageThumb> {
           builder: (context, snapshot) {
             final file = snapshot.data;
             if (file == null) {
-              return ColoredBox(
-                color: context.det.surfaceHigh,
+              return BlurHashPlaceholder(
+                hash: blurHash,
+                width: widget.size,
+                height: widget.size,
                 child: Icon(
                   Icons.image_outlined,
                   size: 18,
