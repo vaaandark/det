@@ -27,11 +27,26 @@ import re
 import sys
 
 HEX_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+HEX_SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
 USES_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)", re.MULTILINE)
-MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+IMG_SRC_RE = re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']', re.IGNORECASE)
+PUBSPEC_VERSION_RE = re.compile(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9]+)?\s*$", re.MULTILINE)
+APP_DET_VERSION_RE = re.compile(r"const\s+String\s+detVersion\s*=\s*['\"]([^'\"]+)['\"]\s*;")
+CHANGELOG_TOP_VERSION_RE = re.compile(r"^##\s+\[([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]", re.MULTILINE)
 FLUTTER_BUILD_WEB_RE = re.compile(r"flutter\s+build\s+web\b[^\n]*")
 LIVEKIT_RENDER_RE = re.compile(
     r"package:livekit_client/|VideoTrackRenderer|RemoteVideoTrack|LocalVideoTrack"
+)
+EXPECTED_RELEASE_ASSETS = (
+    "det-android-arm64.apk",
+    "det-android-armeabi-v7a.apk",
+    "det-android-x86_64.apk",
+    "det-android.apk",
+    "det-linux-x64.tar.gz",
+    "det-windows-x64.zip",
+    "det-web.zip",
+    "SHA256SUMS",
 )
 
 
@@ -119,6 +134,79 @@ def check_pinned_actions(workflow_text: str, label: str) -> list[str]:
     return errors
 
 
+def check_version_consistency(
+    pubspec: str,
+    app_dart: str,
+    changelog: str,
+    expected_tag: str | None = None,
+) -> list[str]:
+    errors: list[str] = []
+    pub_m = PUBSPEC_VERSION_RE.search(pubspec)
+    app_m = APP_DET_VERSION_RE.search(app_dart)
+    chg_m = CHANGELOG_TOP_VERSION_RE.search(changelog)
+
+    if not pub_m:
+        errors.append("app/pubspec.yaml: missing semver `version:` field")
+    if not app_m:
+        errors.append("app/lib/app.dart: missing `const String detVersion = ...;`")
+    if not chg_m:
+        errors.append("CHANGELOG.md: missing top `## [X.Y.Z]` release heading")
+    if errors:
+        return errors
+
+    pub_v = pub_m.group(1)
+    app_v = app_m.group(1)
+    chg_v = chg_m.group(1)
+    if pub_v != app_v:
+        errors.append(
+            f"version mismatch: app/pubspec.yaml has `{pub_v}` but app/lib/app.dart `detVersion` has `{app_v}`"
+        )
+    if pub_v != chg_v:
+        errors.append(
+            f"version mismatch: app/pubspec.yaml has `{pub_v}` but top CHANGELOG.md heading is `[{chg_v}]`"
+        )
+    if expected_tag:
+        clean_tag = expected_tag.strip()
+        if clean_tag.startswith(("v", "V")):
+            clean_tag = clean_tag[1:]
+        if clean_tag != pub_v:
+            errors.append(
+                f"tag mismatch: git tag `{expected_tag}` does not match app/pubspec.yaml `{pub_v}`"
+            )
+    return errors
+
+
+def check_release_assets(release_dir: pathlib.Path) -> list[str]:
+    errors: list[str] = []
+    if not release_dir.is_dir():
+        return [f"release asset directory `{release_dir}` does not exist"]
+    for name in EXPECTED_RELEASE_ASSETS:
+        asset = release_dir / name
+        if not asset.is_file():
+            errors.append(f"release dir `{release_dir}` is missing `{name}`")
+        elif asset.stat().st_size == 0:
+            errors.append(f"release asset `{name}` is empty (0 bytes)")
+
+    sums_file = release_dir / "SHA256SUMS"
+    if sums_file.is_file():
+        recorded: dict[str, str] = {}
+        for idx, line in enumerate(sums_file.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            parts = stripped.split(None, 1)
+            if len(parts) != 2 or not HEX_SHA64_RE.match(parts[0].lower()):
+                errors.append(f"SHA256SUMS:{idx}: malformed checksum entry `{stripped}`")
+                continue
+            recorded[parts[1].lstrip("*")] = parts[0].lower()
+        for name in EXPECTED_RELEASE_ASSETS:
+            if name == "SHA256SUMS":
+                continue
+            if name not in recorded:
+                errors.append(f"SHA256SUMS: missing checksum entry for `{name}`")
+    return errors
+
+
 def check_markdown_links(repo_root: pathlib.Path) -> list[str]:
     errors: list[str] = []
     md_files = [
@@ -131,8 +219,9 @@ def check_markdown_links(repo_root: pathlib.Path) -> list[str]:
         if not md.exists():
             continue
         text = md.read_text(encoding="utf-8")
-        for match in MD_LINK_RE.finditer(text):
-            raw_target = match.group(1).strip()
+        targets = [m.group(1).strip() for m in MD_LINK_RE.finditer(text)]
+        targets.extend(m.group(1).strip() for m in IMG_SRC_RE.finditer(text))
+        for raw_target in targets:
             if not raw_target or raw_target.startswith(
                 ("http://", "https://", "mailto:", "#")
             ):
@@ -202,6 +291,50 @@ def run_self_test() -> int:
         )
         == []
     )
+
+    # Version consistency gate (pubspec == detVersion == CHANGELOG == tag)
+    assert (
+        check_version_consistency(
+            "version: 0.4.5+112\n",
+            "const String detVersion = '0.4.5';\n",
+            "## [0.4.5] - 2026-12-16\n",
+            expected_tag="v0.4.5",
+        )
+        == []
+    )
+    assert (
+        check_version_consistency(
+            "version: 0.4.5+112\n",
+            "const String detVersion = '0.4.4';\n",
+            "## [0.4.5] - 2026-12-16\n",
+        )
+        != []
+    )
+    assert (
+        check_version_consistency(
+            "version: 0.4.5+112\n",
+            "const String detVersion = '0.4.5';\n",
+            "## [0.4.5] - 2026-12-16\n",
+            expected_tag="v0.4.9",
+        )
+        != []
+    )
+
+    # Release asset completeness & SHA256SUMS gate
+    with tempfile.TemporaryDirectory() as td:
+        dist = pathlib.Path(td)
+        assert check_release_assets(dist) != []
+        sums_lines = []
+        for name in EXPECTED_RELEASE_ASSETS:
+            if name == "SHA256SUMS":
+                continue
+            (dist / name).write_bytes(b"payload")
+            sums_lines.append(f"{'a' * 64}  {name}")
+        (dist / "SHA256SUMS").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+        assert check_release_assets(dist) == []
+        (dist / "det-web.zip").unlink()
+        assert check_release_assets(dist) != []
+
     print("check-claims: self-test passed")
     return 0
 
@@ -214,6 +347,14 @@ def main() -> int:
     parser.add_argument(
         "--web-build-dir",
         help="Path to built Flutter web bundle (verifies main.dart.wasm artifact on disk)",
+    )
+    parser.add_argument(
+        "--release-dir",
+        help="Path to staged release asset directory (verifies all expected artifacts and SHA256SUMS)",
+    )
+    parser.add_argument(
+        "--tag",
+        help="Optional release git tag (e.g. v0.4.5) to verify against pubspec.yaml, app.dart, and CHANGELOG.md",
     )
     parser.add_argument(
         "--require-pinned-actions",
@@ -231,14 +372,22 @@ def main() -> int:
     readme = (root / "README.md").read_text(encoding="utf-8")
     arch_doc = (root / "docs/architecture.md").read_text(encoding="utf-8")
     pubspec = (root / "app/pubspec.yaml").read_text(encoding="utf-8")
+    app_dart = (root / "app/lib/app.dart").read_text(encoding="utf-8")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     group_call_src = (
         root / "app/lib/features/chat/group_call_page.dart"
     ).read_text(encoding="utf-8")
     parity_doc = (root / "docs/cinny-parity.md").read_text(encoding="utf-8")
     protocol_doc = (root / "docs/protocol-support.md").read_text(encoding="utf-8")
     web_dir = pathlib.Path(args.web_build_dir).resolve() if args.web_build_dir else None
+    release_dir = pathlib.Path(args.release_dir).resolve() if args.release_dir else None
 
     errors: list[str] = []
+    errors.extend(
+        check_version_consistency(
+            pubspec, app_dart, changelog, expected_tag=args.tag
+        )
+    )
     errors.extend(
         check_web_wasm_claims(build_yml, readme, arch_doc, web_build_dir=web_dir)
     )
@@ -247,6 +396,8 @@ def main() -> int:
     )
     errors.extend(check_latest_snapshot_claims(build_yml, readme))
     errors.extend(check_markdown_links(root))
+    if release_dir is not None:
+        errors.extend(check_release_assets(release_dir))
     if args.require_pinned_actions:
         for wf in sorted((root / ".github/workflows").glob("*.yml")):
             errors.extend(

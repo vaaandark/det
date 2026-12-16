@@ -48,12 +48,16 @@ jobs:
       - name: Analyze
         working-directory: app
         run: flutter analyze
-      - name: Static guardrails (silent catches, doc claims, pinned actions, changelog)
+      - name: Static guardrails (silent catches, doc claims, version sync, pinned actions, changelog)
         run: |
           python3 scripts/check-silent-catches.py --self-test
           python3 scripts/check-silent-catches.py --root app/lib --max-allowed 0
           python3 scripts/check-claims.py --self-test
-          python3 scripts/check-claims.py --require-pinned-actions
+          TAG_ARGS=()
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG_ARGS=(--tag "${GITHUB_REF_NAME}")
+          fi
+          python3 scripts/check-claims.py --require-pinned-actions "${TAG_ARGS[@]}"
           python3 scripts/extract-changelog.py --self-test
       - name: Test with coverage
         working-directory: app
@@ -401,6 +405,11 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
+      - name: Verify release version & asset completeness
+        run: |
+          python3 scripts/check-claims.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --release-dir dist
       - name: Attest build provenance (SLSA / Sigstore)
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
@@ -425,3 +434,15 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease }}
           generate_release_notes: false
           fail_on_unmatched_files: true
+      - name: Verify published GitHub Release assets & notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" --json body,assets --jq '
+            if ((.body | length) < 20) then error("Release body is unexpectedly empty") else . end |
+            (.assets | map(.name)) as $names |
+            ["det-android-arm64.apk","det-android-armeabi-v7a.apk","det-android-x86_64.apk","det-android.apk","det-linux-x64.tar.gz","det-windows-x64.zip","det-web.zip","SHA256SUMS"] |
+            map(select(. as $want | ($names | index($want)) == null)) as $missing |
+            if ($missing | length) > 0 then error("Missing published release assets: " + ($missing | join(", "))) else "Verified " + ($names | length | tostring) + " published release assets for " + "'"$TAG"'" end
+          '

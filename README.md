@@ -10,9 +10,19 @@
 [![release](https://img.shields.io/github/v/release/vaaandark/det)](https://github.com/vaaandark/det/releases/latest)
 [![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-[在线体验](https://vaaandark.top/det/) · [下载](#下载) · [特性](#特性) · [开发与测试](#开发与测试) · [协议支持](docs/protocol-support.md) · [架构](docs/architecture.md) · [更新日志](CHANGELOG.md)
+[在线体验](https://vaaandark.top/det/) · [截图](#界面预览) · [下载](#下载) · [特性](#特性) · [开发与测试](#开发与测试) · [协议支持](docs/protocol-support.md) · [架构](docs/architecture.md) · [更新日志](CHANGELOG.md)
 
 </div>
+
+## 界面预览
+
+| 桌面端（浅色） | 桌面端（深色） |
+| --- | --- |
+| <img src="docs/screenshots/desktop-light.png" alt="det 桌面端浅色三栏界面" width="100%"> | <img src="docs/screenshots/desktop-dark.png" alt="det 桌面端深色三栏界面" width="100%"> |
+
+| 移动端房间列表 | 移动端端到端加密会话 |
+| :---: | :---: |
+| <img src="docs/screenshots/mobile-rooms.png" alt="det 移动端房间列表" width="280"> | <img src="docs/screenshots/mobile-chat.png" alt="det 移动端端到端加密聊天" width="280"> |
 
 ## 下载
 

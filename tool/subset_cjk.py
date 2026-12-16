@@ -31,7 +31,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     text = charset()
 
-    for weight in (400, 500, 600):
+    for weight in (400,):
         font = TTFont(source)
         instance = instantiateVariableFont(font, {"wght": weight})
         options = subset.Options()

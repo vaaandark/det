@@ -54,8 +54,6 @@ flutter:
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Inter-Medium.ttf
-          weight: 500
         - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
@@ -64,10 +62,6 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoSansSC-400.ttf
           weight: 400
-        - asset: assets/fonts/NotoSansSC-500.ttf
-          weight: 500
-        - asset: assets/fonts/NotoSansSC-600.ttf
-          weight: 600
     - family: DetEmoji
       fonts:
         - asset: assets/fonts/Twemoji.Mozilla.ttf

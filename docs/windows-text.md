@@ -6,15 +6,14 @@ Flutter 在 Windows 上通过 DirectWrite 渲染且不启用 ClearType 子像素
 
 | 字体家族 | 用途 | 字重 |
 | --- | --- | --- |
-| `Inter` | 拉丁字符、数字与符号 | `400` / `500` / `600` / `700` |
-| `DetCJK`（Noto Sans SC 子集） | 简体中文常用字（GB2312 + 标点） | `400` / `500` / `600` |
+| `Inter` | 拉丁字符、数字与符号 | `400` / `600` / `700` |
+| `DetCJK`（Noto Sans SC 子集） | 简体中文常用字（GB2312 + 标点，单字重裁剪以缩减 Web 首屏与四端包体） | `400` |
 | `DetEmoji`（Twemoji COLRv0） | 跨端彩色 Emoji | 全量（约 1.5 MB） |
 
-在 [app/lib/ui/theme.dart](../app/lib/ui/theme.dart) 中主字体固定为 `Inter`，回退链固定为：
-
-```text
-DetCJK → DetEmoji → Noto Sans SC → Microsoft YaHei UI → PingFang SC → Segoe UI Emoji → Noto Color Emoji
-```
+在 [app/lib/ui/theme.dart](../app/lib/ui/theme.dart) 中：
+- **Windows**：主字体优先使用系统 ClearType 字体 `Segoe UI`，回退链为 `Microsoft YaHei UI → DetEmoji → Segoe UI Emoji → DetCJK → Segoe UI Symbol`。
+- **Web / Linux**：主字体为 `Inter`，回退链为 `DetCJK → DetEmoji → Noto Sans SC → Microsoft YaHei UI → PingFang SC → Segoe UI Emoji → Noto Color Emoji`。
+- **Android**：主字体为 `Inter`，回退链将 `DetEmoji` / `Noto Color Emoji` 置于 `DetCJK` 之前以保证彩色表情优先。
 
 ## 渲染补偿与约束
 

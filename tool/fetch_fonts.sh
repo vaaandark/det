@@ -18,12 +18,10 @@ curl -fsSL -o "$tmp/inter.zip" \
   "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
 unzip -o -q "$tmp/inter.zip" \
   'extras/ttf/Inter-Regular.ttf' \
-  'extras/ttf/Inter-Medium.ttf' \
   'extras/ttf/Inter-SemiBold.ttf' \
   'extras/ttf/Inter-Bold.ttf' \
   'LICENSE.txt' -d "$tmp"
 cp "$tmp/extras/ttf/Inter-Regular.ttf" \
-   "$tmp/extras/ttf/Inter-Medium.ttf" \
    "$tmp/extras/ttf/Inter-SemiBold.ttf" \
    "$tmp/extras/ttf/Inter-Bold.ttf" \
    "$dest/"
