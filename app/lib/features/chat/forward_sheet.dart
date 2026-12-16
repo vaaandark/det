@@ -19,6 +19,41 @@ import 'clipboard_attachments_bar.dart';
 /// rooms always preserves valid keys and metadata.
 Future<void> forwardEventToRoom(Event event, Room target) async {
   final msgtype = event.messageType;
+  if (event.type == EventTypes.Sticker || msgtype == MessageTypes.Sticker) {
+    final rawUrl = event.content['url'];
+    final info = event.content['info'];
+    final infoCopy = info is Map ? Map<String, Object?>.from(info) : null;
+    final body = event.body.isNotEmpty ? event.body : 'sticker';
+    if (rawUrl is String && rawUrl.startsWith('mxc://')) {
+      await MessageOutbox.instance.sendEvent(target, {
+        'body': body,
+        'url': rawUrl,
+        'info': ?infoCopy,
+      }, type: EventTypes.Sticker);
+      return;
+    }
+    final downloaded = await event.downloadAndDecryptAttachment();
+    final rawMime = infoCopy?['mimetype'];
+    final mime = (rawMime is String && rawMime.isNotEmpty)
+        ? rawMime
+        : downloaded.mimeType;
+    final mxc = await target.client.uploadContent(
+      downloaded.bytes,
+      filename: body,
+      contentType: mime,
+    );
+    await MessageOutbox.instance.sendEvent(target, {
+      'body': body,
+      'url': mxc.toString(),
+      'info': <String, Object?>{
+        ...?infoCopy,
+        'mimetype': mime,
+        'size': downloaded.bytes.length,
+      },
+    }, type: EventTypes.Sticker);
+    return;
+  }
+
   if (msgtype == MessageTypes.Image ||
       msgtype == MessageTypes.Video ||
       msgtype == MessageTypes.Audio ||

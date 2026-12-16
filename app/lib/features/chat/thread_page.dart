@@ -12,6 +12,7 @@ import '../../ui/markdown_text.dart';
 import '../../ui/room_avatar.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
+import 'attachments.dart';
 
 import '../../core/error_log.dart';
 
@@ -244,6 +245,9 @@ class _ThreadPageState extends State<ThreadPage> {
                       children: [
                         _RootCard(
                           room: room,
+                          event: widget.timeline != null
+                              ? root.getDisplayEvent(widget.timeline!)
+                              : root,
                           user: rootUser,
                           time: formatStamp(
                             root.originServerTs,
@@ -420,12 +424,14 @@ class _ThreadPageState extends State<ThreadPage> {
 class _RootCard extends StatelessWidget {
   const _RootCard({
     required this.room,
+    required this.event,
     required this.user,
     required this.time,
     required this.body,
   });
 
   final Room room;
+  final Event event;
   final User user;
   final String time;
   final String body;
@@ -434,6 +440,12 @@ class _RootCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final sender = user.calcDisplayname();
+    final isSticker =
+        event.type == EventTypes.Sticker ||
+        event.messageType == MessageTypes.Sticker;
+    final isImage =
+        event.type == EventTypes.Message &&
+        event.messageType == MessageTypes.Image;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -477,11 +489,21 @@ class _RootCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                MarkdownText(
-                  text: body,
-                  style: textTheme.bodyMedium,
-                  mentionColor: context.det.accent,
-                ),
+                if (isSticker)
+                  AttachmentImage(
+                    event: event,
+                    maxWidth: 160,
+                    maxHeight: 160,
+                    isSticker: true,
+                  )
+                else if (isImage)
+                  AttachmentImage(event: event, maxWidth: 240, maxHeight: 240)
+                else
+                  MarkdownText(
+                    text: body,
+                    style: textTheme.bodyMedium,
+                    mentionColor: context.det.accent,
+                  ),
               ],
             ),
           ),
@@ -569,6 +591,17 @@ class _ReplyTile extends StatelessWidget {
                       fontStyle: FontStyle.italic,
                     ),
                   )
+                else if (reply.type == EventTypes.Sticker ||
+                    reply.messageType == MessageTypes.Sticker)
+                  AttachmentImage(
+                    event: reply,
+                    maxWidth: 160,
+                    maxHeight: 160,
+                    isSticker: true,
+                  )
+                else if (reply.type == EventTypes.Message &&
+                    reply.messageType == MessageTypes.Image)
+                  AttachmentImage(event: reply, maxWidth: 240, maxHeight: 240)
                 else
                   MarkdownText(
                     text: text.isNotEmpty ? text : reply.type,

@@ -23,6 +23,7 @@ class EmoteImage {
     this.sticker = false,
     this.fromUserPack = true,
     this.roomStateKey,
+    this.sourceRoomId,
   });
 
   final String shortcode;
@@ -33,6 +34,7 @@ class EmoteImage {
   final bool sticker;
   final bool fromUserPack;
   final String? roomStateKey;
+  final String? sourceRoomId;
 
   String get label => body ?? shortcode;
 }
@@ -66,6 +68,7 @@ class ImagePacks {
       Map<String, Object?> content, {
       required bool fromUserPack,
       String? stateKey,
+      String? sourceRoomId,
     }) {
       final pack = content['pack'];
       final packUsage = pack is Map
@@ -93,6 +96,7 @@ class ImagePacks {
           sticker: !oldStyle && usage.contains('sticker'),
           fromUserPack: fromUserPack,
           roomStateKey: stateKey,
+          sourceRoomId: sourceRoomId,
         );
         if (!seen.add('${emote.shortcode}|${emote.url}')) return;
         if (usage.contains('emoticon') || oldStyle) emoticons.add(emote);
@@ -106,7 +110,37 @@ class ImagePacks {
     final roomPacks = room.states[kRoomEmotesType];
     if (roomPacks != null) {
       for (final entry in roomPacks.entries) {
-        addPack(entry.value.content, fromUserPack: false, stateKey: entry.key);
+        addPack(
+          entry.value.content,
+          fromUserPack: false,
+          stateKey: entry.key,
+          sourceRoomId: room.id,
+        );
+      }
+    }
+
+    // MSC2545 global subscribed pack rooms (`im.ponies.emote_rooms`).
+    final subscribedRooms =
+        client.accountData[kEmoteRoomsType]?.content['rooms'];
+    if (subscribedRooms is Map) {
+      for (final roomEntry in subscribedRooms.entries) {
+        final packRoomId = roomEntry.key;
+        final packKeys = roomEntry.value;
+        if (packRoomId is! String || packKeys is! Map) continue;
+        final packRoom = client.getRoomById(RoomId(packRoomId));
+        final packStates = packRoom?.states[kRoomEmotesType];
+        if (packStates == null) continue;
+        for (final stateKey in packKeys.keys) {
+          if (stateKey is! String) continue;
+          final stateEvent = packStates[stateKey];
+          if (stateEvent == null) continue;
+          addPack(
+            stateEvent.content,
+            fromUserPack: false,
+            stateKey: stateKey,
+            sourceRoomId: packRoomId,
+          );
+        }
       }
     }
 
@@ -306,6 +340,7 @@ class ImagePacks {
 
 const kUserEmotesType = 'im.ponies.user_emotes';
 const kRoomEmotesType = 'im.ponies.room_emotes';
+const kEmoteRoomsType = 'im.ponies.emote_rooms';
 
 /// Inline custom emoji (`:shortcode:`) rendered at text height.
 class CustomEmojiImage extends StatelessWidget {

@@ -2,6 +2,15 @@
 
 All notable changes to **det** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.7] - 2026-12-16
+
+### Fixed
+- **Matrix Sticker (`m.sticker`) Rendering in Chat Timeline**: Fixed `_EventRowState._isMedia` gating on `EventTypes.Message`, which caused incoming and outgoing `m.sticker` events to render as plain alt-text (`body`) instead of sticker images in both Stream and Bubble layouts. Stickers now render with `BoxFit.contain` (preserving transparent edges), alt-text hover tooltips, and MIME-aware filename extensions when saving from the lightbox.
+- **Sticker Replies, Forwarding & Thread Rendering**: Added sticker thumbnail & label previews in composer reply banners and inline reply quotes, preserved `EventTypes.Sticker` (`url`/`info` or decrypted re-upload) in `forwardEventToRoom`, and rendered sticker and image events directly inside `ThreadPage` root cards and replies.
+
+### Added
+- **MSC2545 Subscribed Pack Rooms (`im.ponies.emote_rooms`)**: Extended `ImagePacks.load()` to load globally subscribed sticker and custom-emoji packs from `im.ponies.emote_rooms` account data (matching Cinny/Nheko), with per-pack source-room permission checks when managing images in the picker.
+
 ## [0.4.6] - 2026-12-16
 
 ### UI & Performance

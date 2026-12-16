@@ -897,7 +897,8 @@ class _ChatPageState extends State<ChatPage> {
     final events = timeline.events
         .where(
           (event) =>
-              event.type == EventTypes.Message &&
+              (event.type == EventTypes.Message ||
+                  event.type == EventTypes.Sticker) &&
               event.relationshipType == null &&
               event.status.isSent &&
               event.eventId.startsWith(r'$') &&

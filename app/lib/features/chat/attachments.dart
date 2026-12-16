@@ -217,6 +217,25 @@ void _forget(Event event) {
   }
 }
 
+String _attachmentFileNameWithExt(String rawName, String? mimeType) {
+  final base = rawName.isEmpty ? 'image' : rawName;
+  final dot = base.lastIndexOf('.');
+  if (dot > 0 &&
+      dot < base.length - 1 &&
+      !base.substring(dot + 1).contains(' ')) {
+    return base;
+  }
+  final ext = switch (mimeType?.toLowerCase().split(';').first.trim()) {
+    'image/webp' => '.webp',
+    'image/gif' => '.gif',
+    'image/jpeg' || 'image/jpg' => '.jpg',
+    'image/avif' => '.avif',
+    'image/svg+xml' => '.svg',
+    _ => '.png',
+  };
+  return '$base$ext';
+}
+
 class AttachmentImage extends StatefulWidget {
   const AttachmentImage({
     super.key,
@@ -224,6 +243,7 @@ class AttachmentImage extends StatefulWidget {
     this.maxWidth = 320,
     this.maxHeight = 360,
     this.galleryEvents,
+    this.isSticker = false,
   });
 
   final Event event;
@@ -233,6 +253,11 @@ class AttachmentImage extends StatefulWidget {
   /// Optional chronological list of image events in the same room so opening
   /// the lightbox allows swiping between adjacent photos.
   final List<Event>? galleryEvents;
+
+  /// Whether this image is a Matrix `m.sticker` event. Stickers render with
+  /// [BoxFit.contain] (never cropping transparent edges) and show their alt
+  /// text (`body`) as a tooltip on hover.
+  final bool isSticker;
 
   @override
   State<AttachmentImage> createState() => _AttachmentImageState();
@@ -321,17 +346,31 @@ class _AttachmentImageState extends State<AttachmentImage> {
               (boxWidth - scaledW).abs() > 1 || (boxHeight - scaledH).abs() > 1;
         }
 
-        final fallbackW = math.min(effectiveMaxWidth, 240.0);
-        final fallbackH = math.min(effectiveMaxHeight, 200.0);
+        final isSticker =
+            widget.isSticker ||
+            widget.event.type == EventTypes.Sticker ||
+            widget.event.messageType == MessageTypes.Sticker;
+        final fallbackW = math.min(
+          effectiveMaxWidth,
+          isSticker ? 140.0 : 240.0,
+        );
+        final fallbackH = math.min(
+          effectiveMaxHeight,
+          isSticker ? 140.0 : 200.0,
+        );
 
         return ClipRRect(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(isSticker ? 8 : 14),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: boxWidth ?? effectiveMaxWidth,
               maxHeight: boxHeight ?? effectiveMaxHeight,
-              minWidth: boxWidth ?? math.min(120.0, effectiveMaxWidth),
-              minHeight: boxHeight ?? math.min(96.0, effectiveMaxHeight),
+              minWidth: isSticker
+                  ? (boxWidth ?? 0.0)
+                  : (boxWidth ?? math.min(120.0, effectiveMaxWidth)),
+              minHeight: isSticker
+                  ? (boxHeight ?? 0.0)
+                  : (boxHeight ?? math.min(96.0, effectiveMaxHeight)),
             ),
             child: FutureBuilder<MatrixFile>(
               future: _future,
@@ -368,28 +407,33 @@ class _AttachmentImageState extends State<AttachmentImage> {
                   devicePixelRatio: dpr,
                   mimeType: mime,
                 );
+                Widget imageWidget = Image.memory(
+                  file.bytes,
+                  width: boxWidth,
+                  height: boxHeight,
+                  cacheWidth: cacheW,
+                  fit: (!isSticker && hasDimensions && !cropped)
+                      ? BoxFit.cover
+                      : BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                  errorBuilder: (context, _, _) => SizedBox(
+                    width: boxWidth ?? fallbackW,
+                    height: boxHeight ?? fallbackH,
+                    child: _AttachmentError(onRetry: _retry),
+                  ),
+                );
+                final altText = widget.event.body.trim();
+                if (isSticker && altText.isNotEmpty) {
+                  imageWidget = Tooltip(message: altText, child: imageWidget);
+                }
                 return Stack(
                   children: [
                     MouseRegion(
                       cursor: SystemMouseCursors.click,
                       child: GestureDetector(
                         onTap: () => _openViewer(context, file),
-                        child: Image.memory(
-                          file.bytes,
-                          width: boxWidth,
-                          height: boxHeight,
-                          cacheWidth: cacheW,
-                          fit: (hasDimensions && !cropped)
-                              ? BoxFit.cover
-                              : BoxFit.contain,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          errorBuilder: (context, _, _) => SizedBox(
-                            width: boxWidth ?? fallbackW,
-                            height: boxHeight ?? fallbackH,
-                            child: _AttachmentError(onRetry: _retry),
-                          ),
-                        ),
+                        child: imageWidget,
                       ),
                     ),
                     if (sending)
@@ -441,7 +485,8 @@ class _AttachmentImageState extends State<AttachmentImage> {
       final w = rawW is num && rawW.isFinite ? rawW.toInt() : null;
       final h = rawH is num && rawH.isFinite ? rawH.toInt() : null;
       final rawName = widget.event.body.trim();
-      final name = rawName.isEmpty ? 'image.png' : rawName;
+      final mime = (info['mimetype'] as String?) ?? file.mimeType;
+      final name = _attachmentFileNameWithExt(rawName, mime);
       final dimensions = (w != null && h != null && w > 0 && h > 0)
           ? '$w × $h'
           : null;
@@ -1056,12 +1101,15 @@ class _ReplyImageThumbState extends State<ReplyImageThumb> {
               devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
               mimeType: file.mimeType,
             );
+            final isSticker =
+                widget.event.type == EventTypes.Sticker ||
+                widget.event.messageType == MessageTypes.Sticker;
             return Image.memory(
               file.bytes,
               width: widget.size,
               height: widget.size,
               cacheWidth: cacheW,
-              fit: BoxFit.cover,
+              fit: isSticker ? BoxFit.contain : BoxFit.cover,
               filterQuality: FilterQuality.medium,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => ColoredBox(

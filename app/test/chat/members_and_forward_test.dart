@@ -146,6 +146,62 @@ void main() {
   );
 
   testWidgets(
+    'forwardEventToRoom preserves m.sticker event type, url, and info instead of sending plain text',
+    (tester) async {
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(
+        roomId: '!sticker_src:hs.test',
+        name: 'Sticker Source',
+        messages: [
+          {
+            'type': EventTypes.Sticker,
+            'event_id': r'$fwd_sticker_1',
+            'room_id': '!sticker_src:hs.test',
+            'sender': '@bob:hs.test',
+            'origin_server_ts': 1700000001000,
+            'content': {
+              'body': 'grimacing',
+              'url': 'mxc://hs.test/sticker_grimacing',
+              'info': {'w': 256, 'h': 256, 'mimetype': 'image/webp'},
+            },
+          },
+        ],
+      );
+      hs.seedRoom(roomId: '!sticker_dst:hs.test', name: 'Sticker Dest');
+
+      final client = (await tester.runAsync(
+        () => createTestClient(name: 'det_forward_sticker', homeserver: hs),
+      ))!;
+      final srcRoom = client.getRoomById(RoomId('!sticker_src:hs.test'))!;
+      final dstRoom = client.getRoomById(RoomId('!sticker_dst:hs.test'))!;
+      final timeline = (await tester.runAsync(() => srcRoom.getTimeline()))!;
+      final stickerEvent = timeline.events.firstWhere(
+        (e) => e.eventId == r'$fwd_sticker_1',
+      );
+
+      await tester.runAsync(() => forwardEventToRoom(stickerEvent, dstRoom));
+
+      final forwarded = hs.roomTimelines['!sticker_dst:hs.test']!.where(
+        (e) => e['type'] == EventTypes.Sticker,
+      );
+      expect(forwarded, hasLength(1));
+      final content = forwarded.single['content'] as Map;
+      expect(content['url'], 'mxc://hs.test/sticker_grimacing');
+      expect(content['body'], 'grimacing');
+      expect((content['info'] as Map)['mimetype'], 'image/webp');
+      expect(
+        hs.roomTimelines['!sticker_dst:hs.test']!.where(
+          (e) => e['type'] == EventTypes.Message,
+        ),
+        isEmpty,
+      );
+
+      timeline.cancelSubscriptions();
+      await tester.runAsync(() => disposeTestClient(client));
+    },
+  );
+
+  testWidgets(
     'PendingAttachmentsBar renders staged items and wires single remove & clear-all callbacks',
     (tester) async {
       final removed = <int>[];

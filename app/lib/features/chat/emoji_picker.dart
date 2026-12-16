@@ -476,8 +476,14 @@ class _EmojiBoardState extends State<EmojiBoard> {
   }
 
   Future<void> _manageImage(EmoteImage item, {Offset? globalPosition}) async {
+    final targetRoom = item.fromUserPack
+        ? null
+        : (item.sourceRoomId != null
+              ? widget.room.client.getRoomById(RoomId(item.sourceRoomId!))
+              : widget.room);
     final canEdit =
-        item.fromUserPack || widget.room.canChangeStateEvent(kRoomEmotesType);
+        item.fromUserPack ||
+        (targetRoom != null && targetRoom.canChangeStateEvent(kRoomEmotesType));
     if (!canEdit) return;
     final String? action;
     if (isDesktopUi(context) && globalPosition != null) {
@@ -574,14 +580,14 @@ class _EmojiBoardState extends State<EmojiBoard> {
         if (next == null || next.isEmpty || !mounted) return;
         await ImagePacks.renameImage(
           client: widget.room.client,
-          room: item.fromUserPack ? null : widget.room,
+          room: targetRoom,
           image: item,
           newShortcode: next,
         );
       } else if (action == 'delete') {
         await ImagePacks.removeImage(
           client: widget.room.client,
-          room: item.fromUserPack ? null : widget.room,
+          room: targetRoom,
           image: item,
         );
       }

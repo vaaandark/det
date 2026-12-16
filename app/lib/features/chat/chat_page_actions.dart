@@ -1156,24 +1156,30 @@ extension _ChatPageActions on _ChatPageState {
       final displayReply = timeline == null
           ? reply
           : reply.getDisplayEvent(timeline);
-      final replyBody = switch (displayReply.messageType) {
-        MessageTypes.Image => context.l10n.image,
-        MessageTypes.Sticker => context.l10n.sticker,
-        MessageTypes.Video => context.l10n.video,
-        MessageTypes.Audio => context.l10n.audio,
-        MessageTypes.File => '${context.l10n.file}: ${displayReply.body}',
-        MessageTypes.Location => context.l10n.location,
-        _ =>
-          (displayReply.inReplyToEventId() != null
-                  ? stripReplyFallback(displayReply.body)
-                  : displayReply.body)
-              .replaceAll(RegExp(r'\|\|[^|\n]+\|\|'), '•••'),
-      };
+      final isReplySticker =
+          displayReply.type == EventTypes.Sticker ||
+          displayReply.messageType == MessageTypes.Sticker;
+      final replyBody = isReplySticker
+          ? context.l10n.sticker
+          : switch (displayReply.messageType) {
+              MessageTypes.Image => context.l10n.image,
+              MessageTypes.Sticker => context.l10n.sticker,
+              MessageTypes.Video => context.l10n.video,
+              MessageTypes.Audio => context.l10n.audio,
+              MessageTypes.File => '${context.l10n.file}: ${displayReply.body}',
+              MessageTypes.Location => context.l10n.location,
+              _ =>
+                (displayReply.inReplyToEventId() != null
+                        ? stripReplyFallback(displayReply.body)
+                        : displayReply.body)
+                    .replaceAll(RegExp(r'\|\|[^|\n]+\|\|'), '•••'),
+            };
       return _ComposerBanner(
         title: '${context.l10n.reply} ${eventSenderName(reply)}',
         body: replyBody,
         leading:
-            displayReply.messageType == MessageTypes.Image &&
+            (displayReply.messageType == MessageTypes.Image ||
+                    isReplySticker) &&
                 !displayReply.isUnableToDecrypt
             ? ReplyImageThumb(event: displayReply, size: 32)
             : null,

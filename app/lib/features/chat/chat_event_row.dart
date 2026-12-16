@@ -157,15 +157,19 @@ class _EventRowState extends State<_EventRow> {
   Room get room => widget.room;
   Timeline get timeline => widget.timeline;
 
+  bool get _isSticker =>
+      event.type == EventTypes.Sticker ||
+      event.messageType == MessageTypes.Sticker;
+
   bool get _isMedia =>
-      event.type == EventTypes.Message &&
-      const {
-        MessageTypes.Image,
-        MessageTypes.Sticker,
-        MessageTypes.File,
-        MessageTypes.Audio,
-        MessageTypes.Video,
-      }.contains(event.messageType);
+      _isSticker ||
+      (event.type == EventTypes.Message &&
+          const {
+            MessageTypes.Image,
+            MessageTypes.File,
+            MessageTypes.Audio,
+            MessageTypes.Video,
+          }.contains(event.messageType));
 
   Future<void> _react(String key) async {
     if (_pendingReactions.contains(key)) return;
@@ -772,8 +776,13 @@ class _EventRowState extends State<_EventRow> {
   }
 
   Widget _mediaContent() {
-    if (event.messageType == MessageTypes.Sticker) {
-      return AttachmentImage(event: event, maxWidth: 180, maxHeight: 180);
+    if (_isSticker) {
+      return AttachmentImage(
+        event: event,
+        maxWidth: 180,
+        maxHeight: 180,
+        isSticker: true,
+      );
     }
     if (event.messageType == MessageTypes.Image) {
       return AttachmentImage(event: event, galleryEvents: widget.galleryImages);
@@ -1014,13 +1023,15 @@ class _EventRowState extends State<_EventRow> {
       final parentDisplay = parent.getDisplayEvent(timeline);
       if (parentDisplay.redacted) {
         snippet = l10n.messageDeleted;
-      } else if (parentDisplay.messageType == MessageTypes.Image ||
+      } else if (parentDisplay.type == EventTypes.Sticker ||
+          parentDisplay.messageType == MessageTypes.Image ||
           parentDisplay.messageType == MessageTypes.Sticker) {
         thumbEvent = parentDisplay;
         mediaIcon = Icons.image_outlined;
-        snippet = parentDisplay.messageType == MessageTypes.Sticker
-            ? l10n.sticker
-            : l10n.image;
+        final isParentSticker =
+            parentDisplay.type == EventTypes.Sticker ||
+            parentDisplay.messageType == MessageTypes.Sticker;
+        snippet = isParentSticker ? l10n.sticker : l10n.image;
       } else if (parentDisplay.messageType == MessageTypes.Video) {
         mediaIcon = Icons.videocam_outlined;
         snippet = l10n.video;

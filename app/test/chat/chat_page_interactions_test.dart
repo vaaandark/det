@@ -1,7 +1,12 @@
+import 'dart:convert';
+
+import 'package:det/core/settings.dart';
+import 'package:det/features/chat/attachments.dart';
 import 'package:det/features/chat/chat_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/mock_homeserver.dart';
 import '../helpers/test_app.dart';
@@ -338,6 +343,113 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      await clearTestToasts(tester);
+      await tester.runAsync(() => disposeTestClient(client));
+    },
+  );
+
+  testWidgets(
+    'ChatPage renders m.sticker events as AttachmentImage (not plain text body) in both Stream and Bubble layouts, with reply thumbnail',
+    (tester) async {
+      // Valid 1x1 transparent PNG so Image.memory decodes cleanly in tests.
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      );
+      clearAttachmentCache();
+      addTearDown(clearAttachmentCache);
+      primeAttachmentCache(
+        r'$m_sticker_1',
+        MatrixFile(
+          bytes: pngBytes,
+          name: 'grimacing.png',
+          mimeType: 'image/png',
+        ),
+      );
+
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(
+        roomId: '!stickers:hs.test',
+        name: 'Sticker Room',
+        messages: [
+          {
+            'type': EventTypes.Sticker,
+            'event_id': r'$m_sticker_1',
+            'room_id': '!stickers:hs.test',
+            'sender': '@bob:hs.test',
+            'origin_server_ts': 1700000001000,
+            'content': {
+              'body': 'grimacing',
+              'url': 'mxc://hs.test/sticker_grimacing',
+              'info': {
+                'w': 256,
+                'h': 256,
+                'mimetype': 'image/png',
+                'size': pngBytes.length,
+              },
+            },
+          },
+          {
+            'type': EventTypes.Message,
+            'event_id': r'$m_reply_sticker',
+            'room_id': '!stickers:hs.test',
+            'sender': '@alice:hs.test',
+            'origin_server_ts': 1700000002000,
+            'content': {
+              'msgtype': MessageTypes.Text,
+              'body': 'Nice sticker!',
+              'm.relates_to': {
+                'm.in_reply_to': {'event_id': r'$m_sticker_1'},
+              },
+            },
+          },
+        ],
+      );
+
+      final client = (await tester.runAsync(
+        () => createTestClient(name: 'det_chat_sticker_render', homeserver: hs),
+      ))!;
+      final room = client.getRoomById(RoomId('!stickers:hs.test'))!;
+
+      for (final layout in [ChatLayout.stream, ChatLayout.bubble]) {
+        final settings = (await tester.runAsync(() async {
+          SharedPreferences.setMockInitialValues({});
+          final loaded = await AppSettings.load();
+          await loaded.setChatLayout(layout);
+          return loaded;
+        }))!;
+
+        await pumpDetApp(
+          tester,
+          settings: settings,
+          surfaceSize: kMobileViewport,
+          home: ChatPage(room: room),
+        );
+        await flushMatrixAsync(tester);
+
+        final stickerFinder = find.byType(AttachmentImage);
+        expect(stickerFinder, findsOneWidget);
+        final attachment = tester.widget<AttachmentImage>(stickerFinder);
+        expect(attachment.isSticker, isTrue);
+
+        // Must NOT fall back to rendering the sticker shortcode as plain text.
+        expect(find.text('grimacing'), findsNothing);
+        // Sticker tooltip preserves the alt text (`body`).
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == 'grimacing',
+          ),
+          findsOneWidget,
+        );
+        // Reply quote pointing at the sticker renders its thumbnail & label.
+        expect(find.byType(ReplyImageThumb), findsOneWidget);
+        expect(find.text('Sticker'), findsOneWidget);
+        expect(find.textContaining('Nice sticker!'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+
       await clearTestToasts(tester);
       await tester.runAsync(() => disposeTestClient(client));
     },

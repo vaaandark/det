@@ -145,5 +145,56 @@ void main() {
       final png = Uint8List.fromList([137, 80, 78, 71]);
       expect(png.length, 4);
     });
+
+    test(
+      'loads globally subscribed MSC2545 pack rooms from im.ponies.emote_rooms',
+      () async {
+        final hs = MockMatrixHomeserver();
+        hs.seedRoom(roomId: '!chat:hs.test', name: 'General');
+        hs.seedRoom(roomId: '!pack_hub:hs.test', name: 'Sticker Pack Hub');
+        hs.roomState['!pack_hub:hs.test']!.add({
+          'type': kRoomEmotesType,
+          'state_key': 'anime',
+          'event_id': r'$hub_pack_1',
+          'sender': '@bob:hs.test',
+          'origin_server_ts': 1700000010000,
+          'content': {
+            'pack': {
+              'display_name': 'Anime Stickers',
+              'usage': ['sticker'],
+            },
+            'images': {
+              'grimacing': {
+                'url': 'mxc://hs.test/anime_grimacing',
+                'body': 'grimacing',
+                'info': {'w': 256, 'h': 256, 'mimetype': 'image/webp'},
+              },
+            },
+          },
+        });
+        hs.globalAccountData[kEmoteRoomsType] = {
+          'rooms': {
+            '!pack_hub:hs.test': {'anime': <String, Object?>{}},
+          },
+        };
+
+        final client = await createTestClient(
+          name: 'det_image_packs_subscribed',
+          homeserver: hs,
+        );
+        addTearDown(() => disposeTestClient(client));
+
+        final chatRoom = client.getRoomById(RoomId('!chat:hs.test'))!;
+        final packs = await ImagePacks.load(client, chatRoom);
+
+        expect(packs.stickers.map((s) => s.shortcode), contains('grimacing'));
+        final sticker = packs.stickers.firstWhere(
+          (s) => s.shortcode == 'grimacing',
+        );
+        expect(sticker.fromUserPack, isFalse);
+        expect(sticker.sourceRoomId, '!pack_hub:hs.test');
+        expect(sticker.roomStateKey, 'anime');
+      },
+    );
   });
 }
