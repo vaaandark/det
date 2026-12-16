@@ -1207,6 +1207,26 @@ class _EventRowState extends State<_EventRow> {
     }
   }
 
+  Future<void> _saveStickerToPack(BuildContext context) async {
+    final l10n = context.l10n;
+    try {
+      final result = await ImagePacks.saveStickerToUserPack(
+        room.client,
+        event.getDisplayEvent(timeline),
+      );
+      if (!context.mounted) return;
+      DetToast.show(
+        context,
+        result == SaveStickerResult.alreadyExists
+            ? l10n.stickerAlreadySaved
+            : l10n.savedToStickers,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      DetToast.show(context, l10n.actionFailed('$error'), isError: true);
+    }
+  }
+
   Future<void> _showActions(
     BuildContext context, {
     Offset? globalPosition,
@@ -1278,6 +1298,12 @@ class _EventRowState extends State<_EventRow> {
             _QuickReactionMenuEntry(emojis: quickEmojis),
             const PopupMenuDivider(height: 8),
             row('reply', Icons.reply, l10n.reply),
+            if (_isSticker)
+              row(
+                'save_sticker',
+                Icons.add_photo_alternate_outlined,
+                l10n.saveToStickers,
+              ),
             if (isText) row('copy', Icons.copy, l10n.copyMessage),
             if (canEdit) row('edit', Icons.edit_outlined, l10n.editMessage),
             row('forward', Icons.shortcut_rounded, l10n.forwardMessage),
@@ -1320,6 +1346,8 @@ class _EventRowState extends State<_EventRow> {
           _showPicker(context);
         case 'reply':
           widget.onReply(event);
+        case 'save_sticker':
+          await _saveStickerToPack(context);
         case 'copy':
           widget.onCopy(event);
         case 'edit':
@@ -1436,6 +1464,18 @@ class _EventRowState extends State<_EventRow> {
                     widget.onReply(event);
                   },
                 ),
+                if (_isSticker)
+                  ListTile(
+                    leading: Icon(
+                      Icons.add_photo_alternate_outlined,
+                      color: sheet.det.accent,
+                    ),
+                    title: Text(sheet.l10n.saveToStickers),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _saveStickerToPack(context);
+                    },
+                  ),
                 if (isText)
                   ListTile(
                     leading: Icon(Icons.copy, color: sheet.det.accent),

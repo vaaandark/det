@@ -196,5 +196,69 @@ void main() {
         expect(sticker.roomStateKey, 'anime');
       },
     );
+
+    test('saveStickerToUserPack adds received stickers, deduplicates URLs, and avoids shortcode collisions', () async {
+      final hs = MockMatrixHomeserver();
+      hs.seedRoom(
+        roomId: '!stickers_save:hs.test',
+        name: 'Stickers Save',
+        messages: [
+          {
+            'type': EventTypes.Sticker,
+            'event_id': r'$s_1',
+            'room_id': '!stickers_save:hs.test',
+            'sender': '@bob:hs.test',
+            'origin_server_ts': 1700000001000,
+            'content': {
+              'body': 'grimacing',
+              'url': 'mxc://hs.test/sticker_a',
+              'info': {'w': 256, 'h': 256, 'mimetype': 'image/webp'},
+            },
+          },
+          {
+            'type': EventTypes.Sticker,
+            'event_id': r'$s_2',
+            'room_id': '!stickers_save:hs.test',
+            'sender': '@bob:hs.test',
+            'origin_server_ts': 1700000002000,
+            'content': {
+              'body': 'grimacing',
+              'url': 'mxc://hs.test/sticker_b',
+              'info': {'w': 256, 'h': 256, 'mimetype': 'image/png'},
+            },
+          },
+        ],
+      );
+
+      final client = await createTestClient(
+        name: 'det_image_packs_save_sticker',
+        homeserver: hs,
+      );
+      addTearDown(() => disposeTestClient(client));
+
+      final room = client.getRoomById(RoomId('!stickers_save:hs.test'))!;
+      final timeline = await room.getTimeline();
+      addTearDown(timeline.cancelSubscriptions);
+      final stickerA = timeline.events.firstWhere((e) => e.eventId == r'$s_1');
+      final stickerB = timeline.events.firstWhere((e) => e.eventId == r'$s_2');
+
+      final r1 = await ImagePacks.saveStickerToUserPack(client, stickerA);
+      expect(r1, SaveStickerResult.added);
+      client.suppressStandardSync = false;
+      await client.oneShotSync(timeout: Duration.zero);
+
+      final rDup = await ImagePacks.saveStickerToUserPack(client, stickerA);
+      expect(rDup, SaveStickerResult.alreadyExists);
+
+      final r2 = await ImagePacks.saveStickerToUserPack(client, stickerB);
+      expect(r2, SaveStickerResult.added);
+
+      final saved =
+          hs.globalAccountData[kUserEmotesType]!['images']
+              as Map<Object?, Object?>;
+      expect(saved.keys, containsAll(['grimacing', 'grimacing_2']));
+      expect((saved['grimacing'] as Map)['url'], 'mxc://hs.test/sticker_a');
+      expect((saved['grimacing_2'] as Map)['url'], 'mxc://hs.test/sticker_b');
+    });
   });
 }
